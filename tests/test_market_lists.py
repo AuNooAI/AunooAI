@@ -822,3 +822,53 @@ def test_a_vendors_blog_writing_about_a_rival_is_earned_for_the_rival(conn,
     assert conn.execute(sql, {'url': url, 'bid': row['brand_id']}).scalar()
     # Earned for anybody else.
     assert not conn.execute(sql, {'url': url, 'bid': other}).scalar()
+
+
+def test_a_vendors_own_social_account_is_not_third_party_coverage(conn, market):
+    """A vendor's registered X, Bluesky or Reddit account is the vendor speaking.
+
+    On 20 Oct 2026 every "earned mention" that lifted Threatlens and Cognna on
+    the Top 40 was a tweet from @Thethreatlens or @cognna, both registered as
+    the company's own in ``bw_entity_social_identities``. The rule excluded
+    the LinkedIn page and the website and nothing else.
+
+    Resolved the way ``entity_ingest._account_for`` does: ``social_meta.author``
+    on the article's platform, canonicalised by ``canonical_handle``, then
+    ``entity_identity.account_owner``; the SQL in ``market_corpus.earned_sql``
+    must agree row for row.
+    """
+    from app.services import entity_identity
+    from app.services.market_corpus import OWN_VOICE_RELATIONSHIPS
+
+    earned = ml.posts(conn, market, days=None, ownership='earned',
+                      page_size=500)
+    checked = 0
+    for row in earned['data']:
+        meta = conn.execute(text(
+            "SELECT social_meta FROM articles WHERE uri = :u"),
+            {'u': row['uri']}).scalar()
+        if not isinstance(meta, dict):
+            continue
+        handle = meta.get('author') or meta.get('username')
+        platform = meta.get('platform')
+        if not handle or not platform:
+            continue
+        account = conn.execute(text("""
+            SELECT id FROM social_accounts
+             WHERE platform = :p AND handle_canonical = :h
+        """), {'p': str(platform).lower(),
+               'h': entity_identity.canonical_handle(str(handle))}).scalar()
+        if account is None:
+            continue
+        checked += 1
+        own = conn.execute(text("""
+            SELECT 1 FROM bw_entity_social_identities
+             WHERE social_account_id = :a AND brand_id = :b
+               AND status = 'verified' AND valid_to IS NULL
+               AND relationship = ANY(:rels)
+        """), {'a': account, 'b': row['brand_id'],
+               'rels': list(OWN_VOICE_RELATIONSHIPS)}).scalar()
+        assert own is None, (
+            f"{row['vendor']}: its own account @{handle} on {platform} "
+            f"counted as third-party coverage ({row['uri']})")
+    assert checked > 0, 'no earned social post resolved to a known account'

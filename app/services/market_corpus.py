@@ -358,16 +358,66 @@ def vendor_domain_sql(article: str = "a", brand: Optional[str] = "bac",
                 OR {host} LIKE '%.' || lower(vi.normalized_value)))"""
 
 
+#: Relationships in ``bw_entity_social_identities`` that make a post the
+#: company's own voice. An executive or employee posting about their employer
+#: is the company talking about itself, not anyone else noticing it.
+OWN_VOICE_RELATIONSHIPS = ("owned_company", "product", "executive", "employee")
+
+
+def owned_account_sql(article: str = "a", brand: Optional[str] = "bac",
+                      market_param: str = ":m") -> str:
+    """SQL for "this post came from an account verified as the vendor's own".
+
+    The third owned channel. LinkedIn company posts carry ``bias_source``, the
+    vendor's website is caught by :func:`vendor_domain_sql`, and a vendor's
+    own X, Bluesky or Reddit account was caught by neither: on 20 Oct 2026
+    every "earned mention" that lifted Threatlens 15 places and Cognna 10 on
+    the Top 40 was a tweet from @Thethreatlens or @cognna, both already
+    registered as the company's own. Over 90 days 16 of Torq's 35 earned
+    items were its own account.
+
+    The posting account is resolved the way ``entity_ingest._account_for``
+    does it: ``social_meta.author`` (or ``username``) on the article's
+    platform, canonicalised like ``entity_identity.canonical_handle`` (strip,
+    drop the leading @, lower-case). The registry row has to be verified and
+    current, the same bar ``entity_identity.account_owner`` sets.
+
+    ``brand`` scopes the match to the vendor the article is attributed to,
+    for the reason given on :func:`vendor_domain_sql`: Cognna's account
+    naming Crogl is Cognna's own voice for Cognna and coverage for Crogl.
+    """
+    meta = f"{article}.social_meta"
+    handle = (f"lower(ltrim(btrim(COALESCE({meta}->>'author',"
+              f" {meta}->>'username')), '@'))")
+    scope = (f"i.brand_id = {brand}.brand_id" if brand else f"""
+                 EXISTS (SELECT 1 FROM bw_market_brands vmb
+                          WHERE vmb.brand_id = i.brand_id
+                            AND vmb.market_id = {market_param}
+                            AND vmb.role <> 'excluded')""")
+    rels = ", ".join(f"'{r}'" for r in OWN_VOICE_RELATIONSHIPS)
+    return f"""({meta} IS NOT NULL AND jsonb_typeof({meta}) = 'object'
+        AND EXISTS (
+        SELECT 1 FROM bw_entity_social_identities i
+          JOIN social_accounts sa ON sa.id = i.social_account_id
+         WHERE i.relationship IN ({rels})
+           AND i.status = 'verified' AND i.valid_to IS NULL
+           AND {scope}
+           AND sa.platform = lower({meta}->>'platform')
+           AND sa.handle_canonical = {handle}))"""
+
+
 def earned_sql(article: str = "a", brand: Optional[str] = "bac",
                market_param: str = ":m") -> str:
     """SQL for "somebody other than this vendor published this".
 
     Earned coverage is the whole point of watching a market — it is the
     difference between a company saying it matters and anyone else agreeing —
-    so it has to exclude both of the vendor's own channels, not just LinkedIn.
+    so it has to exclude all three of the vendor's own channels: its LinkedIn
+    page, its website, and its registered social accounts.
     """
     return (f"(COALESCE({article}.bias_source,'') <> 'vendor:linkedin'"
-            f" AND NOT {vendor_domain_sql(article, brand, market_param)})")
+            f" AND NOT {vendor_domain_sql(article, brand, market_param)}"
+            f" AND NOT {owned_account_sql(article, brand, market_param)})")
 
 
 def classify_article(uri: str, news_source: Optional[str],
