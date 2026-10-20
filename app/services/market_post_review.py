@@ -121,7 +121,9 @@ If you give kind "event" or "opinion", the verdict cannot be "signal".
 Being accepted into another company's programme (a partner programme, an
 accelerator, a verification or early-access scheme, a marketplace listing) is
 kind "award", not "partnership". A partnership is two named companies agreeing
-to work together.
+to work together on a product, an integration or a resale. Sponsoring a sports
+team, a charity, an event or a community is kind "other", not "partnership",
+whatever the post calls it.
 
 A hire is signal only when the post says someone has joined or been appointed.
 A customer is signal only when the customer is named or the deal is described.
@@ -535,7 +537,9 @@ KIND_CRITERIA = {
                 "partner, a co-author and an investor are not customers.",
     "partnership": "Two named companies agree to work together, integrate or "
                    "resell. Joining a programme, ecosystem, protocol, coalition "
-                   "or marketplace alongside many others is not a partnership.",
+                   "or marketplace alongside many others is not a partnership, "
+                   "and sponsoring a sports team, a charity, an event or a "
+                   "community is not a partnership.",
     "acquisition": "The company buys another company or is bought.",
     "award": "Recognition: an award, ranking, analyst mention, certification, "
              "programme or ecosystem membership, or marketplace listing. Not "

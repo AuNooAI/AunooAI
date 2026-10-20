@@ -74,7 +74,9 @@ METRICS: Dict[str, Dict[str, Any]] = {
         "unit": "percent",
         "window": "period",
         "source": "linkedin_company_profile",
-        "as_of_note": "between the first and last counts collected in the period",
+        "as_of_note": ("between the counts collected at the start and at the end "
+                       "of the period, two at each end where there are enough, "
+                       "measured against at least 20 people"),
     },
     "posts": {
         "label": "Owned LinkedIn posts",
@@ -160,6 +162,42 @@ def _incumbents(conn, market_id: int) -> set:
     """), {"m": market_id}).fetchall()}
 
 
+#: The smallest denominator a headcount change is measured against. LinkedIn
+#: counts the people who list the company, and for a company of two that
+#: count moves by one when a founder edits a profile: AISOC read as -50%,
+#: VigilBase and Huntbase as +50%, on one person each (20 Oct 2026). Change
+#: carries 0.30 of momentum on the Maturity Map, so one profile edit moved a
+#: vendor ten places. Below the floor the change is read per 20 people.
+HEADCOUNT_PCT_FLOOR = 20.0
+
+#: Readings averaged at each end of the period, when the period has enough
+#: of them. A single weekly reading flickers by one or two for most vendors
+#: (67 of 78 in a normal week on the AI in the SOC market), so first-against-
+#: last read Anvilogic's 112 → 109 tick as a 2.7% contraction. Two at each end
+#: halves a one-reading flicker without hiding a trend.
+HEADCOUNT_PCT_ENDS = 2
+
+
+def headcount_change_pct(series_first: Any, series_last: Any,
+                         *, floor: float = HEADCOUNT_PCT_FLOOR,
+                         ends: int = HEADCOUNT_PCT_ENDS) -> Optional[float]:
+    """Percent change across the period from the readings at each end.
+
+    ``series_first`` is every reading oldest first, ``series_last`` the same
+    readings most recently seen first. With fewer than ``2 * ends`` readings
+    one reading at each end is used, so a vendor read twice still measures.
+    The denominator is the earlier level or ``floor``, whichever is larger.
+    """
+    first = [float(x) for x in (series_first or []) if x is not None]
+    last = [float(x) for x in (series_last or []) if x is not None]
+    if len(first) < 2 or not last:
+        return None
+    k = ends if len(first) >= 2 * ends else 1
+    was = sum(first[:k]) / k
+    now = sum(last[:k]) / k
+    return round((now - was) / max(was, floor) * 100, 1)
+
+
 def _headcount_values(conn, market_id: int, days: int, pct: bool
                       ) -> Tuple[Dict[int, float], Dict[int, str], Optional[str]]:
     """Latest fresh headcount, or its change across the period.
@@ -190,7 +228,9 @@ def _headcount_values(conn, market_id: int, days: int, pct: bool
                MAX(seen_at) AS latest_at,
                (ARRAY_AGG(headcount ORDER BY observed_at))[1] AS earliest,
                MIN(observed_at) AS earliest_at,
-               COUNT(*) AS readings
+               COUNT(*) AS readings,
+               ARRAY_AGG(headcount ORDER BY observed_at) AS series_first,
+               ARRAY_AGG(headcount ORDER BY seen_at DESC) AS series_last
           FROM readings GROUP BY brand_id
     """), {"m": market_id, "d": days}).mappings().all()
 
@@ -220,8 +260,7 @@ def _headcount_values(conn, market_id: int, days: int, pct: bool
             unmeasured[bid] = ("only one LinkedIn headcount collected in this period, "
                                "so there is nothing to compare it with")
             continue
-        was = float(r["earliest"])
-        values[bid] = round((float(r["latest"]) - was) / was * 100, 1)
+        values[bid] = headcount_change_pct(r["series_first"], r["series_last"])
 
     if not pct:
         # An analyst's headcount from an annual report, set on the registry row

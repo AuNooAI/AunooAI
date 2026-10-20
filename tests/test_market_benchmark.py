@@ -331,3 +331,33 @@ def test_a_zero_in_a_market_of_zeros_reports_how_many_it_is_level_with():
     assert out['vendor_percentile'] == 40
     # A vendor with its own value ties only with itself.
     assert mb.compare(_measured(values), 100)['tied_count'] == 1
+
+
+def test_headcount_change_is_not_one_profile_edit_at_a_two_person_company():
+    """One person is 50% of a two-person company on LinkedIn.
+
+    AISOC read as -50%, VigilBase and Huntbase as +50%, on one profile edit
+    each (20 Oct 2026). Change carries 0.30 of momentum, so a founder editing
+    a profile moved a vendor ten places. Below the floor the change is read
+    per 20 people, and above it the real level is the denominator.
+    """
+    assert mb.headcount_change_pct([2, 2, 2, 2, 2, 2, 1], [1, 2, 2, 2, 2, 2, 2]) == -2.5
+    assert mb.headcount_change_pct([4, 4, 4, 4, 4, 4, 6], [6, 4, 4, 4, 4, 4, 4]) == 5.0
+    # A 100-person company growing to 120 is still 20%.
+    assert mb.headcount_change_pct([100, 100, 120, 120], [120, 120, 100, 100]) == 20.0
+
+
+def test_headcount_change_reads_two_readings_at_each_end():
+    """A single weekly reading flickers by one or two for most vendors, so
+    Anvilogic's 112 → 109 tick read as a 2.7% contraction. Two readings at
+    each end halve a one-reading flicker without hiding a trend."""
+    assert mb.headcount_change_pct([112, 112, 112, 112, 112, 109],
+                                   [109, 112, 112, 112, 112, 112]) == -1.3
+    # A steady decline is still a decline: Radiant Security 53 → 39.
+    assert mb.headcount_change_pct([53, 48, 44, 43, 41, 40, 40, 39],
+                                   [39, 40, 40, 41, 43, 44, 48, 53]) == -21.8
+    # Two or three readings use one at each end; one reading measures nothing.
+    assert mb.headcount_change_pct([96, 99], [99, 96]) == 3.1
+    assert mb.headcount_change_pct([96, 97, 99], [99, 97, 96]) == 3.1
+    assert mb.headcount_change_pct([96], [96]) is None
+    assert mb.headcount_change_pct(None, None) is None
