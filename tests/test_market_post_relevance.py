@@ -16,7 +16,7 @@ def test_the_question_names_the_market_and_the_publisher():
     assert q["on_market"]["type"] == "noul"
     assert "the AI in the SOC market" in q["on_market"]["instructions"]
     assert "`publisher.about`" in q["on_market"]["instructions"]
-    assert "another line of `publisher`'s business" in q["on_market"]["criteria"]["false"]
+    assert "does not do what the market description says" in q["on_market"]["criteria"]["false"]
 
 
 def test_a_post_is_accepted_at_the_floor_and_rejected_below_it():

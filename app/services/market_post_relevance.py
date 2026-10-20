@@ -177,13 +177,19 @@ def vendor_post_questions(about: str) -> Dict[str, Dict[str, Any]]:
                              f"of what it does. Does `post` belong on a news page about "
                              f"that market?"),
             "criteria": {
-                "true": ("The post is about the market's subject, or about a product, "
-                         "service, release, feature, integration, partnership, event, "
-                         "award or finding of `publisher`'s business in that market"),
-                "false": ("The post is about another line of `publisher`'s business that "
-                          "lies outside the market, a general-interest or seasonal "
-                          "message, a sponsorship, or an unrelated subject that only "
-                          "shares a word with the market"),
+                "true": ("The post is about the market's subject as described, or about "
+                         "a product, service, release, feature, integration, partnership, "
+                         "event, award or finding of `publisher`'s that does what the "
+                         "market description says the market's products do"),
+                "false": ("The post is about a product, feature or line of `publisher`'s "
+                          "business that does not do what the market description says, "
+                          "even if the same product has other features that do: a new "
+                          "model, provider, platform or integration supported, a cost, "
+                          "speed or convenience improvement, or a general capability, "
+                          "counts only when the post itself says what it does for the "
+                          "market's purpose. Also a general-interest or seasonal message, "
+                          "a sponsorship, or an unrelated subject that only shares a word "
+                          "with the market"),
             },
         },
     }
