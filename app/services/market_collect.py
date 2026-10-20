@@ -1138,16 +1138,19 @@ def setup_market_collection(conn, db, market_id: int, market_name: str, *,
                 market_id, group_id, len(added), len(removed),
                 len(normalized) - len(added))
 
+    # Merge into config.collection, not over it: a top-level || replaced the
+    # whole collection object and dropped social_group_ids on every re-sync.
     conn.execute(text("""
         UPDATE bw_markets
-        SET config = COALESCE(config, '{}'::jsonb) || CAST(:p AS JSONB),
+        SET config = jsonb_set(
+                COALESCE(config, '{}'::jsonb), '{collection}',
+                COALESCE(config->'collection', '{}'::jsonb) || CAST(:p AS JSONB)),
             updated_at = NOW()
         WHERE id = :m
     """), {"m": market_id, "p": _json.dumps({
-        "collection": {"group_id": group_id, "group_name": group_name,
-                       "topic_name": topic_name, "keywords": len(normalized),
-                       "qualifier": qualifier,
-                       "vendor_names": vendor_names},
+        "group_id": group_id, "group_name": group_name,
+        "topic_name": topic_name, "keywords": len(normalized),
+        "qualifier": qualifier, "vendor_names": vendor_names,
     })})
 
     plan.update({"group_id": group_id, "group_created": group_created,
