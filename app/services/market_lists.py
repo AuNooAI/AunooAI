@@ -321,9 +321,24 @@ def drop_cross_source_duplicates(rows: List[Dict[str, Any]]
             own_board.setdefault(row.get("brand_id"), set()).add(
                 _normalize_title(row.get("title")))
 
-    kept = []
+    # Within LinkedIn the live listing wins. LinkedIn re-posts a role under a
+    # new id (Fig Security's Account Executive became 4475973583 on 8 Oct
+    # 2026), and the rows arrive in no particular order, so the first row
+    # for a title could be the retired id: the live one was dropped as its
+    # duplicate, Fig read as having no open roles, and it fell six places on
+    # the Top 40. Live first, then the most recently seen; the caller's own
+    # ordering is kept for whatever survives.
+    rank = {"currently_observed": 0, "newly_observed": 0,
+            "first_observation": 1, "no_longer_observed": 2}
+    by_priority = sorted(
+        range(len(rows)),
+        key=lambda i: (rank.get(rows[i].get("status"), 1),
+                       -(_sortable(rows[i].get("last_seen")))))
+
+    keep: set = set()
     seen_linkedin: set = set()
-    for row in rows:
+    for i in by_priority:
+        row = rows[i]
         title_key = _normalize_title(row.get("title"))
         if row.get("source") != "ats_jobs" and title_key:
             if title_key in own_board.get(row.get("brand_id"), set()):
@@ -332,8 +347,23 @@ def drop_cross_source_duplicates(rows: List[Dict[str, Any]]
             if key in seen_linkedin:
                 continue
             seen_linkedin.add(key)
-        kept.append(row)
-    return kept
+        keep.add(i)
+    return [row for i, row in enumerate(rows) if i in keep]
+
+
+def _sortable(stamp: Any) -> float:
+    """A timestamp as a number, so rows with and without one sort together."""
+    if stamp is None:
+        return 0.0
+    if hasattr(stamp, "timestamp"):
+        try:
+            return float(stamp.timestamp())
+        except (TypeError, ValueError, OverflowError):
+            return 0.0
+    try:
+        return float(stamp)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _normalize_title(title: Optional[str]) -> str:

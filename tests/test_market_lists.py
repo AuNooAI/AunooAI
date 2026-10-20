@@ -872,3 +872,36 @@ def test_a_vendors_own_social_account_is_not_third_party_coverage(conn, market):
             f"{row['vendor']}: its own account @{handle} on {platform} "
             f"counted as third-party coverage ({row['uri']})")
     assert checked > 0, 'no earned social post resolved to a known account'
+
+
+def test_a_reposted_linkedin_role_keeps_the_live_listing():
+    """LinkedIn re-posts a role under a new id; the retired id must not win.
+
+    Fig Security's Account Executive became posting 4475973583 on 8 Oct 2026.
+    The rows arrive in no particular order, and when the retired id came
+    first the live one was dropped as its duplicate: Fig read as having no
+    open roles and fell six places on the Top 40.
+    """
+    from datetime import datetime, timezone
+
+    old = {"brand_id": 136, "source": "linkedin_jobs", "title": "Account Executive",
+           "provider_item_id": "4437024515", "status": "no_longer_observed",
+           "last_seen": datetime(2026, 10, 5, tzinfo=timezone.utc)}
+    live = {"brand_id": 136, "source": "linkedin_jobs", "title": "Account Executive",
+            "provider_item_id": "4475973583", "status": "currently_observed",
+            "last_seen": datetime(2026, 10, 17, tzinfo=timezone.utc)}
+    for order in ([old, live], [live, old]):
+        kept = ml.drop_cross_source_duplicates(order)
+        assert [r["provider_item_id"] for r in kept] == ["4475973583"], order
+
+    # Two retired ids: the one seen most recently survives.
+    older = dict(old, provider_item_id="1", last_seen=datetime(2026, 9, 1, tzinfo=timezone.utc))
+    kept = ml.drop_cross_source_duplicates([older, old])
+    assert [r["provider_item_id"] for r in kept] == ["4437024515"]
+
+    # The company's own board still beats every LinkedIn copy.
+    board = {"brand_id": 136, "source": "ats_jobs", "title": "Account Executive",
+             "provider_item_id": "ashby-1", "status": "currently_observed",
+             "last_seen": datetime(2026, 10, 17, tzinfo=timezone.utc)}
+    kept = ml.drop_cross_source_duplicates([live, board, old])
+    assert [r["provider_item_id"] for r in kept] == ["ashby-1"]
