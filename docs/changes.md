@@ -1,3 +1,128 @@
+## 2026-10-20 — Jabra PoV: new site, evidence pack in Explore and over MCP, research rounds, scheduled collection
+
+### Goal
+Jabra (GN Group) asked for a proof of value. Their contact is Vlad Moza. The internal review is
+on 21 Oct at 11:00 BST and the customer demo is on 28 Oct at 14:00 UK. The research
+specification asks for a set of documents: an executive brief answering five questions, an AI
+adoption baseline, a workflow and voice assessment, a 3 × 3 sector matrix, an update of Vlad's
+16-driver planning slide, an evidence pack of 8–12 cards, a collection handover and three
+worked cases. The design and the full build log are in **`docs/JABRA_POV_TENANT_SPEC.md`**.
+
+### Feature: the jabra.aunoo.ai site
+- **Site:** a new customer site on port 10029, copied from bugfixing, with
+  `ENABLED_MODULES=jabra_pov,brand_watcher,market_monitor` and `AUNOO_UI_NEXT=1`.
+- **Collection:** one topic, "Jabra — Workplace AI and Audio Demand", with keyword groups G1–G5 and tested RSS feeds.
+- **No AI collection of its own.** G1 and G2 are off, as the user asked: the site imports
+  wileytest's already-scored AI articles instead. Jev, our cheap yes/no classifier, judged
+  51,843 of them and the import kept 830 (`scripts/jabra_import_ai.py`).
+- **Market Monitor:** watches six audio vendors under a $20 monthly cap
+  (`MARKET_MONTHLY_BUDGET_USD=20`).
+- **Collection state at 15:00 CEST:** 1,363 approved articles, 11,314 rejected by the
+  relevance check, and 592 never processed. The unprocessed rows are ones only the AI groups
+  matched; they were skipped on purpose.
+
+### Feature: the pack as an analysis module, an Explore tab and MCP tools (`315d94f7`)
+- **Module:** **`app/core/modules.py`** registers `jabra_pov`. It is off on every site unless
+  `ENABLED_MODULES` names it, so it stays on the site that asked for it.
+- **Routes:** **`app/routes/jabra_pov_routes.py`** serves `/api/pov/pack`,
+  `/api/pov/articles` and `/api/pov/export.html`, all behind the session check.
+- **Pack data:** **`app/services/jabra_pov_pack.py`** builds the pack's data from
+  `data/jabra_pov/*.json` and the site's own articles. It never adds adoption figures together.
+- **HTML:** **`app/services/jabra_pov_html.py`** renders the pack, including a new appendix
+  that gives every cited evidence record a link target.
+- **Explore tab:** "PoV Research" (`ui-next/src/explore/tabs/pov/`), built the same way as the
+  Swiss Election Watch tab and shown only where the module is on.
+- **MCP tools:** **`app/mcp_access/jabra_pov_tools.py`** adds four, `get_pov_overview`,
+  `get_pov_section`, `get_pov_evidence` and `list_pov_articles`, which refuse where the module
+  is off.
+- **Playbook:** **`app/mcp_access/recipes.py`** gains an optional `module` field, so the
+  `pov_question` playbook is listed only on sites with the module.
+
+### Feature: the research rounds and the evidence store
+Each round used research agents writing staging files, followed by a check before merging.
+`verify.py` re-fetched every source and matched the quoted fragments, or every figure for table
+passages. A merge script then renumbered the records into `data/jabra_pov/`.
+- **Rounds:**
+  - **Sectors:** E13–E35; then China, the Middle East and Japan, E36–E59.
+  - **Drivers:** E60–E110.
+  - **Workflow and voice:** E111–E148.
+- **Result:** 148 evidence records and 12 cards (the user approved the card set). All 9 matrix
+  cells are assessed. Of the 16 drivers, 2 are challenged (D1, D6), 3 supported (D8, D10, D16)
+  and 11 unresolved, each with what would settle it.
+- **Brief:** answers Q1–Q5 in about 1,230 words.
+- **What the checks caught and fixed before merging:**
+  - quotes that were a summary tool's rewording;
+  - a claim no agent had actually read (Deloitte and PwC in Dubai);
+  - passages out of source order;
+  - publication dates guessed from reporting cycles;
+  - a figure attributed to the whole Emirates NBD group that belongs to its UAE bank;
+  - prose stored in `contradicting_evidence` fields, which hold ids only.
+- **Status field:** "workforce change" joins the voice section's three statuses, for headcount records.
+
+### Ops/config: scheduled collection
+Three jobs are in root's crontab; the old crontab is backed up at `/var/tmp/root_crontab.bak-20261020`.
+- **Daily 05:30 — `scripts/jabra_daily.sh`:** moves the wileytest import checkpoint back 3 days,
+  imports, then labels the collection by workstream.
+- **Monday 06:00 — `scripts/jabra_doc_watch.py`:** loads new primary documents and emails a list.
+  - Sources: SEC EDGAR for Microsoft, Alphabet, Zoom, Logitech and HP; GN's reports; Yealink on
+    cninfo; Fed statements; NOAA; EIA.
+  - The ECB deposit rate comes from the ECB data API and is reported but not loaded.
+  - We seeded it with the 116 documents listed today, so it does not backfill.
+- **Monday 07:30 — `scripts/jabra_weekly_pack.sh`:** runs the Forecast Tracker with the
+  challenge probes, re-renders the pack, and emails it (`scripts/jabra_email_pack.py`).
+
+### Incident: the restart script restarted the wrong site
+`~/bin/restart_tenant_services.sh` ignores its arguments. Run as `--check jabra.aunoo.ai`, it
+restarted skunkworkx.aunoo.ai. It then stopped at staging.aunoo.ai, a unit that no longer
+exists. Skunkworkx was back up at 11:43 CEST, and nothing else was touched. The safe check is
+`scripts/restart_when_quiet.sh --check <site>`.
+
+### Incident: evidence links went nowhere, and a shifted id
+- **Dead links:** the HTML pack linked every evidence id, but only the 12 cards had link
+  targets. Links from the brief, matrix and drivers to E13–E148 led nowhere. The new appendix
+  ("Supporting evidence register") fixed it.
+- **Shifted id:** dropping a duplicate record shifted the devices records down by one, so the
+  brief cited E149, which did not exist. The checking script caught it before the pack went out.
+
+### Incident: the user's email address in one request header
+One research agent put the user's email address in the User-Agent header of one SEC full-text
+search request. It went to sec.gov only, and the agent switched to a generic contact string
+afterwards. The scheduled jobs use the site's `noreply@aunoo.ai` address.
+
+### Verification
+- `scripts/jabra_pov_validate.py`: 0 problems, 148 records, 12 cards, 9 of 9 cells, 11 of 16 drivers unresolved.
+- `pytest tests/test_mcp_*.py` in a worktree of the branch: 70 passed.
+- The live MCP suite (`/var/tmp/jabra_mcp_test.py`) passed 36 of 36 against
+  https://jabra.aunoo.ai/mcp with a one-day key, which we then revoked.
+- The rendered pack has 148 evidence links and 148 targets.
+- Test runs of the jobs:
+  - **Daily job:** judged about 300 articles and kept 1, in 11 seconds.
+  - **Document load:** loaded Logitech's Q1 FY27 exhibit 99 as approved.
+  - **Tracker:** assessed 1,335 articles.
+- The weekly pack email was only dry-run tested; the first real send is 26 Oct.
+
+### Propagation
+- **Commits:** `315d94f7` and `f847fbc3` on branch `feature/jabra-pov`, built from `25e222ba`.
+  The branch is not pushed and not merged.
+- **Not on this branch:** this entry and `docs/JABRA_POV_TENANT_SPEC.md` live in the
+  bugfixing working tree on `fix/ingest-pipeline-spec`. The spec is also committed on the
+  Jabra branch.
+- **jabra.aunoo.ai:** runs all of it.
+- **Other sites:** none, because the module is off unless enabled.
+- **Uncommittable state, in jabra only:**
+  - jabra's `.env`;
+  - the site's database rows (topic, groups, feeds, Market Monitor config, imported articles);
+  - root's crontab lines;
+  - the Explore bundle `explore-S-4c48kj.js`, built in `/home/orochford/scratch-jabra-ui`.
+- **Rebuilding the site:** a rebuild from the branch would need this state recreated by hand
+  from the spec's build log.
+
+### Lessons
+- ALWAYS re-check an agent's quoted passages against the source page before merging. Agents
+  paraphrase through fetch summaries, guess dates and occasionally cite text they did not read.
+- NEVER use `~/bin/restart_tenant_services.sh` for a check; it ignores arguments.
+- After dropping a record from a staging file, re-read the merged ids before writing prose that cites them.
+
 ## 2026-10-17 (late evening, fourteenth review) — Wiley Q4 bundle: no silent collapse at render time; the audit export reconciles to the published counts
 
 The fourteenth review found the audit export counted 75 confirming links where the deck counted 62.
