@@ -10,6 +10,7 @@ Jabra's site. Don't send it to other customers as-is.
 - A "PoV Research" tab in Explore that shows the whole pack, plus a button that downloads it as one HTML file.
 - Four tools in the AI connector (MCP), so Claude or another assistant can read the pack and cite it.
 - A weekly routine: new company filings and official releases are collected every Monday, and the updated pack arrives by email.
+- A setup document for Jabra's records. It lists what the site collects and from where: the research topic, the search terms, the feeds, the vendors watched, the primary documents and the schedule.
 
 ## Why it matters
 **For Jabra's planning team.** Jabra plans 2027 headset demand from a slide of sixteen
@@ -39,6 +40,8 @@ published, when we found it).
 - New: the PoV Research tab in Explore shows the brief, AI adoption table, workflow and voice assessment, sector matrix, driver update, evidence cards and worked cases.
 - New: Export HTML downloads the whole pack as one file you can open offline.
 - New: your AI connector can read the pack. Ask it to "answer Q3 from the Jabra evidence pack".
+- New: a site setup document describes the topic, search terms, feeds, sources and schedule behind the pack.
+- Changed: the headset search now looks for the Yealink ZenOffice32. The slide's "Yealink OfficeZen" is not a Yealink product.
 - New: each Monday the site collects new filings from Microsoft, Alphabet, Zoom, Logitech, HP, GN and Yealink, plus central-bank, NOAA and EIA releases, then emails the updated pack.
 
 ## Demo / walkthrough

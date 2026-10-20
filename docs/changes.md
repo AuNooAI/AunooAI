@@ -71,6 +71,24 @@ Three jobs are in root's crontab; the old crontab is backed up at `/var/tmp/root
 - **Monday 07:30 — `scripts/jabra_weekly_pack.sh`:** runs the Forecast Tracker with the
   challenge probes, re-renders the pack, and emails it (`scripts/jabra_email_pack.py`).
 
+### Feature: client documentation of the site setup, and a keyword fix (`12a3faa1`)
+- **Setup document:** `/var/tmp/jabra_setup_doc.py` reads the site's database and the PoV
+  store and writes `data/jabra_pov/out/jabra_site_setup.html` in the jabra tree, for Jabra's
+  own records. It has 11 sections: site and access, the research topic, keyword groups, feeds,
+  the imported AI news, workstream labels, vendor monitoring, primary documents, the tracker's
+  hypotheses, the source register and the schedule.
+- **Scrubbed for the client:** the first draft named another customer's site, internal tools
+  and file paths. The generator now rewrites six source descriptions (S01, S09, S21, S27, S28,
+  S29), drops S30, and strips `scripts/` and `Files:` mentions. A text check of the output
+  finds none of those names.
+- **Emails:** we sent the user a plain-paragraph summary of the work, then the setup document
+  as an attachment through Resend (`/var/tmp/jabra_send_summary.py`,
+  `/var/tmp/jabra_send_setup.py`). The second send of the setup email carries the keyword fix.
+- **Keyword fix:** at the user's request, keyword 40 in G4 changed from "Yealink OfficeZen" to
+  "Yealink ZenOffice32". Yealink sells no product called OfficeZen. Vlad's slide text in
+  `drivers.json` still says "OfficeZen", because that is what the slide says. The spec records
+  the change, committed on the Jabra branch as `12a3faa1`.
+
 ### Incident: the restart script restarted the wrong site
 `~/bin/restart_tenant_services.sh` ignores its arguments. Run as `--check jabra.aunoo.ai`, it
 restarted skunkworkx.aunoo.ai. It then stopped at staging.aunoo.ai, a unit that no longer
@@ -102,7 +120,7 @@ afterwards. The scheduled jobs use the site's `noreply@aunoo.ai` address.
 - The weekly pack email was only dry-run tested; the first real send is 26 Oct.
 
 ### Propagation
-- **Commits:** `315d94f7` and `f847fbc3` on branch `feature/jabra-pov`, built from `25e222ba`.
+- **Commits:** `315d94f7`, `f847fbc3` and `12a3faa1` on branch `feature/jabra-pov`, built from `25e222ba`.
   The branch is not pushed and not merged.
 - **Not on this branch:** this entry and `docs/JABRA_POV_TENANT_SPEC.md` live in the
   bugfixing working tree on `fix/ingest-pipeline-spec`. The spec is also committed on the
@@ -113,6 +131,7 @@ afterwards. The scheduled jobs use the site's `noreply@aunoo.ai` address.
   - jabra's `.env`;
   - the site's database rows (topic, groups, feeds, Market Monitor config, imported articles);
   - root's crontab lines;
+  - the setup document and the two email scripts, which live in `/var/tmp`;
   - the Explore bundle `explore-S-4c48kj.js`, built in `/home/orochford/scratch-jabra-ui`.
 - **Rebuilding the site:** a rebuild from the branch would need this state recreated by hand
   from the spec's build log.
