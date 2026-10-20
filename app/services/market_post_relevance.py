@@ -9,10 +9,23 @@ Security market for its gateway's security controls, and its posts on
 self-hosted model routing, decision-model support and an agent-log reader all
 went to aisecwire.com as product launches (12 Oct 2026).
 
-This runs the same assessment ingest uses
-(``AutomatedIngestService.score_article_relevance``, the market group's
-threshold, ``relevance_evidence`` for the decision) on each post the review
-judged worth showing, and stores the verdict on the post's market row, under
+The question is asked of the post with the vendor in view. The first version
+ran ingest's generic topic scorer ("how relevant is this article to the SOC
+Automation market?") and that scorer, reading a post with no idea who wrote
+it, turned away Exaforce's mobile app for its agentic SOC platform, Cognna's
+marketplace inside its Nexus platform and Cotool's SOC integrations at 0.1
+to 0.2, while accepting them would have been obvious to anyone who knew what
+those companies sell (20 Oct 2026: 32 of 160 launch posts on aisocnews.com
+hidden that way over 90 days). So the assessment now gives the Jev decision
+model the publisher's own profile text (its LinkedIn "about", else its
+Crunchbase description) and the market as the customer-fit check describes
+it, and asks whether the post is about the market or about the publisher's
+business in it. A post about another line of the publisher's business (Google
+on Gemini, Elastic on Elasticsearch indexing, ServiceNow on its service desk)
+is still turned away, which is the whole point of the gate. When Jev cannot
+be reached the generic scorer answers instead, as before.
+
+The verdict is stored on the post's market row, under
 ``bw_market_articles.review_check.relevance``. The article row is left alone,
 because the post is the vendor's own coverage in Brand Watch whatever the
 market thinks of it. The market corpus reader hides a post whose verdict is a
@@ -44,6 +57,18 @@ COMPANY_KINDS = ("funding", "acquisition", "hiring", "incident", "customer")
 # check already asks whether the deal is in the market, and the topic score
 # turned away Nova Intelligence's ZEISS and Fresenius customers on panaya.
 
+#: A vendor post is shown when Jev puts it in the market at this probability
+#: or above. The same floor as the customer-fit check.
+POST_ACCEPT_MIN = 0.5
+
+#: Written into each verdict, so a reading from before the vendor-aware
+#: question can be told apart from one after it.
+POLICY = "post-2026-10-20"
+
+#: Characters of post text and of profile text sent with the question.
+POST_CHARS = 4000
+ABOUT_CHARS = 1200
+
 
 def market_topic(market: Dict[str, Any]) -> Optional[str]:
     cfg = market.get("config") or {}
@@ -57,37 +82,162 @@ def market_topic(market: Dict[str, Any]) -> Optional[str]:
 
 def candidates(conn, market_id: int, *, limit: int = LIMIT,
                redo: bool = False) -> List[Dict[str, Any]]:
-    """Reviewed vendor posts the page could show that have no verdict yet."""
+    """Reviewed vendor posts the page could show that have no verdict yet,
+    each with the vendor that published it."""
     rows = conn.execute(text("""
-        SELECT a.uri, a.title, a.summary, a.news_source
+        SELECT DISTINCT ON (a.uri)
+               a.uri, a.title, a.summary, a.news_source,
+               b.id AS brand_id, b.display_name AS vendor
           FROM bw_market_articles ma
           JOIN articles a ON a.uri = ma.article_uri
+          LEFT JOIN bw_article_categories bac ON bac.article_uri = a.uri
+          LEFT JOIN bw_market_brands mb ON mb.brand_id = bac.brand_id
+                                       AND mb.market_id = ma.market_id
+          LEFT JOIN bw_brands b ON b.id = mb.brand_id
          WHERE ma.market_id = :m
            AND a.bias_source = 'vendor:linkedin'
            AND ma.review_verdict IN ('signal', 'commentary')
            AND LOWER(COALESCE(ma.review_kind, '')) <> ALL(:company)
            AND (:redo OR NOT (COALESCE(ma.review_check, '{}'::jsonb) ? 'relevance'))
-         ORDER BY COALESCE(a.publication_date, a.submission_date) DESC
-         LIMIT :lim
-    """), {"m": market_id, "lim": int(limit), "redo": bool(redo),
+         ORDER BY a.uri, b.id NULLS LAST
+    """), {"m": market_id, "redo": bool(redo),
            "company": list(COMPANY_KINDS)}).mappings().all()
-    return [dict(r) for r in rows]
+    out = [dict(r) for r in rows]
+    out.sort(key=lambda r: r["uri"])
+    if limit and len(out) > int(limit):
+        # Newest first, as the page reads them.
+        stamps = dict(conn.execute(text("""
+            SELECT a.uri, COALESCE(a.publication_date, a.submission_date)
+              FROM articles a WHERE a.uri = ANY(:uris)
+        """), {"uris": [r["uri"] for r in out]}).fetchall())
+        out.sort(key=lambda r: str(stamps.get(r["uri"]) or ""), reverse=True)
+        out = out[:int(limit)]
+    return out
+
+
+def vendor_about(conn, market_id: int) -> Dict[int, str]:
+    """What each vendor in the market does, in its own words: the newest
+    LinkedIn page description, else the Crunchbase description, else the
+    brand's description on the site. Keyed by brand id; a vendor with none
+    of them is absent."""
+    rows = conn.execute(text("""
+        SELECT mb.brand_id, b.description AS brand_desc,
+               (SELECT s.data->>'description' FROM bw_vendor_snapshots s
+                 WHERE s.brand_id = mb.brand_id
+                   AND s.source = 'linkedin_company_profile'
+                   AND COALESCE(s.data->>'description', '') <> ''
+                 ORDER BY s.observed_at DESC LIMIT 1) AS linkedin,
+               (SELECT s.data->>'about' FROM bw_vendor_snapshots s
+                 WHERE s.brand_id = mb.brand_id
+                   AND s.source = 'crunchbase_company'
+                   AND COALESCE(s.data->>'about', '') <> ''
+                 ORDER BY s.observed_at DESC LIMIT 1) AS crunchbase
+          FROM bw_market_brands mb
+          JOIN bw_brands b ON b.id = mb.brand_id
+         WHERE mb.market_id = :m
+    """), {"m": market_id}).mappings().all()
+    out: Dict[int, str] = {}
+    for r in rows:
+        about = pick_about(r["linkedin"], r["crunchbase"], r["brand_desc"])
+        if about:
+            out[int(r["brand_id"])] = about
+    return out
+
+
+def pick_about(*texts: Optional[str], limit: int = ABOUT_CHARS) -> Optional[str]:
+    """The first non-empty description, trimmed to ``limit`` characters."""
+    for t in texts:
+        s = " ".join((t or "").split())
+        if s:
+            return s[:limit]
+    return None
+
+
+def market_about(conn, market_id: int) -> str:
+    """The market as the customer-fit question names it: its scope text where
+    it has one, else its name, phrases and vendors. A site without the
+    customer-fit check (abm) gets the name, phrases and vendors."""
+    from app.services import market_post_review as mpr
+
+    if hasattr(mpr, "_fit_about"):
+        return mpr._fit_about(conn, market_id)
+    if hasattr(mpr, "_market_context") and hasattr(mpr, "_market_about"):
+        return mpr._market_about(*mpr._market_context(conn, market_id))
+    name = conn.execute(text("SELECT name FROM bw_markets WHERE id = :m"),
+                        {"m": market_id}).scalar() or "this"
+    return f"the {name} market"
+
+
+def vendor_post_questions(about: str) -> Dict[str, Dict[str, Any]]:
+    return {
+        "on_market": {
+            "type": "noul",
+            "instructions": (f"`post` was published by `publisher`, a company tracked in "
+                             f"{about}. `publisher.about` is the company's own description "
+                             f"of what it does. Does `post` belong on a news page about "
+                             f"that market?"),
+            "criteria": {
+                "true": ("The post is about the market's subject, or about a product, "
+                         "service, release, feature, integration, partnership, event, "
+                         "award or finding of `publisher`'s business in that market"),
+                "false": ("The post is about another line of `publisher`'s business that "
+                          "lies outside the market, a general-interest or seasonal "
+                          "message, a sponsorship, or an unrelated subject that only "
+                          "shares a word with the market"),
+            },
+        },
+    }
+
+
+def assess_vendor_post(title: str, summary: str, vendor: Optional[str],
+                       vendor_about_text: Optional[str], about: str) -> Optional[Dict[str, Any]]:
+    """Ask Jev whether the post belongs on the market's page, with the
+    publisher's own profile in view. Returns the verdict or ``None`` when
+    Jev is not configured or did not answer."""
+    from app.services import typesafe_client
+
+    if not typesafe_client.is_configured():
+        return None
+    body = " ".join(((title or "") + "\n" + (summary or "")).split())
+    if not body.strip():
+        return None
+    state = {
+        "post": body[:POST_CHARS],
+        "publisher": {"name": vendor or "the company",
+                      "about": (vendor_about_text or "not on record")[:ABOUT_CHARS]},
+    }
+    out = typesafe_client.system_one(
+        state, vendor_post_questions(about),
+        use_case="services.market_post_relevance:assess_vendor_post")
+    if not out:
+        return None
+    return verdict_from_answers(out.get("answers") or {}, model=out.get("model"))
+
+
+def verdict_from_answers(answers: Dict[str, Any], *, model: Optional[str] = None,
+                         floor: float = POST_ACCEPT_MIN) -> Optional[Dict[str, Any]]:
+    """The stored verdict from Jev's answers, or ``None`` when the answer
+    that decides is missing or out of range."""
+    try:
+        on_market = float((answers.get("on_market") or {})["noul"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (0.0 <= on_market <= 1.0):
+        return None
+    return {
+        "accepted": on_market >= floor,
+        "score": round(on_market, 3),
+        "threshold": floor,
+        "engine": "jev_vendor_post",
+        "scores": {"on_market": round(on_market, 3)},
+        "model": model,
+    }
 
 
 def assess(conn, market: Dict[str, Any], *, limit: int = LIMIT,
            redo: bool = False) -> Dict[str, Any]:
-    """Assess each unread post against the market topic and store the verdict.
-    Synchronous (the scorer is), so the scheduler runs it in a thread."""
-    import inspect
-
-    from app.database import get_database_instance
-    from app.services import automated_ingest_service as ais
-    try:
-        from app.services.hybrid_relevance_service import RelevanceUnavailableError
-    except ImportError:  # a site from before the ingest fix (oviva, panaya, sunstar)
-        class RelevanceUnavailableError(Exception):
-            pass
-
+    """Assess each unread post and store the verdict. Synchronous (the
+    scorers are), so the scheduler runs it in a thread."""
     topic = market_topic(market)
     if not topic:
         return {"skipped": "market has no collection topic"}
@@ -102,49 +252,99 @@ def assess(conn, market: Dict[str, Any], *, limit: int = LIMIT,
     posts = candidates(conn, market["id"], limit=limit, redo=redo)
     conn.commit()
     result = {"topic": topic, "candidates": len(posts), "accepted": 0,
-              "rejected": 0, "unavailable": 0}
+              "rejected": 0, "unavailable": 0, "fallback": 0}
     if not posts:
         return result
 
-    svc = ais.AutomatedIngestService(get_database_instance())
-    threshold = svc.get_relevance_threshold(topic)
-    # Sites from before the ingest fix score without a threshold and record no
-    # decision; there the decision is the one the site's readers apply.
-    takes_threshold = "threshold" in inspect.signature(svc.score_article_relevance).parameters
-    keywords = list(cfg.get("collection_terms") or [])
+    about = market_about(conn, market["id"])
+    abouts = vendor_about(conn, market["id"])
+    generic = _GenericScorer(topic, cfg)
     for post in posts:
+        verdict = assess_vendor_post(post["title"] or "", post["summary"] or "",
+                                     post.get("vendor"),
+                                     abouts.get(int(post["brand_id"])) if post.get("brand_id") else None,
+                                     about)
+        if verdict is None:
+            verdict = generic.score(post)
+            if verdict is None:
+                # Left unread: the next run asks again.
+                result["unavailable"] += 1
+                continue
+            result["fallback"] += 1
+        verdict.update({"policy": POLICY, "topic": topic,
+                        "publisher": post.get("vendor"),
+                        "read_at": datetime.now(timezone.utc).isoformat()})
+        result["accepted" if verdict["accepted"] else "rejected"] += 1
+        store_verdict(conn, market["id"], post["uri"], verdict)
+        conn.commit()
+    return result
+
+
+def store_verdict(conn, market_id: int, uri: str, verdict: Dict[str, Any]) -> None:
+    conn.execute(text("""
+        UPDATE bw_market_articles
+           SET review_check = COALESCE(review_check, '{}'::jsonb)
+                              || jsonb_build_object('relevance', CAST(:v AS JSONB))
+         WHERE market_id = :m AND article_uri = :uri
+    """), {"m": market_id, "uri": uri, "v": json.dumps(verdict, default=str)})
+
+
+class _GenericScorer:
+    """Ingest's topic scorer, the answer of last resort when Jev is not
+    there. Built on first use, because loading the relevance models is not
+    free and most runs never need it."""
+
+    def __init__(self, topic: str, cfg: Dict[str, Any]):
+        self.topic = topic
+        self.keywords = list(cfg.get("collection_terms") or [])
+        self._svc = None
+        self._threshold = None
+        self._takes_threshold = False
+
+    def _load(self):
+        import inspect
+
+        from app.database import get_database_instance
+        from app.services import automated_ingest_service as ais
+
+        self._ais = ais
+        self._svc = ais.AutomatedIngestService(get_database_instance())
+        self._threshold = self._svc.get_relevance_threshold(self.topic)
+        # Sites from before the ingest fix score without a threshold and
+        # record no decision; there the decision is the one the site's
+        # readers apply.
+        self._takes_threshold = ("threshold" in
+                                 inspect.signature(self._svc.score_article_relevance).parameters)
+
+    def score(self, post: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         try:
+            from app.services.hybrid_relevance_service import RelevanceUnavailableError
+        except ImportError:  # a site from before the ingest fix (oviva, panaya, sunstar)
+            class RelevanceUnavailableError(Exception):
+                pass
+        try:
+            if self._svc is None:
+                self._load()
             article = {"uri": post["uri"], "title": post["title"] or "",
                        "summary": post["summary"] or "", "news_source": post["news_source"]}
-            scored = (svc.score_article_relevance(article, topic, keywords, threshold=threshold)
-                      if takes_threshold else
-                      svc.score_article_relevance(article, topic, keywords))
+            scored = (self._svc.score_article_relevance(article, self.topic, self.keywords,
+                                                        threshold=self._threshold)
+                      if self._takes_threshold else
+                      self._svc.score_article_relevance(article, self.topic, self.keywords))
         except RelevanceUnavailableError as exc:
-            # Left unread: the next run asks again.
-            result["unavailable"] += 1
             logger.warning("post relevance unavailable for %s: %s", post["uri"], exc)
-            continue
-        evidence = _evidence(ais, scored, threshold)
-        verdict = {
+            return None
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("post relevance scorer failed for %s: %s", post["uri"], exc)
+            return None
+        evidence = _evidence(self._ais, scored, self._threshold)
+        return {
             "accepted": bool(evidence["relevance_accepted_applied"]),
             "score": scored.get("topic_alignment_score"),
             "threshold": evidence["relevance_threshold_applied"],
             "engine": evidence["relevance_decision_engine"],
             "scores": evidence["relevance_engine_scores"],
-            "policy": evidence["relevance_policy_version"],
-            "topic": topic,
-            "read_at": datetime.now(timezone.utc).isoformat(),
         }
-        result["accepted" if verdict["accepted"] else "rejected"] += 1
-        conn.execute(text("""
-            UPDATE bw_market_articles
-               SET review_check = COALESCE(review_check, '{}'::jsonb)
-                                  || jsonb_build_object('relevance', CAST(:v AS JSONB))
-             WHERE market_id = :m AND article_uri = :uri
-        """), {"m": market["id"], "uri": post["uri"],
-               "v": json.dumps(verdict, default=str)})
-        conn.commit()
-    return result
 
 
 def _evidence(ais, scored: Dict[str, Any], threshold: float) -> Dict[str, Any]:
