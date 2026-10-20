@@ -3,6 +3,7 @@
 import logging
 import os
 import asyncio
+import time
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
@@ -117,6 +118,34 @@ async def lifespan(app: FastAPI):
         # Only the lag monitor stays on the web loop: it measures that loop.
         _ON_WEB_LOOP = {"app.utils.event_loop_monitor"}
 
+        # A monitor that raises is started again after a wait, doubling up to
+        # 10 minutes. On 18 Oct 2026 the host came back before Postgres did;
+        # six monitors failed on their first Database() call and stayed dead
+        # for two days on five sites. A monitor that returns on its own (one
+        # switched off by its env flag) is left stopped.
+        _RESTART_FIRST, _RESTART_MAX, _RESTART_RESET = 30, 600, 600
+
+        async def _supervise(start, label):
+            wait = _RESTART_FIRST
+            while True:
+                began = time.monotonic()
+                try:
+                    return await start()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    if is_shutting_down():
+                        return
+                    if time.monotonic() - began > _RESTART_RESET:
+                        wait = _RESTART_FIRST
+                    logger.error(f"{label} stopped with an error; restarting in {wait}s: {e}",
+                                 exc_info=True)
+                    await asyncio.sleep(wait)
+                    if is_shutting_down():
+                        return
+                    wait = min(wait * 2, _RESTART_MAX)
+                    logger.info(f"Restarting {label} background task...")
+
         def _schedule_background_task(task_module, task_function, delay, label):
             """Import ``task_module.task_function`` after ``delay`` seconds and
             run it as a tracked background task."""
@@ -131,10 +160,11 @@ async def lifespan(app: FastAPI):
                     func = getattr(mod, task_function)
                     logger.info(f"Starting {label} background task...")
                     if task_module in _ON_WEB_LOOP:
-                        register_task(asyncio.create_task(func()))
+                        register_task(asyncio.create_task(_supervise(func, label)))
                     else:
-                        register_task(asyncio.create_task(
-                            run_off_loop(func, name=f"bg-{label.replace(' ', '-')}")))
+                        name = f"bg-{label.replace(' ', '-')}"
+                        register_task(asyncio.create_task(_supervise(
+                            lambda: run_off_loop(func, name=name), label)))
                     logger.info(f"{label} background task started successfully")
                 except Exception as e:
                     logger.error(f"Failed to start {label}: {e}")
