@@ -2870,6 +2870,23 @@ def material_developments(conn, market_id: int, days: int = 30, *,
         pass
 
     merged = dedupe(stored + corpus + jobs + heads, stop=stop)
+    # A vendor removed from the market (role 'excluded') still turns up in
+    # the corpus, hiring and headcount candidates: LiteLLM stayed among "the
+    # most active vendors" on aisecwire.com after it was taken off the list.
+    # Drop it from every development, and the development if nobody is left.
+    excluded = {int(r[0]) for r in conn.execute(text("""
+        SELECT brand_id FROM bw_market_brands
+         WHERE market_id = :m AND role = 'excluded'
+    """), {"m": market_id}).fetchall()}
+    if excluded:
+        kept_devs = []
+        for d in merged:
+            vs = [v for v in d.get("vendors") or []
+                  if v.get("brand_id") is None or int(v["brand_id"]) not in excluded]
+            if d.get("vendors") and not vs:
+                continue
+            kept_devs.append({**d, "vendors": vs} if d.get("vendors") else d)
+        merged = kept_devs
     # Each credited vendor must be one its sources say did it; an item waits
     # until that is checked, and one left with no vendor is held out.
     actors = {r[0]: r[1] for r in conn.execute(text("""
