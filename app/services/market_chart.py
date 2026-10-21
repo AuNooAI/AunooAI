@@ -94,8 +94,14 @@ def compute_week(conn, market_id: int, week_start: date,
     """), {"m": market_id, "start": start, "end": end}).mappings().first()
     if row is None:
         return []
+    # A frozen map run still lists a vendor removed from the market since, so
+    # skip excluded vendors here as well as acquired ones.
+    excluded = {int(b) for (b,) in conn.execute(text("""
+        SELECT brand_id FROM bw_market_brands
+        WHERE market_id = :m AND role = 'excluded'
+    """), {"m": market_id}).fetchall()}
     rows = rank_rated((row["result"] or {}).get("rated") or [],
-                      skip=acquired_ids(conn, market_id), size=size)
+                      skip=set(acquired_ids(conn, market_id)) | excluded, size=size)
     return [dict(r, horizon_id=row["id"]) for r in rows]
 
 
