@@ -2576,6 +2576,10 @@ async def _run_classification_task_inline(run_id: int, brand_id: Optional[int], 
                            a.news_source, a.factual_reporting, a.sentiment FROM articles a
                     WHERE a.publication_date >= :start AND a.publication_date <= :end
                     AND a.analyzed = true
+                    -- Never classify what ingest rejected. 21 Oct 2026, wileytest: 38,410
+                    -- filtered articles were analysed and so eligible; a story about a child
+                    -- surnamed Wiley re-entered this way after the brand judge rejected it.
+                    AND COALESCE(a.ingest_status, '') NOT IN ('filtered_relevance', 'relevance_check_failed', 'deferred')
                     {social_excl}
                     {topic_filter}
                     {brand_filter}
@@ -2595,6 +2599,10 @@ async def _run_classification_task_inline(run_id: int, brand_id: Optional[int], 
                            OR a.submission_date >= :start)
                     AND a.analyzed = true
                     AND bac.id IS NULL
+                    -- Never classify what ingest rejected. 21 Oct 2026, wileytest: 38,410
+                    -- filtered articles were analysed and so eligible; a story about a child
+                    -- surnamed Wiley re-entered this way after the brand judge rejected it.
+                    AND COALESCE(a.ingest_status, '') NOT IN ('filtered_relevance', 'relevance_check_failed', 'deferred')
                     {social_excl}
                     {topic_filter}
                     {brand_filter}
