@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Weekly visitor note for aisocnews.com, emailed on Monday morning.
+
+Reads the nginx access log (shared with other sites; the last field is the
+host) for last Monday to Sunday, counts the visitors that look like people,
+and mails a short note in plain paragraphs. Form submissions come from the
+database, not the log.
+
+A visitor is an address and browser pair on one day that opened a page with
+an ordinary browser and also did one more thing a crawler rarely does: a
+second page, a link from another site, or the site icon. Same test as the
+September baseline (about 48 a day, 23 Sep to 7 Oct 2026).
+
+Run as root (the logs are readable by root and adm only):
+    .venv/bin/python scripts/aisocnews_weekly_visitors.py [--dry-run] [--to ADDR] [--week-ending YYYY-MM-DD]
+Cron: Mondays 07:00, see root's crontab.
+"""
+
+import argparse
+import collections
+import datetime as dt
+import glob
+import gzip
+import html
+import json
+import re
+import statistics
+import sys
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent.parent
+HOST = "aisocnews.com"
+MARKET_ID = 2
+OWN_IPS = {"5.9.100.178", "127.0.0.1"}   # this server
+DEFAULT_TO = "oliver.rochford@gmail.com"
+HISTORY = ROOT / "data" / "aisocnews_weekly_visitors.json"   # week-ending Sunday -> totals
+
+LINE = re.compile(r'^(\S+) - \S+ \[([^\]]+)\] "(\S+) (\S+) [^"]*" (\d+) \d+ "([^"]*)" "([^"]*)" (\S+)$')
+BOT = re.compile(
+    r"bot|crawl|spider|slurp|headless|python|curl|wget|go-http|java|feed|monitor|preview|scan|"
+    r"fetch|http-client|okhttp|axios|node|lighthouse|facebookexternalhit|semrush|ahrefs|gptbot|"
+    r"claude|perplexity|chatgpt|^Mozilla/5\.0 test$|^Mozilla/5\.0$", re.I)
+
+
+def read_env():
+    env = {}
+    for line in (ROOT / ".env").read_text(errors="replace").splitlines():
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_.]*)=(.*)$", line.strip())
+        if m:
+            env[m.group(1)] = m.group(2).strip().strip('"').strip("'")
+    return env
+
+
+def source_of(hosts):
+    hs = {re.sub(r"^(www|l|lm|m)\.", "", h) for h in hosts}
+    if any("linkedin" in h or "lnkd" in h for h in hs):
+        return "LinkedIn"
+    if any("google" in h for h in hs):
+        return "Google"
+    if any("reddit" in h for h in hs):
+        return "Reddit"
+    if hs:
+        return "other sites"
+    return "no referrer"
+
+
+def page_of(path):
+    u = urlparse(path)
+    q = u.query
+    if u.path.endswith("/inquiry"):
+        return "Advisory"
+    if u.path != "/":
+        return None
+    if "page=about" in q:
+        return "About"
+    if "view=report" in q:
+        return "Analyst View"
+    if "view=news" in q:
+        return "News river"
+    if "section=" in q or "piece=" in q:
+        return "a section or article"
+    return "front page"
+
+
+def scan_logs(first, last):
+    """{day: {(ip, ua): record}} for days first..last inclusive."""
+    days = collections.defaultdict(dict)
+    earliest = None
+    for f in sorted(glob.glob("/var/log/nginx/access.log*")):
+        opener = gzip.open if f.endswith(".gz") else open
+        with opener(f, "rt", errors="replace") as fh:
+            for line in fh:
+                m = LINE.match(line.strip())
+                if not m:
+                    continue
+                ip, ts, meth, path, status, ref, ua, host = m.groups()
+                day = dt.datetime.strptime(ts.split()[0], "%d/%b/%Y:%H:%M:%S").date()
+                earliest = day if earliest is None or day < earliest else earliest
+                if host != HOST or day < first or day > last:
+                    continue
+                if ip in OWN_IPS or "Mozilla" not in ua or BOT.search(ua):
+                    continue
+                r = days[day].setdefault((ip, ua), {"views": 0, "ext": False, "fav": False,
+                                                    "refs": set(), "pages": set()})
+                p = urlparse(path).path
+                if p.startswith("/favicon"):
+                    r["fav"] = True
+                    continue
+                if meth != "GET" or not status.startswith("2"):
+                    continue
+                if p == "/" or p.startswith(f"/api/market-monitor/markets/{MARKET_ID}/"):
+                    r["views"] += 1
+                    pg = page_of(path)
+                    if pg:
+                        r["pages"].add(pg)
+                    if ref and ref != "-" and HOST not in ref:
+                        r["ext"] = True
+                        r["refs"].add(urlparse(ref).hostname or ref)
+    people = {d: {k: r for k, r in recs.items()
+                  if r["views"] and (r["views"] >= 2 or r["ext"] or r["fav"])}
+              for d, recs in days.items()}
+    return people, earliest
+
+
+def summarise(people, first, last):
+    daily = []
+    sources, pages = collections.Counter(), collections.Counter()
+    ips_days = collections.Counter()
+    d = first
+    while d <= last:
+        recs = people.get(d, {})
+        src = collections.Counter(source_of(r["refs"]) for r in recs.values())
+        daily.append((d, len(recs), src))
+        sources.update(src)
+        for (ip, _), r in recs.items():
+            ips_days[ip] += 1
+            pages.update(r["pages"])
+        d += dt.timedelta(days=1)
+    counts = [n for _, n, _ in daily]
+    return {"daily": daily, "total": sum(counts), "median": statistics.median(counts),
+            "addresses": len(ips_days),
+            "returning": sum(1 for v in ips_days.values() if v >= 2),
+            "sources": sources, "pages": pages}
+
+
+def db_counts(env, first, last):
+    import psycopg2
+    conn = psycopg2.connect(host=env.get("DB_HOST", "localhost"), port=env.get("DB_PORT", "5432"),
+                            dbname=env["DB_NAME"], user=env["DB_USER"], password=env["DB_PASSWORD"])
+    lo, hi = first, last + dt.timedelta(days=1)
+    out = {}
+    with conn, conn.cursor() as cur:
+        q = "SELECT {c} FROM {t} WHERE market_id = %s AND created_at >= %s AND created_at < %s"
+        cur.execute(q.format(c="surface, COUNT(*)", t="market_trial_requests") + " GROUP BY 1",
+                    (MARKET_ID, lo, hi))
+        for surface, n in cur.fetchall():
+            out[{"advisory": "advisory", "data": "data"}.get(surface, "trial")] = \
+                out.get({"advisory": "advisory", "data": "data"}.get(surface, "trial"), 0) + n
+        cur.execute(q.format(c="COUNT(*)", t="market_vendor_requests"), (MARKET_ID, lo, hi))
+        out["vendor"] = cur.fetchone()[0]
+        try:
+            cur.execute(q.format(c="COUNT(*)", t="market_news_tips"), (MARKET_ID, lo, hi))
+            out["tips"] = cur.fetchone()[0]
+        except Exception:  # noqa: BLE001 — table name differs on old trees
+            conn.rollback()
+        cur.execute("SELECT COUNT(*), COALESCE(SUM(amount_cents), 0) FROM market_inquiries "
+                    "WHERE market_id = %s AND status = 'paid' AND paid_at >= %s AND paid_at < %s",
+                    (MARKET_ID, lo, hi))
+        out["calls"], out["call_cents"] = cur.fetchone()
+    conn.close()
+    return out
+
+
+def fmt_day(d):
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+def plural(n, one, many=None):
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def write_note(week, prev, forms, first, last):
+    days_txt = ", ".join(f"{fmt_day(d)} {n}" for d, n, _ in week["daily"])
+    paras = []
+    lead = (f"aisocnews.com had {week['total']} visitors from {fmt_day(first)} to {fmt_day(last)}, "
+            f"a median of {week['median']:g} a day.")
+    if prev:
+        change = week["total"] - prev["total"]
+        pct = (change / prev["total"] * 100) if prev["total"] else 0
+        lead += (f" That is {abs(change)} {'more' if change >= 0 else 'fewer'} than the week before "
+                 f"({prev['total']}, {pct:+.0f}%).")
+    lead += (f" They came from {week['addresses']} different addresses, and "
+             f"{week['returning']} of those came back on a second day or later.")
+    paras.append(lead)
+    paras.append(f"By day: {days_txt}.")
+
+    spikes = [(d, n, src) for d, n, src in week["daily"]
+              if week["median"] and n >= 1.5 * week["median"]]
+    if spikes:
+        parts = []
+        for d, n, src in spikes:
+            top, k = src.most_common(1)[0]
+            how = "had no referrer" if top == "no referrer" else f"came from {top}"
+            parts.append(f"{fmt_day(d)} had {n}, of whom {k} {how}")
+        txt = "; ".join(parts)
+        if any(src.most_common(1)[0][0] == "no referrer" for _, _, src in spikes):
+            txt += (". Visits with no referrer come from email, chat apps such as Slack or Teams, "
+                    "or a typed address, and the log cannot tell those apart")
+        paras.append(f"The busy days: {txt}.")
+
+    s = week["sources"]
+    order = [k for k, _ in s.most_common() if k != "no referrer"]
+    src_txt = ", ".join(f"{k} {s[k]}" for k in order) or "none"
+    paras.append(f"Where visitors came from, counted once per visitor per day: {src_txt}, "
+                 f"and {s.get('no referrer', 0)} with no referrer.")
+
+    p = week["pages"]
+    names = {"a section or article": "a section or article", "Analyst View": "the Analyst View",
+             "News river": "the News river", "About": "the About page"}
+    reads = [f"{v} {p[k]}" for k, v in names.items() if p.get(k)]
+    reading = (", ".join(reads[:-1]) + " and " + reads[-1]) if len(reads) > 1 else \
+        (reads[0] if reads else "")
+    paras.append((f"Besides the front page, the pages visitors opened were {reading}. " if reading else "")
+                 + f"The Advisory page had {plural(p.get('Advisory', 0), 'visitor')}.")
+
+    f = forms
+    bits = [plural(f.get("advisory", 0), "advisory proposal request"),
+            plural(f.get("data", 0), "data access request"),
+            plural(f.get("vendor", 0), "vendor submission"),
+            plural(f.get("calls", 0), "paid call")
+            + (f" (${f['call_cents'] / 100:,.0f})" if f.get("calls") else "")]
+    if "tips" in f:
+        bits.insert(3, plural(f["tips"], "news tip"))
+    if f.get("trial"):
+        bits.append(plural(f["trial"], "trial request"))
+    paras.append("From the forms: " + ", ".join(bits[:-1]) + " and " + bits[-1] + ".")
+    paras.append("A visitor here is a normal browser that opened a page and also viewed a second "
+                 "page, came from another site, or loaded the site icon. Crawlers, scripts and "
+                 "our own server are left out.")
+    return paras
+
+
+def send(env, to, subject, paras):
+    text = "\n\n".join(paras) + "\n"
+    body = "".join(f"<p>{html.escape(p)}</p>" for p in paras)
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps({"from": env.get("RESEND_FROM_EMAIL", "noreply@aunoo.ai"), "to": [to],
+                         "subject": subject, "html": body, "text": text}).encode(),
+        headers={"Authorization": f"Bearer {env['RESEND_API_KEY']}",
+                 "Content-Type": "application/json",
+                 "User-Agent": "aunoo-mailer/1.0"})   # Cloudflare refuses an empty UA
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.status, r.read().decode()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="print, do not mail")
+    ap.add_argument("--to", default=DEFAULT_TO)
+    ap.add_argument("--week-ending", help="the Sunday that ends the week (default: last Sunday)")
+    a = ap.parse_args()
+
+    today = dt.date.today()
+    last = (dt.date.fromisoformat(a.week_ending) if a.week_ending
+            else today - dt.timedelta(days=today.weekday() + 1))
+    first = last - dt.timedelta(days=6)
+    pfirst, plast = first - dt.timedelta(days=7), first - dt.timedelta(days=1)
+
+    people, earliest = scan_logs(pfirst, last)
+    week = summarise(people, first, last)
+    # The logs keep 14 days, so by Monday the week before is usually cut short.
+    # Each run saves its week's total; compare with the saved one, or with the
+    # logs when they still hold the whole week.
+    hist = json.loads(HISTORY.read_text()) if HISTORY.exists() else {}
+    prev = None
+    if str(plast) in hist:
+        prev = {"total": hist[str(plast)]["total"]}
+    elif earliest and earliest <= pfirst:
+        prev = summarise(people, pfirst, plast)
+    env = read_env()
+    forms = db_counts(env, first, last)
+    paras = write_note(week, prev, forms, first, last)
+    subject = f"aisocnews.com visitors, week to {fmt_day(last)}: {week['total']}"
+    if a.dry_run:
+        print(subject + "\n\n" + "\n\n".join(paras))
+        return 0
+    status, resp = send(env, a.to, subject, paras)
+    hist[str(last)] = {"total": week["total"], "median": week["median"],
+                       "returning": week["returning"]}
+    HISTORY.write_text(json.dumps(hist, indent=1, sort_keys=True))
+    print(f"{dt.datetime.now():%Y-%m-%d %H:%M} sent to {a.to}: {status} {resp}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
