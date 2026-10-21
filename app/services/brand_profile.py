@@ -167,6 +167,7 @@ class BrandProfile:
     fan_domains: Tuple[str, ...] = ()
     group_ids: Tuple[int, ...] = ()
     collection_skip: Tuple[str, ...] = ()
+    description: str = ""          # what the company is, shown to the judge
     version: str = ""
     _patterns: Dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
@@ -270,6 +271,9 @@ def build_profile(row: Dict[str, Any], registry_domains: Sequence[str] = ()) -> 
     }
     if fan:   # only when set, so profiles without fan sites keep their version
         payload["fan"] = sorted(set(fan))
+    description = " ".join((row.get("description") or "").split())[:600]
+    if description:   # likewise: a described brand gets a new version, others keep theirs
+        payload["description"] = description
     return BrandProfile(
         brand_id=int(row.get("id") or 0),
         slug=(row.get("name") or "").strip(),
@@ -285,6 +289,7 @@ def build_profile(row: Dict[str, Any], registry_domains: Sequence[str] = ()) -> 
         fan_domains=tuple(sorted(set(fan))),
         group_ids=tuple(sorted(set(groups))),
         collection_skip=uniq(_as_list(cfg.get("collection_skip"))),
+        description=description,
         version=_version(payload),
     )
 
@@ -356,7 +361,7 @@ def load_rows(conn) -> Tuple[List[Dict[str, Any]], Dict[int, List[str]]]:
     table exists only on sites with Entity Intelligence; its absence is fine."""
     from sqlalchemy import text
     rows = [dict(r) for r in conn.execute(text("""
-        SELECT id, name, display_name, brand_keywords, product_keywords, config, enabled
+        SELECT id, name, display_name, description, brand_keywords, product_keywords, config, enabled
           FROM bw_brands WHERE enabled
     """)).mappings().all()]
     registry: Dict[int, List[str]] = {}

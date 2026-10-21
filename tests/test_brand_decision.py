@@ -158,16 +158,39 @@ def test_invalid_answer_falls_back_to_the_next_route():
     assert d.brand_relation == "subject" and "unknown label" in d.failure and d.model_calls == 2
 
 
-def test_headline_rule_lifts_passing_and_survives_a_failed_judge():
+def test_headline_rule_lifts_passing_but_needs_a_verdict():
     art = {"title": "Colgate-Palmolive Declares Regular Quarterly Dividend", "uri": INDEP}
     lifted = bd.decide(res(COLGATE), art, judges=(fake("passing", "dividend notice"),))
     assert (lifted.brand_relation, lifted.provenance) == ("notable", "model+headline")
     assert lifted.evidence["model_label"] == "passing"
-    ruled = bd.decide(res(COLGATE), art, judges=(failing(),))
-    assert (ruled.brand_relation, ruled.provenance, ruled.outcome) == ("notable", "rule", "decided")
-    assert ruled.failure  # the failed attempt is recorded, not hidden
+    # Every judge down: a headline alias is not a verdict (21 Oct 2026, the
+    # first Kohen Wiley copy was approved as 'notable' with no judgment).
+    down = bd.decide(res(COLGATE), art, judges=(failing(),))
+    assert (down.outcome, down.brand_relation, down.ingest_status) == ("unavailable", None, "relevance_check_failed")
+    assert "timeout" in down.failure  # the failed attempt is recorded, not hidden
     kept = bd.decide(res(COLGATE), art, judges=(fake("subject"),))
     assert kept.brand_relation == "subject"
+
+
+WILEY = dict(_row(1, "Wiley", kw=["John Wiley & Sons"], products=["Wiley Online Library"]),
+             description="John Wiley & Sons (Wiley) — academic publisher. NOT: individuals surnamed Wiley.")
+
+
+def test_prompt_tells_the_judge_what_the_company_is():
+    """wileytest, 21 Oct 2026: 21 copies of a story about a child surnamed
+    Wiley were judged 'notable' because the prompt named only aliases and
+    products and asserted the company was named."""
+    art = {"title": "Officer's force was justified in death of 1-year-old Kohen Wiley", "uri": INDEP}
+    prof = bp.build_profile(WILEY)
+    p = bd.build_llm_prompt(prof, art, bp.detect_mention(prof, art), "title_only")
+    assert "What it is: John Wiley & Sons (Wiley) — academic publisher. NOT: individuals surnamed Wiley." in p
+    assert 'The name "Wiley" appears in the article' in p and "The company is named" not in p
+    assert "only shares the name is \"other\"" in p
+    colgate = bd.build_llm_prompt(bp.build_profile(COLGATE), art, bp.detect_mention(prof, art), "title_only")
+    assert "Not this company: university, football, Hail Mary" in colgate
+    assert "What it is:" not in colgate   # no description configured, no empty line
+    # the description is part of the profile version, so stored decisions are not reused across it
+    assert prof.version != bp.build_profile(dict(WILEY, description="")).version
 
 
 def test_title_only_item_judged_on_its_headline():
