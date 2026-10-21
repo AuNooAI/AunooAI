@@ -174,3 +174,27 @@ def test_run_records_carry_write_outcomes(monkeypatch):
     monkeypatch.setattr(km, "record_run", lambda db, result, **k: recorded.append(result.counts.as_dict()))
     run(m.check_keywords(group_id=1))
     assert recorded and recorded[0]["inserted"] == 1 and recorded[0]["persist_failed"] == 1
+
+
+def test_a_dropped_phantom_never_reaches_ingest(monkeypatch):
+    """TheNewsAPI false matches in Japanese are dropped before saving. They
+    went on to the relevance check and analysis anyway, then failed to update
+    a row that did not exist (jabra, 21 Oct 2026). Now they stop at the drop."""
+    coll = PagedCollector(slices=1)
+    facade = Facade()
+    facade.get_monitored_keywords_for_topic = lambda *a: ["SOC"]
+    m, store = _monitor(monkeypatch, coll, facade, rounds=0)
+    m.collectors = {"thenewsapi": coll}
+    m.language = "ja"
+    phantom = "https://x.test/0-0"
+    monkeypatch.setattr(km, "_page_carries_tokens", lambda url, tokens, **k: url != phantom)
+    monkeypatch.setattr(m, "should_auto_ingest", lambda *a: True, raising=False)
+    sent = []
+
+    async def capture(articles, *a, **k):
+        sent.extend(x["url"] for x in articles)
+        return {"processed": len(articles), "saved": 0, "errors": []}
+    monkeypatch.setattr(m, "auto_ingest_pipeline", capture, raising=False)
+    run(m.check_keywords(group_id=1))
+    assert facade.saved == ["https://x.test/0-1"]
+    assert sent == ["https://x.test/0-1"]

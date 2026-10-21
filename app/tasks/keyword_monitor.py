@@ -773,8 +773,9 @@ class KeywordMonitor:
 
                     def _save_articles_batch(articles_to_save, save_topic, save_keyword_id):
                         """Save articles to DB in a thread (sync DB calls).
-                        Returns (saved_count, failed_count, outcomes), where
-                        outcomes maps each provider to its write counts. A
+                        Returns (saved_count, failed_count, outcomes, dropped), where
+                        outcomes maps each provider to its write counts and
+                        dropped lists the URLs left out on purpose. A
                         failed insert is counted, not hidden: the caller must
                         not move the provider checkpoint past an interval whose
                         items are not all on disk."""
@@ -827,7 +828,7 @@ class KeywordMonitor:
                             logger.info(
                                 f"Dropped {len(phantom_dropped)} of {len(articles_to_save)} TheNewsAPI results for "
                                 f"'{keyword_text}' ({getattr(self, 'language', '?')}): the search term is not on the page")
-                        return saved_count, failed_count, write_counts
+                        return saved_count, failed_count, write_counts, phantom_dropped
 
                     loop = asyncio.get_event_loop()
 
@@ -915,9 +916,18 @@ class KeywordMonitor:
                                 logger.debug(f"Article {i+1}: title='{article.get('title', '')}', url='{article.get('url', '')}', published={article.get('published_date', '')}")
 
                             # FIRST: save every article. Sync DB calls run in a thread.
-                            saved_now, failed_now, write_counts = await loop.run_in_executor(
+                            saved_now, failed_now, write_counts, dropped_now = await loop.run_in_executor(
                                 None, _save_articles_batch, round_articles, topic, keyword_id
                             )
+                            # A dropped result was never saved, so it must not reach the
+                            # relevance check and analysis either: they would spend model
+                            # calls on it and then fail to update a row that does not
+                            # exist, which the group reported as failed articles
+                            # (jabra, 213 Japanese results on 21 Oct 2026).
+                            if dropped_now:
+                                dropped_set = set(dropped_now)
+                                round_articles = [a for a in round_articles
+                                                  if (a.get('url') or '').strip() not in dropped_set]
                             new_articles_count += saved_now
                             # Each provider's run record says what its items did
                             # in the database, not only what the API returned.
