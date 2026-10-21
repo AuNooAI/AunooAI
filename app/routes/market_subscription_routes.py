@@ -28,9 +28,22 @@ def _market_or_404(c, market_id: int, *, public_only: bool = True):
     return market
 
 
+# Off since 21 Oct 2026: nobody bought the $139 key in six weeks, so data and
+# MCP access are now arranged by request through the front page form. The
+# form and checkout send people there; done, webhook, reissue and help stay
+# up for any key already sold. Set True to sell by card again.
+ON_SALE = False
+
+
+def _to_request_form(front: str) -> RedirectResponse:
+    return RedirectResponse(f"{front}#mm-data", status_code=303, headers=_NO_STORE)
+
+
 @router.get("/markets/{market_id}/subscribe", response_class=HTMLResponse)
 async def subscribe_form(market_id: int, request: Request):
     front, about = _links(request, market_id)
+    if not ON_SALE:
+        return _to_request_form(front)
 
     def _work():
         c = msub.conn()
@@ -60,6 +73,8 @@ async def subscribe_checkout(market_id: int, request: Request,
         # The honeypot field is hidden from people; a bot filled it.
         return Response(status_code=204)
     front, about = _links(request, market_id)
+    if not ON_SALE:
+        return _to_request_form(front)
     values = {"plan": plan, "name": name.strip()[:200], "email": email.strip().lower()}
 
     def _page(error: str, status: int):

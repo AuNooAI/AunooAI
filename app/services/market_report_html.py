@@ -133,7 +133,7 @@ NEWS_CSS = """
 .mm-news .n-pages a { border-radius:7px; padding:6px 10px; color:#bcbac7;
                       border:1px solid #65636d; font-size:.82rem; white-space:nowrap; }
 .mm-news .n-pages a:hover { background:#2d2a37; color:#fff; }
-/* Schedule an inquiry: outlined in the accent, next to the filled Submit news. */
+/* Advisory: outlined in the accent, next to the filled Submit news. */
 .mm-news .n-pages a.n-book { border-color:var(--n-accent); color:#fff; font-weight:600; }
 .mm-news .n-pages a.n-book:hover { background:var(--n-accent); color:#fff; }
 /* The news river: a time, a source, a headline, and the other outlets. */
@@ -2294,7 +2294,7 @@ _CONTACT_JS = """
 (function(){var f=document.getElementById('mm-contact-form');if(!f)return;
 var sel=f.elements['kind'];var m=document.getElementById('mm-contact-msg');var base=f.getAttribute('data-base');
 var groups=f.querySelectorAll('[data-kind]');var btn=f.querySelector('button');
-var labels={news:'Send',missing:'Tell us',trial:'Request trial'};
+var labels={news:'Send',missing:'Tell us',trial:'Request trial',data:'Ask about access'};
 function show(){var k=sel.value;for(var i=0;i<groups.length;i++){var g=groups[i];
 var on=g.getAttribute('data-kind').split(' ').indexOf(k)>=0;g.hidden=!on;
 var inp=g.querySelector('input');if(inp){inp.required=on&&g.hasAttribute('data-required');}}
@@ -2304,12 +2304,14 @@ var urls=f.querySelectorAll('input[type=url],input[name=website]');
 for(var u=0;u<urls.length;u++){urls[u].addEventListener('blur',function(){var v=this.value.trim();
 if(!v)return;if(/^https?:[/][/]/i.test(v)){this.value=v;return;}
 v=v.replace(/^[a-z]*:?[/]+/i,'');this.value='https://'+v;});}
-var h=location.hash;if(h==='#mm-trial'&&sel.querySelector('option[value=trial]'))sel.value='trial';
-if(h==='#mm-missing')sel.value='missing';show();
+function pick(){var h=location.hash;if(h==='#mm-trial'&&sel.querySelector('option[value=trial]'))sel.value='trial';
+if(h==='#mm-missing')sel.value='missing';if(h==='#mm-data')sel.value='data';show();}
+pick();window.addEventListener('hashchange',pick);
 f.addEventListener('submit',function(e){e.preventDefault();var k=sel.value;var el=f.elements;
 btn.disabled=true;m.className='mm-trial-msg';m.textContent='Sending\u2026';
 var d,ep,ok;if(k==='news'){ep='news-tip';d={url:el['url'].value,note:el['note'].value,email:el['email2'].value};ok='Thanks. We will read it.';}
 else if(k==='missing'){ep='vendor-request';d={company:el['company'].value,website:el['website'].value,email:el['email'].value,note:el['note'].value};ok='Thanks. We will look at '+d.company+' and reply at '+d.email+'.';}
+else if(k==='data'){ep='contact-request';d={kind:'data',name:el['name'].value,company:el['org'].value,email:el['email'].value,note:el['need'].value};ok='Thanks. We will reply at '+d.email+'.';}
 else{ep='trial-request';d={name:el['name'].value,email:el['email'].value,title:el['title'].value};ok='Thanks. We will be in touch at '+d.email+'.';}
 fetch(base+ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
 .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
@@ -2322,61 +2324,43 @@ m.textContent='Could not send it from this copy of the page.';});});})();
 
 
 def _book_link(market: Dict[str, Any]) -> str:
-    """The "Schedule an inquiry" link for the top bars: only on a public
-    market, and only when Stripe and the calendar are configured, so a
-    tenant without them shows nothing rather than a dead button."""
+    """The "Advisory" link for the top bars, on a public market only. The
+    page always has the proposal form; the paid call shows on it only when
+    Stripe and the calendar are configured."""
     from app.services import market_inquiry as inq
 
-    if not market.get("is_public") or not inq.is_configured():
+    if not market.get("is_public"):
         return ""
-    return f'<a class="n-book" href="{inq.inquiry_href(market["id"])}">Schedule an inquiry</a>'
+    return f'<a class="n-book" href="{inq.inquiry_href(market["id"])}">Advisory</a>'
 
 
 def _book_line(market_id: int) -> str:
-    """One sentence in the contact panel pointing at the paid call, when
-    it is configured."""
+    """One sentence in the contact panel pointing at the Advisory page."""
     from app.services import market_inquiry as inq
 
-    if not inq.is_configured():
-        return ""
-    return (f'<p>Want to talk it through? <a href="{inq.inquiry_href(market_id)}">'
-            "Book a 30 or 60 minute analyst call</a>.</p>")
+    return (f'<p>Choosing a product in this market? <a href="{inq.inquiry_href(market_id)}">'
+            "Advisory</a> helps buyers build a shortlist, test vendor claims and plan a "
+            "proof of concept.</p>")
 
 
-def _subscribe_link(market: Dict[str, Any]) -> str:
-    """The "Intelligence feed" link for the top bars: only on a public
-    market, and only when Stripe is configured, so a tenant without it
-    shows nothing rather than a dead button."""
-    from app.services import market_subscription as msub
-
-    if not market.get("is_public") or not msub.is_configured():
-        return ""
-    return (f'<a class="n-book" href="{msub.subscribe_href(market["id"])}">'
-            "MCP access</a>")
+def _data_line() -> str:
+    """One sentence in the contact panel offering data and MCP access. It
+    used to sell a monthly key by card; nobody bought one in six weeks, so
+    access is now arranged by request through the form below."""
+    return ('<p>Everything here is open to read. If you want the data in your own tools, '
+            'through our MCP server or an export, <a href="#mm-data">ask about data '
+            "access</a>.</p>")
 
 
-def _subscribe_line(market_id: int) -> str:
-    """One sentence in the contact panel pointing at the subscription,
-    when it is configured."""
-    from app.services import market_subscription as msub
-
-    if not msub.is_configured():
-        return ""
-    # The pages are open to everyone, so there is nothing left to sell a
-    # reader. What is worth paying for is not having to read: a key for the
-    # MCP server, so an agent queries the data instead of scraping the page.
-    return (f'<p>Everything here is open to read. <a href="{msub.subscribe_href(market_id)}">'
-            "MCP access</a> gives Claude, ChatGPT or your own agents a key to "
-            "query this data directly, for $139 a month.</p>")
-
-
-def _contact_panel(market_id: int, market_name: str, *, trial: bool) -> str:
+def _contact_panel(market_id: int, market_name: str, *, trial: bool,
+                   public: bool = False) -> str:
     """One form at the foot of the page. A dropdown says what it is about
     — a news tip, a missing vendor, a trial (shared view only) — and shows
     the fields for that; each kind posts to its own endpoint. ``#mm-tip``
     and ``#mm-trial`` still land here, preselected."""
     opts = ['<option value="news">Submit news</option>',
-            '<option value="missing">My company is missing from the list</option>']
+            '<option value="missing">My company is missing from the list</option>',
+            '<option value="data">Data or MCP access for my team</option>']
     if trial:
         opts.append('<option value="trial">Get the full report and data</option>')
     field = lambda kind, name, label, req=False, extra="": (  # noqa: E731
@@ -2384,21 +2368,25 @@ def _contact_panel(market_id: int, market_name: str, *, trial: bool) -> str:
         f'<input id="mm-c-{name}" name="{name}" maxlength="500" {extra}></div>')
     return (
         '<section class="mm-trial" id="mm-contact"><span id="mm-tip"></span>'
+        '<span id="mm-data"></span>'
         + ('<span id="mm-trial"></span>' if trial else "")
         + "<h2>Get in touch</h2>"
         f"<p>Send us a story about {esc(market_name)} that is not here, tell us your company "
         "belongs on the list" + (", or ask for the full report and data" if trial else "")
         + ". We read everything; what goes on the page is our call.</p>"
-        + _subscribe_line(market_id) + _book_line(market_id)
+        + _data_line() + (_book_line(market_id) if public else "")
         + f'<form id="mm-contact-form" data-base="/api/market-monitor/markets/{int(market_id)}/">'
         '<div class="mm-c-kind"><label for="mm-c-kind">What is it about?</label>'
         f'<select id="mm-c-kind" name="kind">{"".join(opts)}</select></div>'
         + field("news", "url", "Link", True, 'type="url" autocomplete="url" placeholder="https://"')
         + field("missing", "company", "Company", True, 'autocomplete="organization"')
         + field("missing", "website", "Website", False, 'autocomplete="url" placeholder="https://"')
-        + field("trial", "name", "Name", True, 'autocomplete="name"')
+        + field("trial data", "name", "Name", True, 'autocomplete="name"')
+        + field("data", "org", "Company", True, 'autocomplete="organization"')
         + field("trial", "title", "Title", False, 'autocomplete="organization-title"')
-        + field("missing trial", "email", "Your email", True, 'type="email" autocomplete="email"')
+        + field("missing trial data", "email", "Your email", True, 'type="email" autocomplete="email"')
+        + field("data", "need", "What do you need?", False,
+                'placeholder="MCP access for our agents, a data export, a team licence"')
         + field("news", "email2", "Your email (optional)", False, 'type="email" autocomplete="email"')
         + field("news missing", "note", "Anything else (optional)")
         + '<div><button type="submit" class="mm-btn">Send</button></div>'
@@ -2999,7 +2987,7 @@ def build_market_news_page(conn, market: Dict[str, Any], *, days: int = 30,
             + '<nav class="n-pages" aria-label="Pages">'
             f'<a href="?{_relink(link_params, days=days, view="v2")}">Front page</a>'
             f'<a href="?{_relink(link_params, days=days, view="report")}">Analyst View</a>'
-            f'{rss}{_subscribe_link(market)}{_book_link(market)}{_theme_toggle()}</nav>'
+            f'{rss}{_book_link(market)}{_theme_toggle()}</nav>'
             f'<span class="n-market">{esc(market["name"])}</span></div>',
             '<main class="n-river">',
             '<div class="n-head"><div>'
@@ -4264,8 +4252,8 @@ def _v2_about_page(market: Dict[str, Any], link_params: Optional[Dict[str, Any]]
         '<p><strong>Fonts.</strong> The page loads its typeface from Google Fonts, so your '
         'browser makes a request to Google when it opens the page; Google\u2019s privacy policy '
         'applies to that request.</p>'
-        '<p><strong>Forms.</strong> If you send a news tip, tell us your company is missing, or '
-        'ask for a trial, we store what you type together with your IP address and browser '
+        '<p><strong>Forms.</strong> If you send a news tip, tell us your company is missing, '
+        'ask for data access or an advisory proposal, or ask for a trial, we store what you type together with your IP address and browser '
         'string, and the message is emailed to the editors. We use it to answer you and to '
         'limit repeated submissions from one address, and for nothing else; we do not sell it '
         'or share it. If you want it deleted, write to us through the same forms.</p>'
@@ -5458,7 +5446,7 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
              + f'<a href="?{_relink(link_params, days=days, view="report")}">Analyst View</a>'
              f'<a href="?{_relink(link_params, days=days, view="news")}">News river</a>'
              + rss + '<a class="n-tip" href="#mm-tip">Submit news</a>'
-             + _subscribe_link(market) + _book_link(market))
+             + _book_link(market))
     periods = "".join(
         f'<a href="?{_relink(link_params, days=d, view="v2", section=section)}"'
         + (' aria-current="page"' if d == days else "")
@@ -5688,7 +5676,8 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                 f'{reports}</span></div>')
     if teaser:
         body.append(_shared_view_note(conn, market["id"], allowed_brand_ids))
-    body.append(_contact_panel(market["id"], market["name"], trial=teaser))
+    body.append(_contact_panel(market["id"], market["name"], trial=teaser,
+                               public=bool(market.get("is_public"))))
     body.append("</div>")
     if horizon_html:
         body.append(f"<script>{_HORIZON_JS}</script>")
@@ -6024,7 +6013,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                 f'<a href="?{_relink(link_params, days=days, view="v2")}">Front page</a>'
                 f'<a href="?{_relink(link_params, days=days, view="news")}">News river</a>'
                 + _feed_links(days, feed_params)
-                + _subscribe_link(market) + _book_link(market) + _theme_toggle() + '</nav>'
+                + _book_link(market) + _theme_toggle() + '</nav>'
                 f'<span class="n-market">{esc(market["name"])}</span></div>')
 
     body.append('<main class="n-main"><span id="mm-overview"></span>')
@@ -6637,7 +6626,8 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     # How this was measured
     # ================================================================
     body.append(_drawer_close())
-    body.append(_contact_panel(market["id"], market["name"], trial=False))
+    body.append(_contact_panel(market["id"], market["name"], trial=False,
+                               public=bool(market.get("is_public"))))
     body.append(_drawer_open(
         "How this was measured",
         "Which sources we read, how much of the market each one reached, what "

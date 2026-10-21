@@ -1757,6 +1757,52 @@ async def market_vendor_request(market_id: int, body: VendorRequest, request: Re
     return await asyncio.to_thread(_work)
 
 
+class ContactRequest(BaseModel):
+    kind: str = Field(..., max_length=20)
+    name: str = Field(..., min_length=1, max_length=200)
+    email: str = Field(..., min_length=3, max_length=254)
+    company: Optional[str] = Field(None, max_length=200)
+    title: Optional[str] = Field(None, max_length=200)
+    note: Optional[str] = Field(None, max_length=2000)
+
+
+@router.post("/markets/{market_id}/contact-request", status_code=201)
+async def market_contact_request(market_id: int, body: ContactRequest, request: Request):
+    """A reader asks for an advisory proposal or for data and MCP access.
+    No session and the same per-address limit as the other forms."""
+    from app.services import market_contact as mc
+
+    kind = body.kind.strip()
+    name = body.name.strip()
+    email = body.email.strip().lower()
+    if kind not in mc.KINDS:
+        raise HTTPException(status_code=422, detail="Unknown request type")
+    if not name or not mc.EMAIL_RE.match(email):
+        raise HTTPException(status_code=422,
+                            detail="A name and a valid email address are required")
+    forwarded = request.headers.get("x-forwarded-for", "")
+    ip = (forwarded.split(",")[0].strip() if forwarded
+          else (request.client.host if request.client else None)) or None
+    agent = request.headers.get("user-agent") or ""
+
+    def _work():
+        conn = _conn()
+        try:
+            market = _load_market(conn, market_id)
+            if mc.too_many_today(conn, ip):
+                raise HTTPException(status_code=429,
+                                    detail="Too many requests from this address today")
+            row_id = mc.store(conn, market, kind=kind, name=name, email=email,
+                              company=(body.company or "").strip() or None,
+                              title=(body.title or "").strip() or None,
+                              note=(body.note or "").strip() or None, ip=ip, ua=agent)
+            return {"ok": True, "id": row_id}
+        finally:
+            conn.close()
+
+    return await asyncio.to_thread(_work)
+
+
 class NewsTip(BaseModel):
     url: str = Field(..., min_length=8, max_length=1000)
     note: Optional[str] = Field(None, max_length=2000)
@@ -3885,6 +3931,13 @@ async def brightdata_linkedin_callback(
                          + result.get("dropped", 0)),
             )
             conn.commit()
+            if run["source"] == mc.JOBS_SOURCE:
+                try:
+                    mc.fill_job_functions(conn, run_id)
+                except Exception as e:  # noqa: BLE001 - the jobs are stored either way
+                    conn.rollback()
+                    logger.warning("brightdata webhook: job function fill failed "
+                                   "for run %s: %s", run_id, e)
             return {"status": "ok", "run_id": run_id, **result}
         except HTTPException:
             conn.rollback()

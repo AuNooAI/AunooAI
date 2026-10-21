@@ -328,45 +328,110 @@ def _shell(market: Dict[str, Any], *, title: str, kicker: str, h1: str, sub: str
     return v2_document(title, body)
 
 
+def _field(name: str, label: str, value: str, *, kind: str = "text", required: bool = False,
+           auto: str = "", area: bool = False, placeholder: str = "") -> str:
+    fid = f"adv-{name}"
+    attrs = (f' name="{name}" id="{fid}" maxlength="{2000 if area else 200}"'
+             + (" required" if required else "")
+             + (f' autocomplete="{auto}"' if auto else "")
+             + (f' placeholder="{esc(placeholder)}"' if placeholder else ""))
+    control = (f"<textarea{attrs}>{esc(value)}</textarea>" if area
+               else f'<input type="{kind}"{attrs} value="{esc(value)}">')
+    return f'<div><label class="f" for="{fid}">{esc(label)}</label>{control}</div>'
+
+
 def build_inquiry_page(market: Dict[str, Any], *, front_href: str, about_href: str,
-                       action: str, error: Optional[str] = None,
+                       action: str, proposal_action: str, error: Optional[str] = None,
+                       error_for: str = "call",
                        values: Optional[Dict[str, Any]] = None) -> str:
+    """The Advisory page: what advisory for buyers covers, a form asking
+    for a proposal (no price, no payment), and below it the paid 30 or 60
+    minute call when Stripe and the calendar are configured."""
     v = values or {}
-    chosen = int(v.get("minutes") or 30)
-    opts = []
-    for minutes, opt in OPTIONS.items():
-        opts.append(
-            f'<label class="opt"><input type="radio" name="minutes" value="{minutes}"'
-            + (" checked" if minutes == chosen else "") + ">"
-            f'<strong>{minutes} minutes</strong><span class="price">{fmt_amount(opt["cents"])}</span>'
-            f'<p>{esc(opt["blurb"])}</p></label>')
-    inner = (
-        "<section><p>You are weighing a vendor, a shortlist, or a claim in a press release, "
-        "and you want a second opinion from someone who has watched this market form. Book "
-        "30 or 60 minutes with me. I did research at Gartner, named the SOAR category there, "
-        "and now track every vendor in the AI SOC market for this site. Schedule an inquiry "
-        "below.</p>"
-        + (f'<p class="err" role="alert">{esc(error)}</p>' if error else "")
-        + f'<form method="post" action="{esc(action)}">'
-        f'<div class="opts">{"".join(opts)}</div>'
-        '<div><label class="f" for="inq-subject">What is the call about?</label>'
-        '<textarea id="inq-subject" name="subject" maxlength="2000" '
-        'placeholder="The vendor, the question, or the decision you are weighing.">'
-        f'{esc(v.get("subject") or "")}</textarea></div>'
-        '<div><label class="f" for="inq-name">Your name</label>'
-        f'<input id="inq-name" type="text" name="name" maxlength="200" autocomplete="name" required value="{esc(v.get("name") or "")}"></div>'
-        '<div><label class="f" for="inq-email">Your email</label>'
-        f'<input id="inq-email" type="email" name="email" maxlength="254" autocomplete="email" required value="{esc(v.get("email") or "")}"></div>'
-        '<div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>'
-        '<div><button type="submit" class="mm-btn big">Continue to payment</button></div>'
-        '<p class="fine">Prices in US dollars. Payment is taken by Stripe; we never see your card. '
-        "If none of the calendar times suit, reply to the confirmation mail and we will find one. "
-        "A call can be rescheduled once without charge; refunds at our discretion before the call "
-        "is booked.</p>"
+    pv = v if error_for == "proposal" else {}
+    cv = v if error_for == "call" else {}
+    err = lambda which: (f'<p class="err" role="alert">{esc(error)}</p>'  # noqa: E731
+                         if error and error_for == which else "")
+    proposal = (
+        '<section id="proposal"><h2>Ask for a proposal</h2>'
+        "<p>Tell me what you are deciding and by when. I will reply by email with "
+        "questions or a proposal. Asking costs nothing.</p>"
+        + err("proposal")
+        + f'<form method="post" action="{esc(proposal_action)}">'
+        + _field("name", "Your name", pv.get("name") or "", required=True, auto="name")
+        + _field("email", "Work email", pv.get("email") or "", kind="email", required=True,
+                 auto="email")
+        + _field("company", "Company", pv.get("company") or "", auto="organization")
+        + _field("title", "Your role (optional)", pv.get("title") or "",
+                 auto="organization-title")
+        + _field("note", "What are you deciding?", pv.get("note") or "", area=True,
+                 placeholder="For example: replacing our SOAR, a shortlist of three, "
+                             "a proof of concept next quarter.")
+        + '<div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" '
+          'tabindex="-1" autocomplete="off"></label></div>'
+        '<div><button type="submit" class="mm-btn big">Ask for a proposal</button></div>'
         "</form></section>")
-    return _shell(market, title=f"Schedule an inquiry — {market['name']}",
-                  kicker="Schedule an inquiry", h1="Talk it through with the analyst",
-                  sub="A paid 30 or 60 minute call on a vendor or the market.",
+
+    call = ""
+    if is_configured():
+        chosen = int(cv.get("minutes") or 30)
+        opts = []
+        for minutes, opt in OPTIONS.items():
+            opts.append(
+                f'<label class="opt"><input type="radio" name="minutes" value="{minutes}"'
+                + (" checked" if minutes == chosen else "") + ">"
+                f'<strong>{minutes} minutes</strong><span class="price">{fmt_amount(opt["cents"])}</span>'
+                f'<p>{esc(opt["blurb"])}</p></label>')
+        call = (
+            '<section id="call"><h2>Or book a call</h2>'
+            "<p>For a single question, book 30 or 60 minutes and pay by card.</p>"
+            + err("call")
+            + f'<form method="post" action="{esc(action)}">'
+            f'<div class="opts">{"".join(opts)}</div>'
+            + _field("subject", "What is the call about?", cv.get("subject") or "", area=True,
+                     placeholder="The vendor, the question, or the decision you are weighing.")
+            + '<div><label class="f" for="inq-name">Your name</label>'
+            f'<input id="inq-name" type="text" name="name" maxlength="200" autocomplete="name" required value="{esc(cv.get("name") or "")}"></div>'
+            '<div><label class="f" for="inq-email">Your email</label>'
+            f'<input id="inq-email" type="email" name="email" maxlength="254" autocomplete="email" required value="{esc(cv.get("email") or "")}"></div>'
+            '<div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>'
+            '<div><button type="submit" class="mm-btn big">Continue to payment</button></div>'
+            '<p class="fine">Prices in US dollars. Payment is taken by Stripe; we never see your card. '
+            "If none of the calendar times suit, reply to the confirmation mail and we will find one. "
+            "A call can be rescheduled once without charge; refunds at our discretion before the call "
+            "is booked.</p>"
+            "</form></section>")
+
+    inner = (
+        "<section><p>Buying an AI SOC product means comparing vendors whose claims are hard "
+        "to test from the outside. I did research at Gartner, named the SOAR category there, "
+        "and now track every vendor in this market for this site. I help security teams get "
+        "from a long list to a decision they can defend.</p>"
+        "<h2>What I can help with</h2><ul>"
+        "<li>A shortlist that fits your SOC, the tools you already run and your budget.</li>"
+        "<li>Checking vendor claims, demos and RFP answers against what the data on this "
+        "site shows.</li>"
+        "<li>Designing a proof of concept: what to test, on which data, and how to score "
+        "the result.</li>"
+        "<li>A second opinion on a decision you have mostly made.</li></ul>"
+        "<p>Vendors cannot pay to be listed here or to move on the map, and advice to "
+        "buyers is not for sale to vendors.</p></section>"
+        + proposal + call)
+    return _shell(market, title=f"Advisory — {market['name']}",
+                  kicker="Advisory", h1="Advisory for buyers",
+                  sub="Help choosing and testing a product, from the analyst who tracks this market.",
+                  inner=inner, front_href=front_href, about_href=about_href)
+
+
+def build_proposal_sent_page(market: Dict[str, Any], *, email: str, front_href: str,
+                             about_href: str) -> str:
+    inner = (f"<section><p>Thank you. I have your request and will reply to "
+             f"{esc(email)}.</p>"
+             f'<p><a class="mm-btn big" href="{esc(front_href)}">Back to the front page</a>'
+             "</p></section>")
+    return _shell(market, title=f"Request sent — {market['name']}",
+                  kicker="Advisory", h1="Request sent",
+                  sub="I will reply by email.",
                   inner=inner, front_href=front_href, about_href=about_href)
 
 
@@ -382,13 +447,13 @@ def build_done_page(market: Dict[str, Any], row: Optional[Dict[str, Any]], *,
                  f'<p><a class="mm-btn big" href="{esc(link)}">Pick a time for your call</a></p>'
                  '<p class="fine">If none of the times suit, reply to the confirmation mail '
                  "and we will find one.</p></section>")
-        kicker, h1, sub = "Schedule an inquiry", "Paid. Now pick a time.", \
+        kicker, h1, sub = "Advisory", "Paid. Now pick a time.", \
             "The calendar shows the slots that are open for your call."
     else:
         inner = ("<section><p>Stripe has your payment in hand but has not confirmed it yet. "
                  "This happens with some bank transfers and delayed methods. As soon as it "
                  "clears you will get a mail with the booking link.</p></section>")
-        kicker, h1, sub = "Schedule an inquiry", "Payment pending", \
+        kicker, h1, sub = "Advisory", "Payment pending", \
             "We will mail the booking link when Stripe confirms."
     return _shell(market, title=f"{h1} — {market['name']}", kicker=kicker, h1=h1,
                   sub=sub, inner=inner, front_href=front_href, about_href=about_href)
@@ -400,7 +465,7 @@ def build_cancelled_page(market: Dict[str, Any], *, retry_href: str, front_href:
              "or want to say more about the call first, the form is one step back.</p>"
              f'<p><a class="mm-btn big" href="{esc(retry_href)}">Back to the form</a></p></section>')
     return _shell(market, title=f"Not booked — {market['name']}",
-                  kicker="Schedule an inquiry", h1="Not booked",
+                  kicker="Advisory", h1="Not booked",
                   sub="You left Stripe’s page before paying.",
                   inner=inner, front_href=front_href, about_href=about_href)
 

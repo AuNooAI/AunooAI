@@ -1,4 +1,4 @@
-"""Schedule an inquiry: the paid-call pages and the Stripe webhook.
+"""Advisory: the proposal request, the paid-call pages and the Stripe webhook.
 
 Included from market_monitor_routes so it rides on the same prefix and the
 module's enable switch. Nothing here imports that module: the small helpers
@@ -57,11 +57,12 @@ async def inquiry_form(market_id: int, request: Request):
             market = _market_or_404(c, market_id)
         finally:
             c.close()
-        if not inq.is_configured():
-            raise HTTPException(status_code=503, detail="Booking is not available right now")
+        # The proposal form needs no Stripe; the paid call section shows
+        # only when Stripe and the calendar are configured.
         return inq.build_inquiry_page(
             market, front_href=front, about_href=about,
-            action=f"{inq.inquiry_href(market_id)}/checkout")
+            action=f"{inq.inquiry_href(market_id)}/checkout",
+            proposal_action=f"{inq.inquiry_href(market_id)}/proposal")
 
     html = await asyncio.to_thread(_work)
     return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
@@ -90,7 +91,8 @@ async def inquiry_checkout(market_id: int, request: Request,
             c.close()
         return HTMLResponse(inq.build_inquiry_page(
             market, front_href=front, about_href=about, error=error, values=values,
-            action=f"{inq.inquiry_href(market_id)}/checkout"),
+            action=f"{inq.inquiry_href(market_id)}/checkout",
+            proposal_action=f"{inq.inquiry_href(market_id)}/proposal"),
             status_code=status, headers=_NO_STORE)
 
     if minutes not in inq.OPTIONS:
@@ -126,6 +128,64 @@ async def inquiry_checkout(market_id: int, request: Request,
         return await asyncio.to_thread(
             _page, "Stripe did not answer. Nothing was charged; please try again in a minute.", 502)
     return RedirectResponse(url, status_code=303, headers=_NO_STORE)
+
+
+@router.post("/markets/{market_id}/inquiry/proposal")
+async def inquiry_proposal(market_id: int, request: Request,
+                           name: str = Form(""),
+                           email: str = Form(""),
+                           company: str = Form(""),
+                           title: str = Form(""),
+                           note: str = Form(""),
+                           website: str = Form("")):
+    """A buyer asks for an advisory proposal. No payment: store, mail the
+    editors, show a thank-you page."""
+    from app.services import market_contact as mc
+
+    if website.strip():
+        return Response(status_code=204)   # honeypot
+    front, about = _links(request, market_id)
+    values = {"name": name.strip()[:200], "email": email.strip().lower()[:254],
+              "company": company.strip()[:200], "title": title.strip()[:200],
+              "note": note.strip()[:2000]}
+
+    def _page(error: str, status: int):
+        c = inq.conn()
+        try:
+            market = _market_or_404(c, market_id)
+        finally:
+            c.close()
+        return HTMLResponse(inq.build_inquiry_page(
+            market, front_href=front, about_href=about, error=error, error_for="proposal",
+            values=values, action=f"{inq.inquiry_href(market_id)}/checkout",
+            proposal_action=f"{inq.inquiry_href(market_id)}/proposal"),
+            status_code=status, headers=_NO_STORE)
+
+    if not values["name"]:
+        return await asyncio.to_thread(_page, "Please give your name.", 422)
+    if not mc.EMAIL_RE.match(values["email"]):
+        return await asyncio.to_thread(_page, "That email address does not look right.", 422)
+    ip, ua = inq.client_ip(request), inq.user_agent(request)
+
+    def _work():
+        c = inq.conn()
+        try:
+            market = _market_or_404(c, market_id)
+            if mc.too_many_today(c, ip):
+                return None
+            mc.store(c, market, kind="advisory", name=values["name"], email=values["email"],
+                     company=values["company"] or None, title=values["title"] or None,
+                     note=values["note"] or None, ip=ip, ua=ua)
+            return inq.build_proposal_sent_page(market, email=values["email"],
+                                                front_href=front, about_href=about)
+        finally:
+            c.close()
+
+    html = await asyncio.to_thread(_work)
+    if html is None:
+        return await asyncio.to_thread(
+            _page, "Too many requests from this address today. Please try tomorrow.", 429)
+    return HTMLResponse(html, headers=_NO_STORE)
 
 
 @router.get("/markets/{market_id}/inquiry/done", response_class=HTMLResponse)
