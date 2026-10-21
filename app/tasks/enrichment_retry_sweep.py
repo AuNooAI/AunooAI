@@ -112,7 +112,7 @@ def block_reasons_for(topics, configs: Dict[str, Dict[str, Any]]) -> Dict[str, O
 
 
 _WAITING_SQL = """
-    SELECT uri, title, news_source, publication_date, summary, topic,
+    SELECT uri, title, news_source, publication_date, summary, topic, tags,
            ingest_status, enrichment_attempts, enrichment_block_reason, submission_date,
            relevance_attempts, relevance_next_retry_at
       FROM articles
@@ -194,6 +194,11 @@ def _article_dict(row: Dict[str, Any]) -> Dict[str, Any]:
         "summary": row.get("summary") or "",
         "topic": row.get("topic"),
         "analyzed": False,
+        # Tags already on the row came from the collector (source, stage,
+        # matched keywords). The analysis replaces the tags column, and
+        # _merge_matched_keyword_tags keeps only what is listed here, so pass
+        # them through or the retry wipes them.
+        "_matched_keywords": [t.strip() for t in (row.get("tags") or "").split(",") if t.strip()],
     }
 
 
