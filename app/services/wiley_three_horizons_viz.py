@@ -16,6 +16,8 @@ without round-tripping through a file.
 from __future__ import annotations
 
 import re as _re
+from contextlib import contextmanager as _contextmanager
+from contextvars import ContextVar as _ContextVar
 from io import BytesIO
 from typing import Iterable, Optional
 
@@ -92,7 +94,33 @@ def y_on_curve(x: float, wave_type: str) -> float:
 _AXIS_SPAN_YEARS = 15
 
 
+# A render from a frozen publication pins the axis year (the year it was
+# frozen), so the same snapshot renders the same bytes on 1 January as it
+# did on 31 December. Unset, the axis starts at the current year.
+_PINNED_YEAR: _ContextVar = _ContextVar("wiley_horizons_axis_year", default=None)
+
+
+@_contextmanager
+def pinned_axis_year(year: Optional[int]):
+    """Within the block the chart axis starts at ``year`` (None: today)."""
+    tok = _PINNED_YEAR.set(int(year) if year else None)
+    try:
+        yield
+    finally:
+        _PINNED_YEAR.reset(tok)
+
+
+def snapshot_axis_year(publication: Optional[dict]) -> Optional[int]:
+    """The year a snapshot was frozen, from its ``frozen_at`` stamp; None
+    when it has none."""
+    m = _re.match(r"\s*(\d{4})-", str((publication or {}).get("frozen_at") or ""))
+    return int(m.group(1)) if m else None
+
+
 def _axis_base_year() -> int:
+    pinned = _PINNED_YEAR.get()
+    if pinned:
+        return pinned
     from datetime import date as _date
     return _date.today().year
 

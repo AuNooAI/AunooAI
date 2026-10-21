@@ -14,6 +14,25 @@ final overlay.
 Public surface:
 - :func:`generate_overlay_proposal` — async, used by the route's
   background task.
+- :func:`null_baseline` — sets each deck scenario's baseline to null with
+  ``basis_kind='unavailable'``.
+
+The baseline (``consensus_pct``) is never an estimate. The 29 overlays
+written on 21 Sep 2026 asked the model to "estimate when absent"; the only
+live assessment then was empty, so every value was an AI estimate, and the
+deck printed them as "N% of sources framed this as likely". Now the
+baseline is always null with ``basis_kind='unavailable'``, and whatever the
+model returns for it is discarded.
+
+The generator does not measure a share either. The only assessments it
+could use cover the window after the forecast, are sampled (300 of the
+newest 2,000, one scenario per article) and read Inconclusive under 28
+days. A share from one of them is neither forecast-time nor a share of
+sources. A measured baseline needs a forecast-time, unsampled source set,
+which nothing defines yet; a person can still record one through the
+overlay approve route. For the same reason the agent is not given the
+assessment's per-scenario supports/contradicts article counts: a sampled,
+post-forecast tally would lean the proposal's primary_signal.
 """
 from __future__ import annotations
 
@@ -27,7 +46,6 @@ logger = logging.getLogger(__name__)
 
 
 OVERLAY_DIR = Path(__file__).resolve().parents[2] / "data" / "wiley_horizons"
-
 
 def _overlay_slug(topic: str) -> str:
     """Filesystem-safe slug, matches the existing hand-authored overlay names
@@ -83,8 +101,8 @@ def _load_latest_run(db, topic: str) -> Optional[dict]:
 
 
 def _load_latest_assessment(db, topic: str) -> Optional[dict]:
-    """Most recent live+completed assessment for this topic. Returns the
-    facade-shaped dict (matches what the bundle uses), or None."""
+    """Most recent live+completed assessment row for this topic, or None.
+    Only its briefing and surprise labels reach the agent."""
     try:
         from app.database_models import t_forecast_assessments
         from sqlalchemy import select
@@ -119,29 +137,17 @@ def _build_agent_payload(topic: str, run: dict, assessment: Optional[dict]) -> d
 
     latest = None
     if assessment:
-        # Map per-scenario verdict data the agent can use for consensus_pct
-        # estimates and to surface concrete actors via supports/contradicts.
         summary = assessment.get("summary") or {}
         if isinstance(summary, str):
             try:
                 summary = json.loads(summary)
             except Exception:
                 summary = {}
-        verdicts_brief = []
-        for v in (summary.get("scenario_verdicts") or []) or []:
-            if not isinstance(v, dict):
-                continue
-            verdicts_brief.append({
-                "scenario_title": v.get("scenario_title") or v.get("title"),
-                "supports": v.get("supports") or 0,
-                "contradicts": v.get("contradicts") or 0,
-                "current_consensus_pct": v.get("current_consensus_pct"),
-            })
+        # No percentages and no per-scenario article tallies: the sample is
+        # post-forecast, so neither may shape the baseline or the signal.
+        # null_baseline sets the baseline to null after the call.
         latest = {
-            "evidence_count": assessment.get("evidence_count"),
-            "scenarios_count": assessment.get("scenarios_count"),
             "topic_briefing": (summary.get("topic_briefing") or {}) if isinstance(summary, dict) else {},
-            "scenario_verdicts": verdicts_brief,
             "surprises": [
                 {"label": s.get("label"), "size": s.get("size")}
                 for s in (assessment.get("surprises") or []) if isinstance(s, dict)
@@ -154,6 +160,28 @@ def _build_agent_payload(topic: str, run: dict, assessment: Optional[dict]) -> d
         "raw_scenarios": raw_scenarios,
         "latest_assessment": latest,
     }
+
+
+NULL_BASELINE_NOTE = ("no measured forecast-time baseline: the overlay generator never estimates one, and a "
+                      "post-forecast, sampled assessment is not a forecast-time share of sources")
+
+
+def null_baseline_fields(overlay: dict) -> dict:
+    """``{deck_key: basis}`` for every deck scenario in ``overlay``: a null
+    baseline with ``basis_kind='unavailable'`` (plan Step 1.2: never
+    estimate, return null)."""
+    return {k: {"consensus_pct": None, "basis_kind": "unavailable", "basis_as_of": None,
+                "basis_source_assessment_id": None, "basis_numerator": None,
+                "basis_denominator": None, "basis_note": NULL_BASELINE_NOTE}
+            for k in ((overlay or {}).get("deck_scenarios") or {})}
+
+
+def null_baseline(overlay: dict) -> dict:
+    """Set every deck scenario's baseline to null. Mutates and returns
+    ``overlay``; the model's value never survives."""
+    for k, basis in null_baseline_fields(overlay).items():
+        overlay["deck_scenarios"][k].update(basis)
+    return overlay
 
 
 async def generate_overlay_proposal(
@@ -201,6 +229,7 @@ async def generate_overlay_proposal(
     overlay.setdefault("description",
         f"Auto-generated overlay proposal for '{topic}'. Pending human review."
     )
+    null_baseline(overlay)
 
     _emit(85, "Writing .proposed file")
     OVERLAY_DIR.mkdir(parents=True, exist_ok=True)

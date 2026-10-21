@@ -3,12 +3,12 @@ name: wiley_precedence_judge_agent
 category: wiley_bundle_supervisor
 description: Reads web search results for each deck event and says whether the same action was announced or reported before the forecast window began, citing the result and its date.
 type: agent
-version: 1.0.0
+version: 1.0.1
 model_config:
-  model: gpt-5.4
+  # A judge: a tier above the writers (Claude Sonnet 5.5). Bedrock only: no OpenAI.
+  model: claude-opus-5
   temperature: 0
   max_tokens: 6000
-  reasoning_effort: medium
 output_schema:
   type: object
   required: [events]

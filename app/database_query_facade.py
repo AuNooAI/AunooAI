@@ -8,6 +8,18 @@ import json
 # TODO SQLAlchemy: Replace all references to sqlite.
 # TODO SQLAlchemy:
 from app.services.article_visibility import readable_clause, story_clause
+try:
+    from app.services.article_visibility import FAILED_STATES
+except ImportError:
+    # wileytest and wiley ship an older article_visibility.py without
+    # FAILED_STATES. A copied facade must still start there; these are the
+    # same states (bugfixing's copy, 19 Oct 2026).
+    FAILED_STATES = ("relevance_check_failed", "enrichment_failed", "quarantined_config",
+                     "skipped_unknown_topic")
+
+# Rows quality control rejected. Readers that feed Wiley evidence leave them
+# out unless an admission record lets one in (17 Oct 2026).
+EXTRACTION_REJECT_STATES = ("filtered_relevance",) + tuple(FAILED_STATES)
 from sqlalchemy import (select,
                         insert,
                         update,
@@ -1413,6 +1425,11 @@ class DatabaseQueryFacade:
 
         Ordered by alignment desc so the most on-topic material is consumed
         first when a caller caps the result.
+
+        Rejected rows (``ingest_status`` 'filtered_relevance' or a failed
+        state) are left out whatever their score: until 17 Oct 2026 this
+        method ignored ingest_status, and 242 rejected window articles fed
+        Wiley event extraction on wileytest.
         """
         from datetime import datetime, timedelta
 
@@ -1434,6 +1451,8 @@ class DatabaseQueryFacade:
                 articles.c.publication_date >= cutoff_str,
                 articles.c.topic_alignment_score != None,
                 articles.c.topic_alignment_score > min_alignment,
+                or_(articles.c.ingest_status == None,
+                    articles.c.ingest_status.notin_(EXTRACTION_REJECT_STATES)),
             )
         ).order_by(
             desc(articles.c.topic_alignment_score),
@@ -1441,6 +1460,103 @@ class DatabaseQueryFacade:
         ).limit(limit)
 
         return self._fetchall_with_rollback(statement, mappings=True)
+
+    def list_window_articles(self, topics: list, start, as_of, *, min_alignment: float = 0.3,
+                             content_chars: int = 6000) -> list:
+        """Every approved article of ``topics`` published in the evidence
+        window [start, as_of], with up to ``content_chars`` of its full text
+        and the full text's length (content_len), so a cut is recorded.
+
+        No cap: Wiley event extraction reads all of them (plan Step 4.4).
+        Rejects are left out (EXTRACTION_REJECT_STATES); a reject reaches
+        extraction only through an admission record. The window is the one
+        predicate in app/services/wiley_evidence_window.py."""
+        from sqlalchemy import text as sa_text
+        from app.services.wiley_evidence_window import window_clause
+        if not topics:
+            return []
+        rejects = ", ".join(f"'{st}'" for st in EXTRACTION_REJECT_STATES)
+        stmt = sa_text(
+            "SELECT a.uri, a.title, a.summary, a.publication_date, a.news_source, a.topic, a.ingest_status, "
+            "a.topic_alignment_score, LEFT(r.raw_markdown, :clen) AS content, LENGTH(r.raw_markdown) AS content_len "
+            "FROM articles a LEFT JOIN raw_articles r ON r.uri = a.uri "
+            "WHERE a.topic = ANY(:topics) AND a.analyzed = true "
+            # A hand-added row (ingest_status manual) is read whatever its
+            # score: it carries no alignment score, and a person chose it
+            # (20 Oct 2026: three such rows failed the coverage gate).
+            "AND (a.ingest_status = 'manual' OR (a.topic_alignment_score IS NOT NULL "
+            "AND a.topic_alignment_score > :min_al)) "
+            f"AND (a.ingest_status IS NULL OR a.ingest_status NOT IN ({rejects})) "
+            f"AND {window_clause('a.publication_date')} "
+            "ORDER BY a.publication_date, a.uri")
+        rows = self._fetchall_with_rollback(stmt, {
+            "topics": list(topics), "min_al": min_alignment, "clen": int(content_chars),
+            "win_start": start, "win_end": as_of}, mappings=True)
+        return [dict(r) for r in rows]
+
+    def count_window_articles_skipped(self, topics: list, start, as_of, *, min_alignment: float = 0.3) -> dict:
+        """Approved (not rejected) window articles that list_window_articles
+        leaves out, by reason: not analysed, no alignment score, or a score
+        at or below ``min_alignment``. Extraction records these counts, so
+        its coverage never claims "N of N" over articles it did not read."""
+        from sqlalchemy import text as sa_text
+        from app.services.wiley_evidence_window import window_clause
+        if not topics:
+            return {"not_analyzed": 0, "no_alignment_score": 0, "low_alignment": 0}
+        rejects = ", ".join(f"'{st}'" for st in EXTRACTION_REJECT_STATES)
+        row = self._fetchone_with_rollback(sa_text(
+            "SELECT "
+            "COUNT(*) FILTER (WHERE a.analyzed IS DISTINCT FROM true) AS not_analyzed, "
+            "COUNT(*) FILTER (WHERE a.analyzed = true AND a.topic_alignment_score IS NULL "
+            "AND a.ingest_status IS DISTINCT FROM 'manual') AS no_alignment_score, "
+            "COUNT(*) FILTER (WHERE a.analyzed = true AND a.topic_alignment_score <= :min_al "
+            "AND a.ingest_status IS DISTINCT FROM 'manual') AS low_alignment "
+            "FROM articles a WHERE a.topic = ANY(:topics) "
+            f"AND (a.ingest_status IS NULL OR a.ingest_status NOT IN ({rejects})) "
+            f"AND {window_clause('a.publication_date')}"),
+            {"topics": list(topics), "min_al": min_alignment, "win_start": start, "win_end": as_of},
+            mappings=True)
+        row = dict(row) if row else {}
+        return {k: int(row.get(k) or 0) for k in ("not_analyzed", "no_alignment_score", "low_alignment")}
+
+    def get_window_articles_by_uris(self, uris: list, *, content_chars: int = 6000) -> list:
+        """Articles by uri, whatever their ingest state (an admitted reject
+        included), with up to ``content_chars`` of full text and its full
+        length (content_len). (Named apart
+        from the older get_articles_by_uris further down, which shadowed
+        this method under the same name until 19 Oct 2026.)"""
+        from sqlalchemy import text as sa_text
+        uris = [u for u in (uris or []) if u]
+        if not uris:
+            return []
+        stmt = sa_text(
+            "SELECT a.uri, a.title, a.summary, a.publication_date, a.news_source, a.topic, a.ingest_status, "
+            "a.topic_alignment_score, LEFT(r.raw_markdown, :clen) AS content, LENGTH(r.raw_markdown) AS content_len "
+            "FROM articles a LEFT JOIN raw_articles r ON r.uri = a.uri WHERE a.uri = ANY(:uris)")
+        return [dict(r) for r in self._fetchall_with_rollback(
+            stmt, {"uris": uris, "clen": int(content_chars)}, mappings=True)]
+
+    def record_article_admission(self, cadence: str, period_label: str, wiley_topic: str, article_uri: str, *,
+                                 admitted_by: str, reason: str = None, retrieval: dict = None) -> bool:
+        """Record that an article was admitted to a Wiley topic's evidence for
+        one period (a directed-search hit or a recovered reject). Idempotent."""
+        from sqlalchemy import text as sa_text
+        if not article_uri:
+            return False
+        self._execute_with_rollback(sa_text(
+            "INSERT INTO wiley_article_admissions (cadence, period_label, wiley_topic, article_uri, admitted_by, "
+            "reason, retrieval) VALUES (:c, :p, :t, :u, :by, :r, CAST(:ret AS jsonb)) "
+            "ON CONFLICT (cadence, period_label, wiley_topic, article_uri) DO NOTHING"),
+            {"c": cadence, "p": period_label, "t": wiley_topic, "u": article_uri, "by": admitted_by,
+             "r": reason, "ret": json.dumps(retrieval) if retrieval is not None else None})
+        return True
+
+    def list_article_admissions(self, cadence: str, period_label: str, *, wiley_topic: str = None) -> list:
+        from sqlalchemy import text as sa_text
+        sql = ("SELECT * FROM wiley_article_admissions WHERE cadence = :c AND period_label = :p"
+               + (" AND wiley_topic = :t" if wiley_topic else "") + " ORDER BY id")
+        return [dict(r) for r in self._fetchall_with_rollback(
+            sa_text(sql), {"c": cadence, "p": period_label, "t": wiley_topic}, mappings=True)]
 
     def get_briefing_candidate_articles(
         self, topic: str, *, days_back: int = 7,
@@ -10165,6 +10281,365 @@ class DatabaseQueryFacade:
             )
             raise
 
+    def update_bundle_payload_section(self, cadence: str, period_label: str, key: str, value, *,
+                                      edited_by: str = None) -> bool:
+        """Set one top-level payload key in a single atomic UPDATE.
+
+        Every stage that writes part of the bundle payload uses this (or
+        set_bundle_payload_path) instead of reading the whole payload,
+        changing it and saving it back: two writers doing that lost each
+        other's sections (plan Step 2.6, 17 Oct 2026). Creates the row when
+        the period has none. Returns True when a row was written."""
+        from sqlalchemy import text as sa_text
+        hist = [{"key": key, "edited_by": edited_by or "pipeline", "edited_at": datetime.utcnow().isoformat()}]
+        row = self._fetchone_with_rollback(sa_text(
+            "INSERT INTO forecast_bundle_synthesis (cadence, period_label, payload, topics) "
+            "VALUES (:c, :p, jsonb_build_object(CAST(:k AS text), CAST(:v AS jsonb)), '[]'::jsonb) "
+            "ON CONFLICT (cadence, period_label) DO UPDATE SET "
+            "payload = (CASE WHEN jsonb_typeof(forecast_bundle_synthesis.payload) = 'object' "
+            "THEN forecast_bundle_synthesis.payload ELSE '{}'::jsonb END) "
+            "|| jsonb_build_object(CAST(:k AS text), CAST(:v AS jsonb)), "
+            "edit_history = forecast_bundle_synthesis.edit_history || CAST(:h AS jsonb), updated_at = NOW() "
+            "RETURNING cadence"),
+            {"c": cadence, "p": period_label, "k": key, "v": json.dumps(value, default=str), "h": json.dumps(hist)})
+        return row is not None
+
+    def merge_bundle_payload_section(self, cadence: str, period_label: str, section: str, entries: dict) -> bool:
+        """Add every entry of ``entries`` to payload[section] in one atomic
+        UPDATE (payload[section] || entries), creating the section when it
+        is missing or not an object. One statement for a whole pass of the
+        duplicate decider (20 Oct 2026: a multi-megabyte payload rewritten
+        once per decision made the build's decider stage take an hour)."""
+        from sqlalchemy import text as sa_text
+        if not entries:
+            return True
+        row = self._fetchone_with_rollback(sa_text(
+            "INSERT INTO forecast_bundle_synthesis (cadence, period_label, payload, topics) "
+            "VALUES (:c, :p, jsonb_build_object(CAST(:s AS text), CAST(:e AS jsonb)), '[]'::jsonb) "
+            "ON CONFLICT (cadence, period_label) DO UPDATE SET payload = jsonb_set("
+            "  (CASE WHEN jsonb_typeof(forecast_bundle_synthesis.payload) = 'object' "
+            "   THEN forecast_bundle_synthesis.payload ELSE '{}'::jsonb END), "
+            "  ARRAY[CAST(:s AS text)], "
+            "  (CASE WHEN jsonb_typeof(forecast_bundle_synthesis.payload -> CAST(:s AS text)) = 'object' "
+            "   THEN forecast_bundle_synthesis.payload -> CAST(:s AS text) ELSE '{}'::jsonb END) "
+            "  || CAST(:e AS jsonb), true), updated_at = NOW() "
+            "RETURNING cadence"),
+            {"c": cadence, "p": period_label, "s": section, "e": json.dumps(entries, default=str)})
+        return bool(row)
+
+    def set_bundle_payload_path(self, cadence: str, period_label: str, section: str, subkey: str, value) -> bool:
+        """Set payload[section][subkey] in a single atomic UPDATE, creating
+        the section when it is missing or not an object. Other entries of the
+        section are untouched, so two writers on different subkeys never
+        lose each other's work."""
+        from sqlalchemy import text as sa_text
+        row = self._fetchone_with_rollback(sa_text(
+            "INSERT INTO forecast_bundle_synthesis (cadence, period_label, payload, topics) "
+            "VALUES (:c, :p, jsonb_build_object(CAST(:s AS text), jsonb_build_object(CAST(:k AS text), "
+            "CAST(:v AS jsonb))), '[]'::jsonb) "
+            "ON CONFLICT (cadence, period_label) DO UPDATE SET payload = jsonb_set("
+            "  (CASE WHEN jsonb_typeof(forecast_bundle_synthesis.payload) = 'object' "
+            "   THEN forecast_bundle_synthesis.payload ELSE '{}'::jsonb END) "
+            "  || (CASE WHEN jsonb_typeof(forecast_bundle_synthesis.payload -> CAST(:s AS text)) = 'object' "
+            "      THEN '{}'::jsonb ELSE jsonb_build_object(CAST(:s AS text), '{}'::jsonb) END), "
+            "  ARRAY[CAST(:s AS text), CAST(:k AS text)], CAST(:v AS jsonb), true), updated_at = NOW() "
+            "RETURNING cadence"),
+            {"c": cadence, "p": period_label, "s": section, "k": subkey, "v": json.dumps(value, default=str)})
+        return row is not None
+
+    # A merged row's protected, true review hold moves to the survivor
+    # (provenance merged_from:<id>), unless the survivor has an entry already.
+    _EE_CARRY_HOLD_SQL = (
+        "UPDATE extracted_events k SET protected_fields = COALESCE(k.protected_fields, '{}'::jsonb) || ("
+        "SELECT COALESCE(jsonb_object_agg(e.key, e.value || jsonb_build_object('provenance', "
+        "'merged_from:' || o.id)), '{}'::jsonb) FROM extracted_events o, "
+        "jsonb_each(COALESCE(o.protected_fields, '{}'::jsonb)) AS e(key, value) "
+        "WHERE o.id = :o AND NOT (COALESCE(k.protected_fields, '{}'::jsonb) ? e.key) "
+        "AND e.key = 'requires_review' AND COALESCE((e.value ->> 'value')::boolean, false)) "
+        "WHERE k.id = :k AND k.cadence IS NOT DISTINCT FROM :c AND k.period_label IS NOT DISTINCT FROM :p")
+
+    # A protected or hand-set review flag on a merged row holds the survivor.
+    _EE_CARRY_FLAG_SQL = (
+        "UPDATE extracted_events SET requires_review = requires_review OR COALESCE(("
+        "SELECT o.requires_review AND (o.protected_fields ? 'requires_review' "
+        "OR o.hand_fields ? 'requires_review' OR o.origin = 'manual') "
+        "FROM extracted_events o WHERE o.id = :o), false) WHERE id = :k")
+
+    def reconcile_merge_group(self, cadence: str, period_label: str, keep_id: int, merge_ids: list, *,
+                              compute) -> dict:
+        """Reconcile's merge of one group, in one transaction: the survivor's
+        sources, links, retrieval, confidence and (when given) its new
+        wording, the merged rows' review holds, and the merged rows leaving
+        the deck. All of it lands or none does.
+
+        ``compute(keep_row, merged_rows)`` gets the rows read FOR UPDATE and
+        returns {"urls", "links", "retrieval", "confidence", "hold",
+        "text"} or {"abort": reason}. ``text`` (optional) is {actor,
+        action, subject, magnitude_value, magnitude_unit, event_date,
+        event_state, text_hash}; ``hold`` True sets requires_review. So a
+        lock, a source or a wording change made after reconcile read the
+        rows is never overwritten (review 6, 19 Oct 2026).
+
+        Returns {"ok": True} or {"ok": False, "reason": "missing" | "merged"
+        | "key_conflict" | <the abort reason>, "detail"}. A key conflict
+        (the new wording is another row's dedupe key) rolls everything
+        back."""
+        from sqlalchemy import text as sa_text
+        from sqlalchemy.exc import IntegrityError
+        from app.services.wiley_event_extraction import _normalize
+        if not callable(compute):
+            raise TypeError("reconcile_merge_group needs compute(keep_row, merged_rows)")
+        keep_id = int(keep_id)
+        merge_ids = [int(m) for m in merge_ids if int(m) != keep_id]
+        ids = [keep_id] + merge_ids
+        conn = self._get_connection()
+
+        def stop(reason, detail=None):
+            try:
+                conn.rollback()
+            except Exception as rb:  # noqa: BLE001
+                self.logger.error(f"reconcile_merge_group rollback failed: {rb}")
+            return {"ok": False, "reason": reason, **({"detail": str(detail)[:300]} if detail else {})}
+        try:
+            got = {int(r["id"]): self._ee_row(r) for r in conn.execute(sa_text(
+                "SELECT * FROM extracted_events WHERE id = ANY(:ids) AND cadence IS NOT DISTINCT FROM :c "
+                "AND period_label IS NOT DISTINCT FROM :p ORDER BY id FOR UPDATE"),
+                {"ids": ids, "c": cadence, "p": period_label}).mappings().all()}
+            if any(i not in got for i in ids):
+                return stop("missing")
+            if any(got[i].get("merged_into") for i in ids):
+                return stop("merged", "a row of the group was merged meanwhile")
+            vals = compute(got[keep_id], [got[m] for m in merge_ids])
+            if not isinstance(vals, dict) or vals.get("abort"):
+                return stop((vals or {}).get("abort") if isinstance(vals, dict) else "no values")
+            params = {"k": keep_id, "c": cadence, "p": period_label,
+                      "urls": json.dumps(vals.get("urls") or [], default=str),
+                      "rel": json.dumps(vals.get("links") or [], default=str),
+                      "conf": vals.get("confidence"), "hold": bool(vals.get("hold")),
+                      "ret": json.dumps(vals["retrieval"], default=str) if vals.get("retrieval") is not None
+                      else None}
+            sets = ["source_urls = CAST(:urls AS jsonb)", "scenario_relevance = CAST(:rel AS jsonb)",
+                    "confidence = :conf", "retrieval = COALESCE(CAST(:ret AS jsonb), retrieval)",
+                    "requires_review = requires_review OR :hold", "updated_at = NOW()"]
+            t = vals.get("text")
+            if isinstance(t, dict):
+                sets += ["actor = :actor", "actor_normalized = :an", "action = :action", "subject = :subject",
+                         "subject_normalized = :sn", "magnitude_value = :mv", "magnitude_unit = :mu",
+                         "event_date = CAST(:ed AS date)", "event_state = :state", "text_hash = :th"]
+                params.update({"actor": t["actor"], "an": _normalize(t["actor"]), "action": t["action"],
+                               "subject": t["subject"], "sn": _normalize(t["subject"]),
+                               "mv": t.get("magnitude_value"), "mu": t.get("magnitude_unit"),
+                               "ed": t.get("event_date"), "state": t.get("event_state"), "th": t.get("text_hash")})
+            try:
+                conn.execute(sa_text("UPDATE extracted_events SET " + ", ".join(sets) + " WHERE id = :k"), params)
+            except IntegrityError as e:
+                return stop("key_conflict", e)
+            for m in merge_ids:
+                conn.execute(sa_text(self._EE_CARRY_HOLD_SQL), {"k": keep_id, "o": m, "c": cadence,
+                                                                 "p": period_label})
+                conn.execute(sa_text(self._EE_CARRY_FLAG_SQL), {"k": keep_id, "o": m})
+            r2 = conn.execute(sa_text(
+                "UPDATE extracted_events SET include_in_deck = false, merged_into = :k, updated_at = NOW() "
+                "WHERE id = ANY(:m) AND merged_into IS NULL"), {"k": keep_id, "m": merge_ids})
+            if r2.rowcount != len(merge_ids):
+                return stop("merged", "a merged row changed meanwhile")
+            conn.commit()
+            return {"ok": True}
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception as rb:  # noqa: BLE001
+                self.logger.error(f"reconcile_merge_group rollback failed: {rb}")
+            raise
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def merge_duplicate_events(self, cadence: str, period_label: str, keep_id: int, other_id: int, *,
+                               compute, note: str, entry_key: str, entry: dict) -> bool:
+        """A "same event" decision in one transaction: the survivor gets the
+        links and URLs, the other row leaves the deck and points at it, and
+        the decision goes into payload duplicate_review[entry_key]. All three
+        land or none do (plan Step 2.6). A missing row rolls it all back and
+        raises ValueError.
+
+        ``compute(keep_row, other_row)`` -> {"links", "urls", "retrieval"}
+        works the merged values out from both rows read FOR UPDATE inside
+        the transaction, so an edit made after the caller read the rows is
+        not lost. It is required: values read earlier and passed in would
+        overwrite such an edit (review 3, 19 Oct 2026)."""
+        from sqlalchemy import text as sa_text
+        if not callable(compute):
+            raise TypeError("merge_duplicate_events needs compute(keep_row, other_row)")
+        conn = self._get_connection()
+        try:
+            got = {int(r["id"]): self._ee_row(r) for r in conn.execute(sa_text(
+                "SELECT * FROM extracted_events WHERE id IN (:k, :o) AND cadence = :c AND period_label = :p "
+                "ORDER BY id FOR UPDATE"),
+                {"k": int(keep_id), "o": int(other_id), "c": cadence, "p": period_label}).mappings().all()}
+            if int(keep_id) not in got or int(other_id) not in got:
+                raise ValueError(f"merge {other_id} into {keep_id}: a row is missing in {cadence}/{period_label}")
+            vals = compute(got[int(keep_id)], got[int(other_id)])
+            links, urls, retrieval = vals["links"], vals["urls"], vals.get("retrieval")
+            # A protected or hand-set review flag on the merged row moves to
+            # the survivor, so the merge cannot release a held event.
+            r1 = conn.execute(sa_text(
+                "UPDATE extracted_events SET scenario_relevance = CAST(:rel AS jsonb), "
+                "source_urls = CAST(:u AS jsonb), "
+                # Passages and grounding move with the sources (None leaves them as they are).
+                "retrieval = COALESCE(CAST(:ret AS jsonb), retrieval), "
+                "requires_review = requires_review OR COALESCE(("
+                "SELECT o.requires_review AND (o.protected_fields ? 'requires_review' "
+                "OR o.hand_fields ? 'requires_review' OR o.origin = 'manual') "
+                "FROM extracted_events o WHERE o.id = :o), false), updated_at = NOW() "
+                "WHERE id = :k AND cadence = :c AND period_label = :p"),
+                {"rel": json.dumps(links, default=str), "u": json.dumps(urls, default=str),
+                 "ret": json.dumps(retrieval, default=str) if retrieval is not None else None,
+                 "k": int(keep_id), "o": int(other_id), "c": cadence, "p": period_label})
+            # The merged row's protected review hold (true) moves to the
+            # survivor, so the next upsert cannot clear what nobody is known
+            # to have set. A protected date basis stays on the merged row:
+            # the survivor keeps its own date, so copying the entry would
+            # claim a value its column does not hold and freeze its own
+            # date (review 6, 19 Oct 2026).
+            conn.execute(sa_text(self._EE_CARRY_HOLD_SQL),
+                         {"k": int(keep_id), "o": int(other_id), "c": cadence, "p": period_label})
+            r2 = conn.execute(sa_text(
+                "UPDATE extracted_events SET include_in_deck = false, merged_into = :k, "
+                "edited_by = CASE WHEN COALESCE(edited_by, '') = '' THEN :e ELSE edited_by || ' | ' || :e END, "
+                "updated_at = NOW() WHERE id = :o AND cadence = :c AND period_label = :p"),
+                {"k": int(keep_id), "o": int(other_id), "e": note, "c": cadence, "p": period_label})
+            if r1.rowcount != 1 or r2.rowcount != 1:
+                raise ValueError(f"merge {other_id} into {keep_id}: a row is missing in {cadence}/{period_label}")
+            conn.execute(sa_text(
+                "INSERT INTO forecast_bundle_synthesis (cadence, period_label, payload, topics) "
+                "VALUES (:c, :p, jsonb_build_object('duplicate_review', jsonb_build_object(CAST(:key AS text), "
+                "CAST(:v AS jsonb))), '[]'::jsonb) "
+                "ON CONFLICT (cadence, period_label) DO UPDATE SET payload = jsonb_set("
+                "  (CASE WHEN jsonb_typeof(forecast_bundle_synthesis.payload) = 'object' "
+                "   THEN forecast_bundle_synthesis.payload ELSE '{}'::jsonb END) "
+                "  || (CASE WHEN jsonb_typeof(forecast_bundle_synthesis.payload -> 'duplicate_review') = 'object' "
+                "      THEN '{}'::jsonb ELSE jsonb_build_object('duplicate_review', '{}'::jsonb) END), "
+                "  ARRAY['duplicate_review', CAST(:key AS text)], CAST(:v AS jsonb), true), updated_at = NOW()"),
+                {"c": cadence, "p": period_label, "key": entry_key, "v": json.dumps(entry, default=str)})
+            conn.commit()
+            return True
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception as rb:
+                self.logger.error(f"merge_duplicate_events rollback failed: {rb}")
+            raise
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _record_lock_fingerprint(self, cadence: str, period_label: str, path: str, *, key: str = None) -> None:
+        """At lock time, store the evidence fingerprint the locked prose was
+        written against: payload ``lock_fingerprint`` (the latest, as
+        wiley_evidence_gates.evidence_fingerprint returns it) and
+        ``lock_fingerprint_by_key[path]``. The build compares them with the
+        live evidence (plan Step 7). A fingerprint that cannot be computed
+        is recorded as an error, so the gate sees no silent pass."""
+        now = datetime.utcnow().isoformat()
+        try:
+            from app.services.wiley_evidence_gates import evidence_fingerprint
+            fp = evidence_fingerprint(cadence, period_label) or {}
+        except Exception as e:
+            self.logger.warning(f"lock fingerprint unavailable for {cadence}/{period_label} {path}: {e}")
+            self.set_bundle_payload_path(cadence, period_label, "lock_fingerprint_by_key", key or path,
+                                         {"hash": None, "error": str(e)[:200], "at": now})
+            return
+        self.update_bundle_payload_section(cadence, period_label, "lock_fingerprint", {**fp, "at": now},
+                                           edited_by="lock")
+        self.set_bundle_payload_path(cadence, period_label, "lock_fingerprint_by_key", key or path,
+                                     {"hash": fp.get("hash"), "at": now})
+
+    @staticmethod
+    def _period_label_key(label) -> Optional[tuple]:
+        """(year, month, day) a bundle's period label ends on, or None.
+        Reads "Q4 2026", "Q3_2026__2cec74a7", "All topics · 2026-10-15",
+        "2026-10" and "2026-W42"."""
+        import re as _re
+        from datetime import date as _d
+        s = str(label or "")
+        m = _re.search(r"\bQ([1-4])[ _-]?(\d{4})", s)
+        if m:
+            return (int(m.group(2)), int(m.group(1)) * 3, 31)
+        m = _re.search(r"(\d{4})-W(\d{1,2})\b", s)
+        if m:
+            try:
+                d = _d.fromisocalendar(int(m.group(1)), int(m.group(2)), 7)
+                return (d.year, d.month, d.day)
+            except ValueError:
+                return None
+        m = _re.search(r"(\d{4})-(\d{2})(?:-(\d{2}))?", s)
+        if m:
+            return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 31))
+        return None
+
+    def _record_topic_lock_fingerprint(self, assessment_id: str, path: str) -> list:
+        """A topic narrative key was locked: record the fingerprint under
+        ``"<assessment topic>:<path>"`` in the bundle of each cadence with
+        the newest period (by its label, then creation) that lists the topic, by its own name or by a display name whose
+        source topic it is. A bundle with a release approval is not
+        written: a delivered release must not change (review 3, 19 Oct
+        2026: every old bundle got the fingerprint and a new updated_at).
+        A publication snapshot alone does not stop the write: every build
+        writes one, so skipping it left every lock after a period's first
+        build without a fingerprint (review 6, 19 Oct 2026). Returns the
+        (cadence, period_label) pairs written."""
+        from sqlalchemy import text as sa_text
+        row = self._fetchone_with_rollback(sa_text(
+            "SELECT topic FROM forecast_assessments WHERE id = :id"), {"id": assessment_id})
+        topic = row[0] if row else None
+        if not topic:
+            return []
+        try:
+            from app.services.forecast_assessment_service import source_topic_for_display_name
+        except Exception:
+            source_topic_for_display_name = None
+        bundles = self._fetchall_with_rollback(sa_text(
+            "SELECT cadence, period_label, topics, "
+            "(jsonb_typeof(payload) = 'object' AND payload ? 'release_approval') AS released, "
+            "(jsonb_typeof(payload) = 'object' AND payload ? 'publication_snapshot') AS snapshot "
+            "FROM forecast_bundle_synthesis ORDER BY created_at DESC NULLS LAST, period_label DESC")) or []
+        # The newest PERIOD per cadence, not the last-edited bundle: an
+        # analyst edit or a duplicate_review write on an old bundle bumps
+        # its updated_at (review 3, 19 Oct 2026). Labels with no readable
+        # period keep the creation order and come after the dated ones.
+        order = {id(b): n for n, b in enumerate(bundles)}
+        bundles = sorted(bundles, key=lambda b: (self._period_label_key(b[1]) is None,
+                                                 tuple(-x for x in (self._period_label_key(b[1]) or ())),
+                                                 order[id(b)]))
+        written, done = [], set()
+        for b in bundles:
+            if b[0] in done:
+                continue  # an older bundle of a cadence already handled
+            names = [(t.get("topic") if isinstance(t, dict) else t) for t in (b[2] or [])]
+            hit = topic in names
+            if not hit and source_topic_for_display_name:
+                for n in names:
+                    try:
+                        if n and source_topic_for_display_name(n) == topic:
+                            hit = True
+                            break
+                    except Exception:
+                        continue
+            if hit:
+                done.add(b[0])
+                if len(b) > 3 and b[3]:
+                    self.logger.info(f"lock fingerprint for {topic}:{path} not written to {b[0]}/{b[1]}: "
+                                     "that bundle has a release approval")
+                    continue
+                self._record_lock_fingerprint(b[0], b[1], path, key=f"{topic}:{path}")
+                written.append((b[0], b[1]))
+        return written
+
     def toggle_brief_lock(
         self, cadence: str, period_label: str,
         *, path: str, locked: bool,
@@ -10195,6 +10670,11 @@ class DatabaseQueryFacade:
                 self.session.commit()
             except Exception:
                 pass
+            if locked:
+                try:
+                    self._record_lock_fingerprint(cadence, period_label, path)
+                except Exception as fe:
+                    self.logger.error(f"lock fingerprint not recorded for {cadence}/{period_label} {path}: {fe}")
             return {"path": path, "locked": locked, "locked_keys": keys}
         except Exception as e:
             self.logger.error(
@@ -10222,9 +10702,19 @@ class DatabaseQueryFacade:
             import json
             from sqlalchemy import text as sa_text
 
-            latest = self.get_latest_forecast_assessment_by_topic(topic) or {}
-            summary = latest.get("summary") or {}
-            prev_subtree = self._walk_path(summary, path)
+            # By id: the brief names topics by display name, which a lookup
+            # by topic misses, so the history's previous value came out empty
+            row = self._execute_with_rollback(
+                sa_text("SELECT summary FROM forecast_assessments WHERE id = :aid"),
+                {"aid": assessment_id},
+            ).fetchone()
+            summary = row[0] if row else {}
+            if isinstance(summary, str):
+                try:
+                    summary = json.loads(summary)
+                except ValueError:
+                    summary = {}
+            prev_subtree = self._walk_path(summary or {}, path)
 
             def _hash(o):
                 try:
@@ -10235,9 +10725,13 @@ class DatabaseQueryFacade:
                     return None
 
             path_array = self._path_to_jsonb_array(path)
+            # Older rows hold the summary as a JSON string inside jsonb, which
+            # jsonb_set refuses ("cannot set path in scalar"): unwrap it first
             stmt = sa_text(
                 "UPDATE forecast_assessments "
-                "SET summary = jsonb_set(summary, :path, CAST(:value AS jsonb), true) "
+                "SET summary = jsonb_set("
+                "CASE WHEN jsonb_typeof(summary) = 'string' THEN (summary #>> '{}')::jsonb ELSE summary END, "
+                ":path, CAST(:value AS jsonb), true) "
                 "WHERE id = :assessment_id"
             )
             self._execute_with_rollback(stmt, {
@@ -10306,6 +10800,11 @@ class DatabaseQueryFacade:
                 self.session.commit()
             except Exception:
                 pass
+            if locked:
+                try:
+                    self._record_topic_lock_fingerprint(assessment_id, path)
+                except Exception as fe:
+                    self.logger.error(f"lock fingerprint not recorded for assessment {assessment_id} {path}: {fe}")
             return {"path": path, "locked": locked, "summary_locked_keys": keys}
         except Exception as e:
             self.logger.error(
@@ -10357,116 +10856,481 @@ class DatabaseQueryFacade:
             self.logger.error(f"Error list_extracted_events: {e}")
             return []
 
-    def upsert_extracted_event(self, event: dict) -> int:
-        """Insert an event, idempotent on the dedupe key. If a row already
-        exists, merges source_urls[] and keeps the higher confidence value.
+    # The event dedupe key includes the period (ev_003, 17 Oct 2026): one
+    # period's run never writes into another period's row.
+    _EE_KEY_SQL = ("cadence IS NOT DISTINCT FROM :cadence AND period_label IS NOT DISTINCT FROM :period_label "
+                   "AND topic = :topic AND actor_normalized = :actor_normalized AND action = :action "
+                   "AND subject_normalized = :subject_normalized AND event_date IS NOT DISTINCT FROM CAST(:event_date AS date)")
+    _EE_PERIOD_SQL = ("cadence IS NOT DISTINCT FROM :cadence AND period_label IS NOT DISTINCT FROM :period_label "
+                      "AND topic = :topic")
 
-        Returns the row id.
-        """
+    @staticmethod
+    def _ee_row(r) -> dict:
+        rd = dict(r._mapping) if hasattr(r, "_mapping") else dict(r)
+        for k in ("event_date", "created_at", "updated_at", "deleted_at"):
+            v = rd.get(k)
+            if hasattr(v, "isoformat"):
+                rd[k] = v.isoformat()
+        return rd
+
+    @staticmethod
+    def _ee_key_params(event: dict) -> dict:
+        return {k: event.get(k) for k in ("cadence", "period_label", "topic", "actor_normalized", "action",
+                                          "subject_normalized", "event_date")}
+
+    def _ee_find_exact(self, event: dict) -> dict:
+        from sqlalchemy import text as sa_text
+        row = self._fetchone_with_rollback(sa_text(
+            f"SELECT * FROM extracted_events WHERE {self._EE_KEY_SQL} ORDER BY id LIMIT 1"),
+            self._ee_key_params(event))
+        return self._ee_row(row) if row else {}
+
+    def _ee_rows_sharing_urls(self, event: dict) -> list:
+        from sqlalchemy import text as sa_text
+        urls = [u for u in (event.get("source_urls") or []) if u]
+        if not urls:
+            return []
+        rows = self._fetchall_with_rollback(sa_text(
+            f"SELECT * FROM extracted_events WHERE {self._EE_PERIOD_SQL} AND (source_urls ?| CAST(:urls AS text[]) "
+            # A report folded in on Jev's word keeps its URL under absorbed only.
+            "OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(retrieval->'absorbed') = 'array' "
+            "THEN retrieval->'absorbed' ELSE '[]'::jsonb END) a "
+            "WHERE jsonb_typeof(a->'source_urls') = 'array' AND (a->'source_urls') ?| CAST(:urls AS text[])))"),
+            {"cadence": event.get("cadence"), "period_label": event.get("period_label"),
+             "topic": event.get("topic"), "urls": urls})
+        return [self._ee_row(r) for r in rows]
+
+    def _ee_fated_rows(self, event: dict) -> list:
+        """Excluded and merged rows of the event's period and topic. A new
+        event is checked against them (pre-filter, then Jev) so it cannot
+        revive one of them under another article's URL."""
+        from sqlalchemy import text as sa_text
+        rows = self._fetchall_with_rollback(sa_text(
+            f"SELECT * FROM extracted_events WHERE {self._EE_PERIOD_SQL} "
+            "AND (include_in_deck = false OR merged_into IS NOT NULL) ORDER BY id"),
+            {"cadence": event.get("cadence"), "period_label": event.get("period_label"),
+             "topic": event.get("topic")})
+        return [self._ee_row(r) for r in rows]
+
+    def list_deleted_events(self, *, cadence: str = None, period_label: str = None, topic: str = None) -> list:
+        """Tombstones of deleted events for one period (and topic)."""
+        from sqlalchemy import text as sa_text
+        rows = self._fetchall_with_rollback(sa_text(
+            "SELECT * FROM deleted_events WHERE cadence IS NOT DISTINCT FROM :cadence "
+            "AND period_label IS NOT DISTINCT FROM :period_label"
+            + (" AND topic = :topic" if topic else "") + " ORDER BY id"),
+            {"cadence": cadence, "period_label": period_label, "topic": topic})
+        return [self._ee_row(r) for r in rows]
+
+    def insert_legacy_tombstones(self, rows: list) -> int:
+        """Tombstones for events deleted before ev_003 (see
+        wiley_event_extraction.seed_legacy_tombstones). A tombstone already
+        held for the same period and event id is not written twice."""
+        from sqlalchemy import text as sa_text
+        n = 0
+        for t in rows or []:
+            row = self._fetchone_with_rollback(sa_text(
+                "INSERT INTO deleted_events (cadence, period_label, topic, event_id, actor, action, subject, "
+                "event_date, source_urls, deleted_by, reason, event_state, magnitude_value, magnitude_unit, "
+                "date_basis) "
+                "SELECT :c, :p, :t, :eid, :a, :act, :s, :d, CAST(:u AS jsonb), :by, :r, :st, :mv, :mu, :db "
+                "WHERE NOT EXISTS (SELECT 1 FROM deleted_events WHERE cadence IS NOT DISTINCT FROM :c "
+                "AND period_label IS NOT DISTINCT FROM :p AND event_id = :eid) RETURNING id"),
+                {"c": t.get("cadence"), "p": t.get("period_label"), "t": t.get("topic"), "eid": int(t["event_id"]),
+                 "a": t.get("actor"), "act": t.get("action"), "s": t.get("subject"), "d": t.get("event_date"),
+                 "u": json.dumps(t.get("source_urls") or []), "by": t.get("deleted_by"), "r": t.get("reason"),
+                 "st": t.get("event_state"), "mv": t.get("magnitude_value"), "mu": t.get("magnitude_unit"),
+                 "db": t.get("date_basis")})
+            n += 1 if row else 0
         try:
-            import json
-            from sqlalchemy import text as sa_text
+            self.session.commit()
+        except Exception:
+            pass
+        return n
 
-            stmt = sa_text(
-                "INSERT INTO extracted_events ("
-                "  assessment_id, topic, cadence, period_label, "
-                "  actor, actor_normalized, action, subject, subject_normalized, "
-                "  magnitude_value, magnitude_unit, event_date, "
-                "  source_urls, confidence, requires_review, include_in_deck, "
-                "  scenario_relevance, origin, edited_by) "
-                "VALUES ("
-                "  :assessment_id, :topic, :cadence, :period_label, "
-                "  :actor, :actor_normalized, :action, :subject, :subject_normalized, "
-                "  :magnitude_value, :magnitude_unit, :event_date, "
-                "  CAST(:source_urls AS jsonb), :confidence, :requires_review, "
-                "  :include_in_deck, "
-                "  CAST(:scenario_relevance AS jsonb), :origin, :edited_by) "
-                "ON CONFLICT ON CONSTRAINT uq_extracted_events_dedupe DO UPDATE SET "
-                "  source_urls = ("
-                "    SELECT to_jsonb(array_agg(DISTINCT u)) FROM ("
-                "      SELECT jsonb_array_elements_text(extracted_events.source_urls) AS u "
-                "      UNION SELECT jsonb_array_elements_text(CAST(:source_urls AS jsonb)) AS u "
-                "    ) deduped"
-                "  ), "
-                "  confidence = GREATEST(extracted_events.confidence, COALESCE(:confidence, 0)), "
-                "  requires_review = extracted_events.requires_review AND :requires_review, "
-                "  updated_at = NOW() "
-                "RETURNING id"
-            )
-            # Events default to in-deck. Quality is controlled upstream now
-            # (topic_alignment_score floor in get_relevant_articles_for_topic
-            # removes off-topic feed noise) plus the requires_review flag and
-            # the top-N deck-cap ranking. The analyst can still exclude any
-            # event from the editor's Events tab.
-            default_in_deck = True
-            params = {
-                "assessment_id": event.get("assessment_id"),
-                "topic": event.get("topic"),
-                "cadence": event.get("cadence"),
-                "period_label": event.get("period_label"),
-                "actor": event.get("actor"),
-                "actor_normalized": event.get("actor_normalized"),
-                "action": event.get("action"),
-                "subject": event.get("subject"),
+    _EE_MERGE_SQL = (
+        "UPDATE extracted_events SET source_urls = CAST(:source_urls AS jsonb), confidence = :confidence, "
+        "requires_review = :requires_review, date_basis = :date_basis, event_state = :event_state, "
+        "scenario_relevance = CAST(:scenario_relevance AS jsonb), retrieval = CAST(:retrieval AS jsonb), "
+        "updated_at = NOW() WHERE id = :id")
+
+    @staticmethod
+    def _ee_merge_params(event_id: int, fields: dict) -> dict:
+        return {"id": int(event_id), "source_urls": json.dumps(fields.get("source_urls") or []),
+                "confidence": fields.get("confidence"), "requires_review": bool(fields.get("requires_review")),
+                "date_basis": fields.get("date_basis"), "event_state": fields.get("event_state"),
+                "scenario_relevance": json.dumps(fields.get("scenario_relevance") or []),
+                "retrieval": json.dumps(fields["retrieval"], default=str) if fields.get("retrieval") is not None
+                else None}
+
+    def _ee_update_merge(self, event_id: int, fields: dict) -> None:
+        from sqlalchemy import text as sa_text
+        self._execute_with_rollback(sa_text(self._EE_MERGE_SQL), self._ee_merge_params(event_id, fields))
+
+    def _ee_insert(self, event: dict):
+        from sqlalchemy import text as sa_text
+        from app.services.wiley_event_extraction import event_text_hash
+        row = self._fetchone_with_rollback(sa_text(
+            "INSERT INTO extracted_events ("
+            "  assessment_id, topic, cadence, period_label, "
+            "  actor, actor_normalized, action, subject, subject_normalized, "
+            "  magnitude_value, magnitude_unit, event_date, date_basis, event_state, "
+            "  source_urls, confidence, requires_review, include_in_deck, "
+            "  scenario_relevance, origin, edited_by, retrieval, text_hash) "
+            "VALUES ("
+            "  :assessment_id, :topic, :cadence, :period_label, "
+            "  :actor, :actor_normalized, :action, :subject, :subject_normalized, "
+            "  :magnitude_value, :magnitude_unit, :event_date, :date_basis, :event_state, "
+            "  CAST(:source_urls AS jsonb), :confidence, :requires_review, :include_in_deck, "
+            "  CAST(:scenario_relevance AS jsonb), :origin, :edited_by, CAST(:retrieval AS jsonb), :text_hash) "
+            "ON CONFLICT ON CONSTRAINT uq_extracted_events_dedupe DO NOTHING "
+            "RETURNING id"),
+            {
+                "assessment_id": event.get("assessment_id"), "topic": event.get("topic"),
+                "cadence": event.get("cadence"), "period_label": event.get("period_label"),
+                "actor": event.get("actor"), "actor_normalized": event.get("actor_normalized"),
+                "action": event.get("action"), "subject": event.get("subject"),
                 "subject_normalized": event.get("subject_normalized"),
-                "magnitude_value": event.get("magnitude_value"),
-                "magnitude_unit": event.get("magnitude_unit"),
-                "event_date": event.get("event_date"),
+                "magnitude_value": event.get("magnitude_value"), "magnitude_unit": event.get("magnitude_unit"),
+                "event_date": event.get("event_date"), "date_basis": event.get("date_basis"),
+                "event_state": event.get("event_state"),
                 "source_urls": json.dumps(event.get("source_urls") or []),
                 "confidence": event.get("confidence"),
                 "requires_review": bool(event.get("requires_review", False)),
-                "include_in_deck": bool(event.get("include_in_deck", default_in_deck)),
+                # Events default to in-deck; the analyst can exclude any of
+                # them from the editor's Events tab.
+                "include_in_deck": bool(event.get("include_in_deck", True)),
                 "scenario_relevance": json.dumps(event.get("scenario_relevance") or []),
-                "origin": event.get("origin", "auto"),
-                "edited_by": event.get("edited_by"),
-            }
-            row = self._fetchone_with_rollback(stmt, params)
+                "origin": event.get("origin", "auto"), "edited_by": event.get("edited_by"),
+                "retrieval": json.dumps(event["retrieval"]) if event.get("retrieval") is not None else None,
+                "text_hash": event.get("text_hash") or event_text_hash(event),
+            })
+        return int(row[0]) if row else None
+
+    def upsert_extracted_event_ex(self, event: dict, *, same_event=None) -> dict:
+        """Write one extracted event under the record-integrity rules (plan
+        Step 2.2) and say what happened: {"id", "fate"}.
+
+        - The key includes cadence and period_label.
+        - A row of the same key is merged into (sources, confidence, link
+          candidates); its text, deck inclusion and notes never change, a
+          hand-set requires_review is never cleared and a hand-set
+          date_basis is never overwritten (merge_event_fields).
+        - A merged-away row passes the sources to its final survivor.
+        - With no row of that key, a row sharing a source URL, or an
+          excluded or merged row or deleted event that passes reconcile's
+          pre-filter, that Jev (``same_event``) calls the same development
+          decides the fate: deleted stays deleted (id None), excluded stays
+          excluded, merged goes to the survivor.
+        - A manual event (the editor's add) is always inserted, never
+          merged; one whose key matches an existing row raises
+          EventKeyConflict with that row's id.
+
+        A new event Jev calls the same development as a row, but that
+        reports a different lifecycle stage, figure or stated date, is
+        inserted as its own row linked to that row (fate
+        ``inserted_stage``). One that matches a deleted event but reports a
+        reversal of it (distinct_from_deleted) is inserted the same way,
+        linked to the tombstone. One with the same key as a row but a
+        contradicting figure, or a withdrawal against a row that is not one
+        (or the reverse), is folded into that row's ``absorbed`` record with
+        the reason in ``conflict_hold`` (fate ``absorbed_conflict``). The
+        row is not held: nothing in the autonomous flow would release it,
+        so the conflict stays as data; wiley_event_extraction.folded_reports
+        lists it for the assessment. A passage-grounded report Jev joins to
+        a live row (or a merged row's survivor) is inserted as its own row
+        linked to it (fate ``inserted_grounded``), so reconcile decides the
+        merge and its passage can ground the event, but only when it grounds
+        something the row lacks (wee.report_adds_grounding); otherwise it
+        folds like any other report. Other
+        state labels ("announced" vs "reported", empty vs "completed") are
+        the same report and merge. One that does fold in is recorded in full under
+        the row's retrieval ``absorbed``; its passages stay with that record
+        and never become the row's own (they were checked against other
+        wording). A manual event with no retrieval is marked grounding
+        "analyst".
+
+        The merge itself runs on the row as it is when written: Jev is
+        asked first, then the row is read FOR UPDATE, merged and written in
+        one transaction (_ee_merge_locked), so an analyst's edit made while
+        Jev was answering is not overwritten.
+
+        A Jev failure on that check raises JevUnavailable."""
+        from app.services import wiley_event_extraction as wee
+        same_event = same_event or wee.same_event_probability
+        manual = str(event.get("origin") or "").lower() == "manual"
+        if manual and event.get("retrieval") is None:
+            event = {**event, "retrieval": {"grounding": "analyst", "passages": []}}
+        exact = None if manual else (self._ee_find_exact(event) or None)
+        tombstones = [] if manual or exact else self.list_deleted_events(
+            cadence=event.get("cadence"), period_label=event.get("period_label"), topic=event.get("topic"))
+        url_rows = [] if manual or exact else self._ee_rows_sharing_urls(event)
+        fated = [] if manual or exact else self._ee_fated_rows(event)
+        fate, target = wee.decide_upsert(event, exact=exact, url_rows=url_rows, tombstones=tombstones,
+                                         get_row=self.get_extracted_event, same_event=same_event,
+                                         fated_rows=fated)
+        if fate == "suppressed_deleted":
+            self.logger.info(f"upsert_extracted_event: '{event.get('actor')} {event.get('action')}' was deleted "
+                             f"(tombstone {target.get('id')}); not written")
+            return {"id": None, "fate": fate, "tombstone_id": target.get("id")}
+        related = None
+        if fate in ("joined_live", "routed_to_survivor") and not exact \
+                and wee.report_adds_grounding(event, target):
+            # A passage-grounded report is not folded on Jev's word: it gets
+            # its own row, linked to the match, and reconcile decides the
+            # merge (review 3, 19 Oct 2026). Only when it grounds something
+            # the match lacks; a re-worded report of a grounded row from a
+            # URL it already has a passage for folds as before. An excluded
+            # match still folds: the analyst took that development out of
+            # the deck.
+            ret = dict(event.get("retrieval")) if isinstance(event.get("retrieval"), dict) else {}
+            ret["development"] = {"related_row": int(target["id"]),
+                                  "why": "a passage-grounded report Jev called the same development; "
+                                         "reconcile decides the merge",
+                                  "related_fate": "merged" if fate == "routed_to_survivor" else "live"}
+            new_id = self._ee_insert({**event, "retrieval": ret})
+            if new_id is not None:
+                return {"id": new_id, "fate": "inserted_grounded", "related_id": int(target["id"])}
+            # Lost a race to an insert of the same key: merge into it below.
+            target = self._ee_find_exact(event)
+            if target.get("merged_into"):
+                target = wee.follow_merges(target, self.get_extracted_event) or target
+            exact, fate = target, "merged_existing"
+        if fate == "insert_stage":
+            related = target
+            ret = dict(event.get("retrieval")) if isinstance(event.get("retrieval"), dict) else {}
+            if target.get("_tombstone"):
+                # Linked to the deleted event: its tombstone and old row id.
+                ret["development"] = {"related_tombstone": int(target["id"]),
+                                      "related_deleted_row": target.get("event_id"),
+                                      "why": wee.distinct_from_deleted(event, target), "related_fate": "deleted"}
+            else:
+                ret["development"] = {"related_row": int(target["id"]),
+                                      "why": wee.distinct_report(event, target),
+                                      "related_fate": ("merged" if target.get("merged_into") else
+                                                       "excluded" if target.get("include_in_deck") is False
+                                                       else "live")}
+            # A stage row goes into the deck, except a historical one (dated
+            # before the window), which stays out as extraction set it.
+            hist = str(event.get("event_state") or "").strip().lower() == "historical"
+            event = {**event, "retrieval": ret,
+                     "include_in_deck": bool(event.get("include_in_deck", True)) if hist else True}
+            fate = "insert"
+        if fate == "insert":
+            new_id = self._ee_insert(event)
+            if new_id is not None:
+                rel = {}
+                if related and related.get("_tombstone"):
+                    rel = {"related_tombstone_id": int(related["id"])}
+                elif related:
+                    rel = {"related_id": int(related["id"])}
+                return {"id": new_id, "fate": "inserted_stage" if related else "inserted", **rel}
+            if manual:
+                raise wee.EventKeyConflict((self._ee_find_exact(event) or {}).get("id"))
+            # Lost a race to an insert of the same key: merge into it. The
+            # row found is the same key, so the contradiction check below
+            # runs as for an exact match (review 3, 19 Oct 2026: a 12M
+            # report merged into a 10M row inserted a moment earlier).
+            target = self._ee_find_exact(event)
+            if target.get("merged_into"):
+                target = wee.follow_merges(target, self.get_extracted_event) or target
+            exact, fate = target, "merged_existing"
+        # Same key, but a contradicting figure or a withdrawal: the key
+        # leaves both out, so a correction (12M after 10M) or a withdrawal
+        # would merge straight in, its URL and passage becoming the row's.
+        # It is folded into the record instead (absorbed). The unique key
+        # forbids a second row. A re-read of a source the row already
+        # cites is the same report, and merges as before.
+        new_urls = set(wee._json_list(event.get("source_urls")))
+        # A re-read of a source the row already cites is the same report only
+        # when the row is passage-grounded for its own wording; otherwise a
+        # full-text re-read that corrects a figure or reports a withdrawal
+        # must still be checked for a contradiction (review 5, 19 Oct 2026).
+        same_source = new_urls <= set(wee._json_list(target.get("source_urls"))) if exact else False
+        conflict = (wee.same_key_contradiction(event, target)
+                    if exact and fate in ("merged_existing", "routed_to_survivor")
+                    and not (same_source and wee.source_checked(target)) else None)
+        if conflict:
+            fate = "absorbed_conflict"
+        if (fate in ("joined_live", "joined_excluded", "routed_to_survivor") and not exact) or conflict:
+            # Folded in on Jev's word alone: the event's own text, URLs,
+            # confidence and passages go into the record (absorbed), not
+            # onto the row. A report in other words neither raises the
+            # row's confidence, nor releases its review hold, nor becomes a
+            # source of wording it never stated. Its links still join as
+            # candidates for the link judge.
+            folded = {**event, "retrieval": None, "date_basis": None, "event_state": None,
+                      "source_urls": [], "confidence": None, "requires_review": True}
+
+            def compute(row, _fate=fate):
+                fields = wee.merge_event_fields(row, folded)
+                fields["retrieval"] = wee.fold_retrieval(row.get("retrieval"), event, fate=_fate)
+                if conflict:
+                    # Data, not a hold: the row stays usable, and the
+                    # contradicting report is listed for the assessment.
+                    fields["retrieval"] = wee.note_conflict(fields["retrieval"], conflict,
+                                                            wee._json_list(event.get("source_urls")))
+                return fields
+        else:
+            def compute(row):
+                return wee.merge_event_fields(row, event)
+        self._ee_merge_locked(int(target["id"]), compute)
+        return {"id": int(target["id"]), "fate": fate}
+
+    def _ee_merge_locked(self, event_id: int, compute) -> None:
+        """Read the row FOR UPDATE, compute the merged fields from it and
+        write them, in one transaction."""
+        from sqlalchemy import text as sa_text
+        conn = self._get_connection()
+        try:
+            row = conn.execute(sa_text("SELECT * FROM extracted_events WHERE id = :id FOR UPDATE"),
+                               {"id": int(event_id)}).mappings().first()
+            if not row:
+                raise ValueError(f"extracted event {event_id} vanished before the merge")
+            fields = compute(self._ee_row(row))
+            conn.execute(sa_text(self._EE_MERGE_SQL), self._ee_merge_params(event_id, fields))
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception as rb:
+                self.logger.error(f"_ee_merge_locked rollback failed: {rb}")
+            raise
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _ee_links_locked(self, event_id: int, compute) -> bool:
+        """The link judge's write. Reads the row FOR UPDATE, and
+        ``compute(row)`` returns {"scenario_relevance", "text_hash",
+        "link_screen"} from the row as it is now, or None to leave it.
+        Only retrieval's link_screen key is set (jsonb_set), so passages or
+        absorbed reports merged in meanwhile are kept. True when written."""
+        from sqlalchemy import text as sa_text
+        conn = self._get_connection()
+        try:
+            row = conn.execute(sa_text("SELECT * FROM extracted_events WHERE id = :id FOR UPDATE"),
+                               {"id": int(event_id)}).mappings().first()
+            vals = compute(self._ee_row(row)) if row else None
+            if vals is None:
+                conn.rollback()
+                return False
+            conn.execute(sa_text(
+                "UPDATE extracted_events SET scenario_relevance = CAST(:rel AS jsonb), text_hash = :th, "
+                "retrieval = jsonb_set(CASE WHEN jsonb_typeof(retrieval) = 'object' THEN retrieval "
+                "ELSE '{}'::jsonb END, '{link_screen}', CAST(:ls AS jsonb)), updated_at = NOW() WHERE id = :id"),
+                {"rel": json.dumps(vals["scenario_relevance"], default=str), "th": vals.get("text_hash"),
+                 "ls": json.dumps(vals["link_screen"], default=str), "id": int(event_id)})
+            conn.commit()
+            return True
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception as rb:
+                self.logger.error(f"_ee_links_locked rollback failed: {rb}")
+            raise
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def upsert_extracted_event(self, event: dict, *, same_event=None) -> int:
+        """Insert or merge an event (see upsert_extracted_event_ex). Returns the
+        row id the event landed on, or None when an analyst deleted it."""
+        try:
+            res = self.upsert_extracted_event_ex(event, same_event=same_event)
             try:
                 self.session.commit()
             except Exception:
                 pass
-            return int(row[0]) if row else None
+            return res.get("id")
         except Exception as e:
             self.logger.error(f"Error upsert_extracted_event: {e}")
             raise
 
-    def patch_extracted_event(self, event_id: int, fields: dict) -> dict:
+    def patch_extracted_event(self, event_id: int, fields: dict, *, hand: bool = False) -> dict:
         """Patch any editable field on an extracted_events row. Whitelist
-        of fields prevents the editor from poking dedupe-key columns."""
+        of fields prevents the editor from poking dedupe-key columns.
+
+        With ``hand`` (the editor's PATCH route) the changed fields are added
+        to hand_fields, so no automated stage rewrites them (plan Step 2.1).
+        The edit note is appended to edited_by, so a review note ("hand
+        (fourteenth review): …") is kept; a row that had such a note gets
+        every editable field in hand_fields, since the note covered them all.
+        A changed actor or subject also updates its normalized key column."""
         try:
-            import json
             from sqlalchemy import text as sa_text
+            from app.services.wiley_event_extraction import event_text_hash, _normalize, hand_field_set
 
             allowed = {
                 "actor", "action", "subject",
-                "magnitude_value", "magnitude_unit", "event_date",
+                "magnitude_value", "magnitude_unit", "event_date", "date_basis", "event_state",
                 "confidence", "requires_review", "include_in_deck",
-                "scenario_relevance", "edited_by",
+                "scenario_relevance", "source_urls", "edited_by",
             }
             sets = []
             params = {"id": event_id}
+            changed = []
             for k, v in fields.items():
                 if k not in allowed:
                     continue
-                if k == "scenario_relevance":
-                    sets.append("scenario_relevance = CAST(:scenario_relevance AS jsonb)")
-                    params["scenario_relevance"] = json.dumps(v or [])
+                if k != "edited_by":
+                    changed.append(k)
+                if k in ("scenario_relevance", "source_urls"):
+                    sets.append(f"{k} = CAST(:{k} AS jsonb)")
+                    params[k] = json.dumps(v or [])
+                elif k == "edited_by" and hand and v:
+                    # Append, and skip a note that is already the last one.
+                    sets.append("edited_by = CASE WHEN COALESCE(edited_by, '') = '' THEN :edited_by "
+                                "WHEN right(edited_by, length(:edited_by)) = :edited_by THEN edited_by "
+                                "ELSE edited_by || ' | ' || :edited_by END")
+                    params[k] = v
                 else:
                     sets.append(f"{k} = :{k}")
                     params[k] = v
+                if k in ("actor", "subject"):
+                    sets.append(f"{k}_normalized = :{k}_normalized")
+                    params[f"{k}_normalized"] = _normalize(v)
             if not sets:
                 return self.get_extracted_event(event_id)
+            if "source_urls" in changed:
+                # A passage from a source the analyst removed no longer
+                # backs the event.
+                from app.services.wiley_event_extraction import retrieval_for_sources
+                before = (self.get_extracted_event(event_id) or {}).get("retrieval")
+                after = retrieval_for_sources(before, fields.get("source_urls") or [])
+                if after is not before and after != before:
+                    sets.append("retrieval = CAST(:retrieval AS jsonb)")
+                    params["retrieval"] = json.dumps(after, default=str)
+            if hand and changed:
+                # Fields hand-set before this edit stay hand-set: a hand note
+                # or a manual origin covers every editable field.
+                hand_set = set(changed) | hand_field_set(self.get_extracted_event(event_id) or {})
+                sets.append("hand_fields = (SELECT COALESCE(jsonb_agg(DISTINCT f), '[]'::jsonb) FROM ("
+                            "SELECT jsonb_array_elements_text(COALESCE(hand_fields, '[]'::jsonb)) AS f "
+                            "UNION SELECT unnest(CAST(:hand_fields AS text[]))) hf)")
+                params["hand_fields"] = sorted(hand_set)
             sets.append("updated_at = NOW()")
             stmt = sa_text(
                 "UPDATE extracted_events SET " + ", ".join(sets) +
                 " WHERE id = :id"
             )
             self._execute_with_rollback(stmt, params)
+            row = self.get_extracted_event(event_id)
+            if row and {"actor", "action", "subject", "magnitude_value", "magnitude_unit", "event_date",
+                        "event_state"} & set(changed):
+                self._execute_with_rollback(sa_text(
+                    "UPDATE extracted_events SET text_hash = :th WHERE id = :id"),
+                    {"th": event_text_hash(row), "id": event_id})
+                row = self.get_extracted_event(event_id)
             try:
                 self.session.commit()
             except Exception:
                 pass
-            return self.get_extracted_event(event_id)
+            return row
         except Exception as e:
             self.logger.error(f"Error patch_extracted_event({event_id}): {e}")
             raise
@@ -10480,31 +11344,111 @@ class DatabaseQueryFacade:
             )
             if not row:
                 return {}
-            rd = dict(row._mapping) if hasattr(row, "_mapping") else dict(row)
-            for k in ("event_date", "created_at", "updated_at"):
-                v = rd.get(k)
-                if hasattr(v, "isoformat"):
-                    rd[k] = v.isoformat()
-            return rd
+            return self._ee_row(row)
         except Exception as e:
             self.logger.error(f"Error get_extracted_event({event_id}): {e}")
             return {}
 
-    def delete_extracted_event(self, event_id: int) -> bool:
+    def delete_extracted_event(self, event_id: int, *, deleted_by: str = None, reason: str = None) -> bool:
+        """Delete an event and leave a tombstone in deleted_events, so a later
+        extraction of the same event does not bring it back (plan Step 2.2).
+
+        One statement does both, so they commit or fail together: a failed
+        delete never leaves a tombstone on a live row, and a failed
+        tombstone never deletes the row."""
         try:
             from sqlalchemy import text as sa_text
-            self._execute_with_rollback(
-                sa_text("DELETE FROM extracted_events WHERE id = :id"),
-                {"id": event_id},
-            )
+            row = self._fetchone_with_rollback(sa_text(
+                "WITH d AS (DELETE FROM extracted_events WHERE id = :id "
+                "RETURNING id, cadence, period_label, topic, actor, action, subject, event_date, source_urls, "
+                "event_state, magnitude_value, magnitude_unit, date_basis) "
+                "INSERT INTO deleted_events (cadence, period_label, topic, event_id, actor, action, subject, "
+                "event_date, source_urls, deleted_by, reason, "
+                # ev_007: state, figure and date basis, so a later report of
+                # another stage or figure is not suppressed (distinct_from_deleted).
+                "event_state, magnitude_value, magnitude_unit, date_basis) "
+                "SELECT cadence, period_label, topic, id, actor, action, subject, "
+                "CAST(event_date AS text), COALESCE(source_urls, '[]'::jsonb), :by, :r, "
+                "event_state, magnitude_value, magnitude_unit, date_basis FROM d "
+                "RETURNING id"),
+                {"id": int(event_id), "by": deleted_by or "editor", "r": reason})
             try:
                 self.session.commit()
             except Exception:
                 pass
-            return True
+            return bool(row)
         except Exception as e:
             self.logger.error(f"Error delete_extracted_event({event_id}): {e}")
             return False
+
+    def jev_cache_get(self, key: str):
+        from sqlalchemy import text as sa_text
+        row = self._fetchone_with_rollback(sa_text("SELECT result FROM jev_cache WHERE key = :k"), {"k": key})
+        if not row:
+            return None
+        v = row[0]
+        return json.loads(v) if isinstance(v, str) else v
+
+    def extraction_batch_get(self, run_id: str, topic: str, batch_key: str):
+        """The stored leaves of an extractor batch under ``run_id``, or None."""
+        from sqlalchemy import text as sa_text
+        row = self._fetchone_with_rollback(sa_text(
+            "SELECT leaves FROM wiley_extraction_batches WHERE run_id = :r AND topic = :t AND batch_key = :k"),
+            {"r": run_id, "t": topic, "k": batch_key})
+        if not row:
+            return None
+        v = row[0]
+        return json.loads(v) if isinstance(v, str) else v
+
+    def extraction_batch_put(self, run_id: str, cadence: str, period_label: str, topic: str, batch_key: str,
+                             uris: list, leaves: list) -> None:
+        from sqlalchemy import text as sa_text
+        self._execute_with_rollback(sa_text(
+            "INSERT INTO wiley_extraction_batches (run_id, cadence, period_label, topic, batch_key, uris, leaves) "
+            "VALUES (:r, :c, :p, :t, :k, CAST(:u AS jsonb), CAST(:l AS jsonb)) "
+            # created_at stays: a write record on a stored batch is not a new
+            # batch (20 Oct 2026: moved timestamps made reused batches look new).
+            "ON CONFLICT (run_id, topic, batch_key) DO UPDATE SET leaves = EXCLUDED.leaves"),
+            {"r": run_id, "c": cadence, "p": period_label, "t": topic, "k": batch_key,
+             "u": json.dumps(list(uris), default=str), "l": json.dumps(leaves, default=str)})
+
+    def extraction_batches_list(self, run_id: str, topic: str) -> list:
+        """[(batch_key, uris)] of every stored batch under ``run_id`` for the
+        topic, oldest first, so a resume can reuse a batch wherever its
+        articles now sit in the window."""
+        from sqlalchemy import text as sa_text
+        rows = self._fetchall_with_rollback(sa_text(
+            "SELECT batch_key, uris FROM wiley_extraction_batches WHERE run_id = :r AND topic = :t "
+            "ORDER BY created_at, batch_key"), {"r": run_id, "t": topic}) or []
+        out = []
+        for r in rows:
+            u = r[1]
+            out.append((r[0], json.loads(u) if isinstance(u, str) else list(u or [])))
+        return out
+
+    def extraction_batch_uris(self, run_id: str, topic: str) -> set:
+        """Every article URI in a stored extractor batch of ``run_id`` for the
+        topic: the proof that the extractor read it."""
+        from sqlalchemy import text as sa_text
+        rows = self._fetchall_with_rollback(sa_text(
+            "SELECT u FROM wiley_extraction_batches, jsonb_array_elements_text(uris) AS u "
+            "WHERE run_id = :r AND topic = :t"), {"r": run_id, "t": topic}) or []
+        return {r[0] for r in rows if r[0]}
+
+    def extraction_batches_count(self, run_id: str, topic: str) -> int:
+        from sqlalchemy import text as sa_text
+        row = self._fetchone_with_rollback(sa_text(
+            "SELECT count(*) FROM wiley_extraction_batches WHERE run_id = :r AND topic = :t"),
+            {"r": run_id, "t": topic})
+        return int(row[0]) if row else 0
+
+    def jev_cache_put(self, key: str, question: str, result) -> None:
+        from sqlalchemy import text as sa_text
+        self._execute_with_rollback(sa_text(
+            "INSERT INTO jev_cache (key, question, result) VALUES (:k, :q, CAST(:r AS jsonb)) "
+            "ON CONFLICT (key) DO UPDATE SET result = EXCLUDED.result, created_at = NOW()"),
+            {"k": key, "q": question, "r": json.dumps(result, default=str)})
+
 
     def set_forecast_topic_last_delivered(self, topic: str, when=None):
         """Bump ``last_delivered_at`` after a successful email send."""

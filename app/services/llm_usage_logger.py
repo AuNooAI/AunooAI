@@ -322,6 +322,54 @@ def _connect():
     )
 
 
+def spend_since(since, *, exclude_like=("%nova%",)) -> float:
+    """Model spend in USD recorded since ``since`` (a datetime or ISO text),
+    buffered rows flushed first, so a running job can read its own bill.
+    ``exclude_like`` drops models that are not the job's (the site's own
+    ingest classifier, by default)."""
+    try:
+        flush_now()
+    except Exception:  # noqa: BLE001
+        pass
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        sql = "SELECT COALESCE(SUM(cost_usd), 0) FROM llm_usage_log WHERE created_at > %s"
+        params = [since]
+        for pat in exclude_like or ():
+            sql += " AND model NOT LIKE %s"
+            params.append(pat)
+        cur.execute(sql, params)
+        row = cur.fetchone()
+        return float(row[0] or 0.0)
+    finally:
+        conn.close()
+
+
+def flush_now() -> int:
+    """Write every queued row now, on the calling thread. Returns the number
+    written. Used at script exit, where the daemon flusher would be killed
+    with rows still queued."""
+    rows: list = []
+    try:
+        while True:
+            rows.append(_QUEUE.get_nowait())
+    except queue.Empty:
+        pass
+    if not rows:
+        return 0
+    try:
+        conn = _connect()
+        with conn.cursor() as cur:
+            cur.executemany(_INSERT_SQL, rows)
+        conn.commit()
+        conn.close()
+        return len(rows)
+    except Exception:  # noqa: BLE001
+        logger.warning("llm_usage_log final flush failed (%d rows dropped)", len(rows), exc_info=True)
+        return 0
+
+
 def _flusher() -> None:
     conn = None
     while True:
@@ -391,5 +439,9 @@ def install() -> None:
         litellm.callbacks.append(_async_ledger())
     _install_call_site_tagging()
     threading.Thread(target=_flusher, name="llm-usage-flusher", daemon=True).start()
+    # A script's last rows (queued in the final few seconds) must not die
+    # with the daemon thread at exit.
+    import atexit
+    atexit.register(flush_now)
     _INSTALLED = True
     logger.info("llm_usage_log installed (queue=%d, flush=%.0fs)", _QUEUE.maxsize, _FLUSH_INTERVAL_SEC)

@@ -72,27 +72,55 @@ def system_one(
     )
     started = time.monotonic()
     status, err, out = "error", None, None
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            out = json.loads(resp.read().decode("utf-8"))
-        if not isinstance(out, dict) or "answers" not in out:
-            err = f"unexpected body: {str(out)[:200]}"
-            out = None
-        else:
-            status = "success"
-    except urllib.error.HTTPError as e:
+    # A read timeout, a connection error, a 429 or a 5xx is tried again
+    # (19 Oct 2026: one 6 s timeout with no retry failed a 3.5-hour
+    # extraction pass). A 4xx other than 429 is the caller's fault and is not.
+    attempts = retries() + 1
+    for attempt in range(1, attempts + 1):
+        err, transient = None, False
         try:
-            detail = e.read()[:300].decode("utf-8", "replace")
-        except Exception:
-            detail = ""
-        err = f"HTTP {e.code} {detail}"
-    except Exception as e:  # noqa: BLE001 — timeouts, DNS, JSON
-        err = repr(e)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                out = json.loads(resp.read().decode("utf-8"))
+            if not isinstance(out, dict) or "answers" not in out:
+                err = f"unexpected body: {str(out)[:200]}"
+                out = None
+            else:
+                status = "success"
+        except urllib.error.HTTPError as e:
+            try:
+                detail = e.read()[:300].decode("utf-8", "replace")
+            except Exception:
+                detail = ""
+            err = f"HTTP {e.code} {detail}"
+            transient = e.code == 429 or e.code >= 500
+        except Exception as e:  # noqa: BLE001 — timeouts, DNS, JSON
+            err = repr(e)
+            transient = not isinstance(e, (ValueError, TypeError))
+        if not err:
+            break
+        if transient and attempt < attempts:
+            logger.warning("TypeSafe call failed (%s, attempt %d of %d): %s; retrying",
+                           use_case, attempt, attempts, err)
+            time.sleep(RETRY_BACKOFF_S * attempt)
+            continue
+        break
     latency_ms = int((time.monotonic() - started) * 1000)
     if err:
         logger.warning("TypeSafe call failed (%s, %d ms): %s", use_case, latency_ms, err)
     _log_usage(use_case, out, model, latency_ms, status, err)
     return out
+
+
+# Seconds between tries, multiplied by the attempt number.
+RETRY_BACKOFF_S = 1.5
+
+
+def retries() -> int:
+    """Extra tries after a transient failure (TYPESAFE_RETRIES, default 2)."""
+    try:
+        return max(0, int(os.getenv("TYPESAFE_RETRIES", "2")))
+    except ValueError:
+        return 2
 
 
 def _log_usage(use_case: str, out: Optional[dict], model: str, latency_ms: int,

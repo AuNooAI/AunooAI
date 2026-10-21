@@ -8,9 +8,9 @@ on the human-authored reference ``docs/Wiley_Horizons_Executive_Summary_May2026.
   (bolded section headers + body)
 * Cross-cutting strategic themes (1 paragraph each)
 * Executive Decision Framework (3 leadership priorities)
-* Per-topic appendix — for each topic in the bundle, a 1-paragraph
-  status summary citing consensus drift, biggest mover, and top
-  briefing tension
+* Scenario evidence appendix — per topic, each scenario's evidence state,
+  supporting and challenging counts, search coverage and baseline, from
+  the same rows the deck and the HTML use (wiley_evidence_state)
 
 The PPTX is still the primary artefact for in-meeting presentation. This
 docx exists so the same content ships as an emailable briefing without
@@ -46,13 +46,6 @@ WILEY_BODY = RGBColor(0x2A, 0x2D, 0x33)
 WILEY_MUTED = RGBColor(0x6B, 0x70, 0x78)
 
 
-CUSTOMER_LABEL = {
-    "Above baseline": "Strengthening",
-    "At baseline":    "Stable",
-    "Below baseline": "Cooling",
-}
-
-
 def build_bundle_docx(
     items: list,
     *,
@@ -63,6 +56,8 @@ def build_bundle_docx(
     eos_per_topic: Optional[dict] = None,
     review_findings: Optional[list] = None,
     review_verdict: Optional[str] = None,
+    events_by_topic: Optional[dict] = None,
+    publication: Optional[dict] = None,
 ) -> bytes:
     """Render the bundle as a Word document — a genuine 3-page executive
     summary, narrative only.
@@ -75,11 +70,21 @@ def build_bundle_docx(
     deck and the two HTMLs carry the structured detail; this file is the
     narrative briefing.
 
-    ``items``, ``cadence``, ``eos_per_topic`` are retained in the signature
-    so the delivery service can call the function unchanged; they're
-    intentionally unused.
+    After the letter comes a short scenario evidence appendix built from
+    ``wiley_evidence_state.scenario_rows`` with ``events_by_topic`` (the
+    gated events the deck renders) and the payload's ``coverage``, so the
+    counts and coverage match every other output. Without
+    ``events_by_topic`` the appendix is left out rather than printing zero
+    counts. ``cadence`` and ``eos_per_topic`` are unused.
+
+    ``publication`` is the frozen publication snapshot (wiley_publication).
+    When given, the appendix rows come from it rather than from counting
+    events here, and the scenario assessment register is printed.
     """
     synth = bundle_synthesis or {}
+    # A caller may pass the saved synthesis row or its payload; read the
+    # payload either way, as the deck and the HTML do.
+    synth = synth.get("payload") or synth
     exec_summary = synth.get("exec_summary") or {}
     strategic_overview = (synth.get("strategic_overview") or "").strip()
 
@@ -122,6 +127,15 @@ def build_bundle_docx(
     run.italic = True
     run.font.size = Pt(10)
     run.font.color.rgb = WILEY_TEAL
+
+    if publication is not None:
+        from app.services.wiley_publication import frozen_rows, register_lines
+        _render_register(doc, register_lines(publication))
+        _render_evidence_index(doc, publication)
+        _render_scenario_appendix(doc, frozen_rows(publication))
+    elif events_by_topic is not None:
+        from app.services.wiley_evidence_state import scenario_rows
+        _render_scenario_appendix(doc, scenario_rows(items, events_by_topic, synth.get("coverage") or {}))
 
     # EU AI Act Art. 50 visible disclosure
     dp = doc.add_paragraph()
@@ -324,105 +338,79 @@ def _append_run(paragraph, text: str, *, bold: bool = False,
     r.font.color.rgb = color
 
 
-def _render_topic_block(doc: Document, assessment: dict, prior: Optional[dict],
-                        eos_per_topic: dict) -> None:
-    """One short subsection per topic — heading + 1-2 paragraph summary
-    citing consensus drift, biggest mover, and the topic's briefing
-    tension if available.
-    """
-    topic = assessment.get("topic") or "—"
-    summary = assessment.get("summary") or {}
-    verdicts = [v for v in (assessment.get("scenario_verdicts") or [])
-                if v.get("verdict_label") != "Done"]
-    bc_per = ((summary.get("baseline_correction") or {}).get("per_scenario") or {})
-
-    # Headline line for the topic
-    n_scen = len(verdicts)
-    n_above = sum(1 for v in verdicts
-                  if ((bc_per.get(str(v.get("scenario_idx"))) or {}).get("label") or v.get("verdict_label")) == "Above baseline")
-    n_below = sum(1 for v in verdicts
-                  if ((bc_per.get(str(v.get("scenario_idx"))) or {}).get("label") or v.get("verdict_label")) == "Below baseline")
-    n_at = sum(1 for v in verdicts
-               if ((bc_per.get(str(v.get("scenario_idx"))) or {}).get("label") or v.get("verdict_label")) == "At baseline")
-
-    # Headline line as h3
-    p = doc.add_paragraph()
-    p.paragraph_format.space_before = Pt(6)
-    p.paragraph_format.space_after = Pt(2)
-    run = p.add_run(topic)
-    run.bold = True
-    run.font.size = Pt(12)
-    run.font.color.rgb = WILEY_NAVY
-
-    # Status distribution as a small stats line
-    parts = []
-    if n_scen:
-        parts.append(f"{n_scen} scenario{'' if n_scen == 1 else 's'} tracked")
-    if n_above:
-        parts.append(f"{n_above} Strengthening")
-    if n_at:
-        parts.append(f"{n_at} Stable")
-    if n_below:
-        parts.append(f"{n_below} Cooling")
-    if parts:
-        stats_p = doc.add_paragraph()
-        stats_p.paragraph_format.space_after = Pt(2)
-        sr = stats_p.add_run(" · ".join(parts))
-        sr.italic = True
-        sr.font.size = Pt(10)
-        sr.font.color.rgb = WILEY_MUTED
-
-    # Body paragraph: briefing lede when present, else the biggest mover.
-    briefing = summary.get("topic_briefing") or {}
-    lede = (briefing.get("lede") or "").strip()
-    body_paragraph = None
-    if lede:
-        body_paragraph = lede
+def _render_scenario_appendix(doc: Document, rows: list) -> None:
+    """Per topic, one table row per scenario: evidence state, supporting and
+    challenging counts, search coverage and baseline. No verdict and no
+    tally of "strengthening" or "cooling" scenarios."""
+    if not rows:
+        return
+    _h2(doc, "Scenario evidence")
+    if any("assessment_state" in r for r in rows):
+        # Publication rows print the register's values.
+        _para(doc, "Each row gives the scenario's assessment state, the supporting and challenging items in "
+                   "its evidence pack (or its linked events when no assessment ran) and the search coverage, "
+                   "as the assessment register states them. Counts describe what was found; they do not say "
+                   "whether a forecast is right.", italic=True)
     else:
-        # Synthesise a one-liner from the biggest-mover data.
-        biggest = _topic_biggest_mover(verdicts, bc_per)
-        if biggest:
-            net_pct = biggest["delta_pct"]
-            sign = "+" if net_pct >= 0 else ""
-            body_paragraph = (
-                f"The biggest movement was {biggest['scenario']} "
-                f"({sign}{net_pct:.2f}% confirmation delta)."
-            )
-    if body_paragraph:
-        _para(doc, body_paragraph)
+        _para(doc, "Counts are the observations collected since the forecast in each direction. They describe "
+                   "what was found and how far the search ran; they do not say whether a forecast is right.",
+              italic=True)
+    by_topic: dict = {}
+    for r in rows:
+        by_topic.setdefault(r["topic"], []).append(r)
+    # "Counted from" names what the counts count (evidence pack or linked
+    # events); the cross-format check reads it back.
+    head = ("Scenario", "Evidence", "Supporting", "Challenging", "Counted from", "Search coverage", "Baseline")
+    for topic, trs in by_topic.items():
+        p = doc.add_paragraph()
+        p.paragraph_format.space_before = Pt(6)
+        p.paragraph_format.space_after = Pt(2)
+        run = p.add_run(topic)
+        run.bold = True
+        run.font.size = Pt(12)
+        run.font.color.rgb = WILEY_NAVY
+        table = doc.add_table(rows=1, cols=len(head))
+        table.style = "Table Grid"
+        for i, h in enumerate(head):
+            cell = table.rows[0].cells[i]
+            cell.text = ""
+            _append_run(cell.paragraphs[0], h, bold=True, size_pt=9, color=WILEY_NAVY)
+        for r in trs:
+            vals = (r["scenario"], r["short"], str(r["n_support"]), str(r["n_challenge"]),
+                    r.get("counts_label") or "Linked events", r["coverage_short"], r.get("basis_short") or "—")
+            cells = table.add_row().cells
+            for i, v in enumerate(vals):
+                cells[i].text = ""
+                _append_run(cells[i].paragraphs[0], v, size_pt=9)
 
-    # Surface the first tension if present — second short paragraph.
-    tensions = briefing.get("tensions") or []
-    if tensions:
-        first = tensions[0]
-        body = (first.get("body") if isinstance(first, dict) else str(first)).strip()
-        if body:
-            p = doc.add_paragraph()
-            p.paragraph_format.space_after = Pt(8)
-            lead_run = p.add_run("Defining tension. ")
-            lead_run.bold = True
-            lead_run.font.size = Pt(11)
-            lead_run.font.color.rgb = WILEY_NAVY
-            body_run = p.add_run(body)
-            body_run.font.size = Pt(11)
-            body_run.font.color.rgb = WILEY_BODY
+
+def _render_register(doc: Document, lines: list) -> None:
+    """One paragraph per scenario, worded exactly as the publication
+    snapshot words it, so the cross-format check can read it back."""
+    if not lines:
+        return
+    _h2(doc, "Scenario assessments")
+    _para(doc, "The verified assessment of each scenario. Counts describe the evidence; they are not verdicts.",
+          italic=True)
+    for ln in lines:
+        p = doc.add_paragraph()
+        p.paragraph_format.space_after = Pt(4)
+        _append_run(p, ln, size_pt=9.5)
 
 
-def _topic_biggest_mover(verdicts: list, bc_per: dict) -> Optional[dict]:
-    biggest = None
-    for v in verdicts:
-        key = str(v.get("scenario_idx"))
-        net = (bc_per.get(key) or {}).get("net_rate")
-        if net is None:
-            continue
-        if biggest is None or abs(net) > abs(biggest["net_rate"]):
-            deck_info = (v.get("top_articles") or {}).get("deck_info") or {}
-            biggest = {
-                "scenario": deck_info.get("deck_scenario_name") or v.get("scenario_title") or "—",
-                "net_rate": net,
-                "delta_pct": net * 100,
-            }
-    return biggest
+def _render_evidence_index(doc: Document, publication: dict) -> None:
+    """Each evidence id the register cites, resolved to its event, date,
+    source and passage, from the snapshot's frozen events."""
+    from app.services.wiley_evidence_state import evidence_index_lines
+    lines = evidence_index_lines(publication)
+    if not lines:
+        return
+    _h2(doc, "Evidence index")
+    _para(doc, "Each evidence id the assessments cite, with its event, date, source and passage.", italic=True)
+    for ln in lines:
+        p = doc.add_paragraph()
+        p.paragraph_format.space_after = Pt(3)
+        _append_run(p, ln, size_pt=9)
 
 
 def _review_pending_block(doc: Document, findings: list) -> None:

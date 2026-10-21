@@ -15,6 +15,7 @@ returns the PPTX as bytes.
 """
 from __future__ import annotations
 
+import logging
 import re
 from io import BytesIO
 from pathlib import Path
@@ -28,6 +29,8 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 
 from app.compliance.ai_disclosure import pptx_set_marker as _ai_pptx_marker
+
+logger = logging.getLogger(__name__)
 
 # Brand asset paths (resolved at slide-build time so the deck embeds the
 # actual Aunoo brandmark instead of plain text). Fallback to the older
@@ -686,7 +689,9 @@ def _add_exec_summary_slide(prs, assessment: dict, headline: dict, *, updates_di
         _text(slide, x=chip_x, y=y0+0.38, w=chip_w, h=0.32, text=label,
               font_size=12, bold=True, color=WHITE, align=PP_ALIGN.CENTER)
 
-        consensus_s = f"{consensus}% original consensus" if consensus is not None else ""
+        from app.services.wiley_evidence_state import basis_short as _basis_short
+        _bs = _basis_short(deck_info)
+        consensus_s = f"Baseline {_bs}" if _bs else ""
         net_s = f"{net*100:+.2f}% confirmation strength vs. pre-forecast"
         stats = f"{consensus_s}   ·   {net_s}" if consensus_s else net_s
         _text(slide, x=0.5, y=y0+0.95, w=sw-1.0, h=0.3, text=stats,
@@ -737,7 +742,7 @@ def _add_whats_changed_slide(prs, assessment: dict):
     y = 1.4
     cols = [
         ("SCENARIO",            0.5,  5.4),
-        ("ORIGINAL CONSENSUS",  6.0,  1.5),
+        ("BASELINE",            6.0,  1.5),
         ("CONFIRMATION Δ",      7.55, 1.05),
         ("STATUS",              8.65, 1.1),
     ]
@@ -759,9 +764,10 @@ def _add_whats_changed_slide(prs, assessment: dict):
 
         _text(slide, x=0.5, y=y, w=5.4, h=0.4, text=_truncate(name, 96),
               font_size=10, bold=True, color=TITLE_DARK)
+        from app.services.wiley_evidence_state import basis_short as _basis_short
         _text(slide, x=6.0, y=y+0.05, w=1.5, h=0.3,
-              text=f"{int(consensus)}%" if consensus is not None else "—",
-              font_size=11, color=SLATE_MID, align=PP_ALIGN.CENTER)
+              text=_basis_short(deck_info) or "—",
+              font_size=9, color=SLATE_MID, align=PP_ALIGN.CENTER)
         net_color = _baseline_color(internal_label) if (net is not None and abs(net) > 0.001) else SLATE_LIGHT
         _text(slide, x=7.55, y=y+0.05, w=1.05, h=0.3,
               text=f"{net*100:+.2f}%" if net is not None else "—",
@@ -780,68 +786,20 @@ def _add_whats_changed_slide(prs, assessment: dict):
     _add_brand_footer(slide, slide_label="Current status")
 
 
-def _calibration_read(basis_pct, n_confirm: int, n_counter: int):
-    """Classify a trend on the consensus×evidence matrix → (text, category).
-
-    The product's value is the DIVERGENCE between what sources expected
-    (the basis consensus) and what the evidence (named events) shows:
-    a high-consensus claim with no confirming evidence is the crowd being
-    confidently wrong; a low-consensus outlier with confirming evidence is
-    a signal the crowd missed. Both are the high-value cells.
-    """
-    hi, lo = 60.0, 40.0
-    b = basis_pct if isinstance(basis_pct, (int, float)) else None
-
-    if n_confirm == 0 and n_counter == 0:
-        return ("Too early — no confirming or countering events yet this cycle.",
-                "early")
-
-    confirming_net = n_confirm - n_counter
-
-    # Evidence in both directions that nets to nothing is mixed, not absent
-    # (thirteenth review, 17 Oct 2026: one confirming and one countering
-    # event read "the evidence isn't showing up").
-    if n_confirm > 0 and n_counter > 0 and confirming_net == 0:
-        return (f"Mixed evidence — {n_confirm} confirming and {n_counter} countering; "
-                "not enough to resolve the forecast.", "contested")
-
-    if b is not None and b >= hi:
-        if n_confirm > 0 and n_counter == 0:
-            return ("Consensus holding — sources expected this and the evidence "
-                    "is bearing it out.", "holding")
-        if confirming_net <= 0:
-            return ("Consensus unconfirmed — sources expected this, but the "
-                    "evidence isn't showing up. The crowd may be wrong here "
-                    "(watch).", "crowd_wrong")
-        return ("Consensus largely holding, with some counter-evidence — "
-                "watch the dissent.", "holding")
-
-    if b is not None and b <= lo:
-        if n_confirm > n_counter:
-            return ("Outlier confirming — few sources expected this, but the "
-                    "evidence is accumulating. An early signal the consensus "
-                    "missed.", "outlier_confirming")
-        return ("Outlier not bearing out — neither widely expected nor "
-                "materialising.", "noise")
-
-    # Mid-consensus or unknown basis.
-    if confirming_net > 0:
-        return ("Evidence leaning toward this trend.", "leaning")
-    if confirming_net < 0:
-        return ("Counter-evidence outweighs confirming — trend in doubt.",
-                "doubt")
-    return ("Contested — evidence is split.", "contested")
-
-
-_READ_COLOR = {
-    "crowd_wrong": AMBER_DEEP,
-    "outlier_confirming": GREEN_DEEP,
-    "doubt": CORAL,
-    "holding": SLATE_MID,
-    "leaning": SLATE_MID,
-    "noise": SLATE_LIGHT,
-    "contested": SLATE_MID,
-    "early": SLATE_LIGHT,
+# The verdict rule that lived here (_calibration_read: "consensus holding",
+# "crowd may be wrong", "outweighs") is retired (17 Oct 2026). The evidence
+# state is descriptive and comes from app.services.wiley_evidence_state.
+_STATE_COLOR = {
+    "supporting": GREEN_DEEP,
+    "challenging": CORAL,
+    "both": SLATE_MID,
+    "none": SLATE_LIGHT,
+    # Assessment states (publication snapshot).
+    "ready": GREEN_DEEP,
+    "qualified": SLATE_MID,
+    "blocked": CORAL,
+    "missing": SLATE_LIGHT,
+    "stale": CORAL,
 }
 
 
@@ -852,9 +810,14 @@ def _fmt_event_line(e: dict) -> str:
     if subject and subject.lower() == actor.lower():
         subject = ""
     mag = ""
-    if e.get("magnitude_value") is not None:
+    # A publication snapshot stores a Decimal as a string; read either.
+    try:
+        _mv = float(e.get("magnitude_value"))
+    except (TypeError, ValueError):
+        _mv = None
+    if _mv is not None:
         unit = e.get("magnitude_unit") or ""
-        mag = f" ({e['magnitude_value']:g} {unit})".replace("  ", " ").replace(" )", ")")
+        mag = f" ({_mv:g} {unit})".replace("  ", " ").replace(" )", ")")
     date = e.get("event_date") or ""
     # A date the article did not state is the article's own date: say so;
     # an inferred date says so too (eleventh review, 17 Oct 2026).
@@ -867,21 +830,31 @@ def _fmt_event_line(e: dict) -> str:
 def _add_scenario_slide(prs, verdict: dict, baseline: Optional[dict],
                         confirming_events: Optional[list] = None,
                         countering_events: Optional[list] = None,
-                        topic: Optional[str] = None):
-    """Per-trend evidence ledger: the scenario is a CLAIM; the consensus is
-    the forecast basis (what sources expected); named events are the test of
-    whether it's bearing out.
+                        topic: Optional[str] = None,
+                        coverage=None, assessment_entry: Optional[dict] = None):
+    """Per-trend evidence ledger. The scenario is a claim; the slide lists
+    what was observed since the forecast in each direction and what search
+    coverage stands behind it. It never declares the claim right or wrong.
 
         TREND (claim) + horizon
-        Forecast basis: X% of sources framed this as likely at forecast time
+        BASELINE: measured share of sources, or "AI estimate at forecast time"
         Outlier watch: <contrarian alternative>
-        NEW EVIDENCE SINCE FORECAST (confirming): • event — date
-        COUNTER-EVIDENCE: • event — date
-        READ: <consensus×evidence calibration>
+        SUPPORTING LINKED EVENTS (showing N of M): - event, date
+        CHALLENGING LINKED EVENTS (showing N of M): - event, date
+        EVIDENCE: <descriptive state and coverage, wiley_evidence_state>
 
-    No drift deltas, no Cooling/Strengthening verdict, no current_consensus_pct
-    — the basis % is point-in-time, the test is events.
+    The lists are the events linked to the scenario. The EVIDENCE line can
+    count a different set (the assessment's evidence pack, which also holds
+    admitted research hits), so the lists say what they are.
+
+    ``coverage`` is the scenario's record from payload["coverage"] (or its
+    status string); None means no coverage is recorded.
+
+    ``assessment_entry`` is the scenario's entry in the publication snapshot.
+    Its state and key text are printed under the evidence line and its
+    argument goes to the notes.
     """
+    from app.services.wiley_evidence_state import basis_text, coverage_notes, evidence_state, n_of_m
     confirming_events = confirming_events or []
     countering_events = countering_events or []
     blank = prs.slide_layouts[6]
@@ -890,7 +863,6 @@ def _add_scenario_slide(prs, verdict: dict, baseline: Optional[dict],
     deck_info = (verdict.get("top_articles") or {}).get("deck_info") or {}
 
     horizon = (verdict.get("horizon_type") or "h1")
-    basis = deck_info.get("consensus_pct")
     scenario_name = (deck_info.get("deck_scenario_name")
                      or verdict.get("scenario_title") or "—")
 
@@ -903,17 +875,25 @@ def _add_scenario_slide(prs, verdict: dict, baseline: Optional[dict],
     if len(title_lines) > 1:
         _text(slide, x=1.9, y=0.5, w=7.9, h=0.42, text=title_lines[1],
               font_size=17, bold=True, color=SLATE_DARK)
-    _text(slide, x=1.9, y=0.93, w=7.9, h=0.2, text=_horizon_full_label(horizon),
+    # The verified assessment's state, from the publication snapshot, sits
+    # beside the horizon.
+    sub = _horizon_full_label(horizon)
+    if assessment_entry:
+        from app.services.wiley_publication import STATE_WORDS
+        sub = f"{sub}  ·  {STATE_WORDS.get(assessment_entry.get('state'), '')}"
+    _text(slide, x=1.9, y=0.93, w=7.9, h=0.2, text=sub,
           font_size=8.5, bold=True, color=SLATE_LIGHT)
 
-    # ── Forecast basis (the hypothesis — point-in-time, not a drift) ──
+    # ── Baseline, with its provenance. Only a measured share of sources
+    # may say "N% of sources"; an AI estimate says so (17 Oct 2026).
     y = 1.2
-    if isinstance(basis, (int, float)):
+    btxt = basis_text(deck_info)
+    if btxt:
         _text(slide, x=1.9, y=y, w=7.9, h=0.24,
-              text=f"FORECAST BASIS  ·  {int(basis)}% of sources framed this as likely at forecast time",
+              text=f"BASELINE  ·  {btxt}",
               font_size=9, bold=True, color=TEAL)
         y += 0.3
-    # Outlier watch — the contrarian alternative the basis might be missing.
+    # Outlier watch — the contrarian alternative the baseline might be missing.
     primary = (deck_info.get("primary_signal") or "").strip()
     if primary:
         _text(slide, x=1.9, y=y, w=7.9, h=0.4,
@@ -921,16 +901,29 @@ def _add_scenario_slide(prs, verdict: dict, baseline: Optional[dict],
               font_size=8.5, italic=True, color=SLATE_MID, line_spacing=1.2)
         y += 0.46
 
-    # ── New evidence since forecast (confirming) ──────────────────────
-    _text(slide, x=1.9, y=y, w=7.9, h=0.22,
-          text="NEW EVIDENCE SINCE FORECAST  ·  confirming",
-          font_size=8.5, bold=True, color=GREEN_DEEP)
-    y += 0.26
-    # Rows that did not fit ran under the READ footer (16 Oct 2026 review,
+    # Rows that did not fit ran under the footer (16 Oct 2026 review,
     # R07). Budget rows from the space left; the notes carry the full list.
     _avail = int((4.95 - y - 0.62) // 0.4)
     _n_conf = min(4, max(1, _avail - (2 if countering_events else 1)))
     _n_ctr = min(3, max(1 if countering_events else 0, _avail - _n_conf))
+
+    # Linked events whose source text nobody checked: frozen on the entry,
+    # counted apart, listed in the notes, never read as "none collected".
+    _unc = (assessment_entry or {}).get("unchecked_events") or {}
+    _unc_sup = list(_unc.get("supporting") or [])
+    _unc_cha = list(_unc.get("challenging") or [])
+
+    def _unc_note(n):
+        return f"{n} reported, source text not checked (in notes)" if n else ""
+
+    # ── Supporting observations since the forecast ────────────────────
+    cut = n_of_m(min(_n_conf, len(confirming_events)), len(confirming_events))
+    _text(slide, x=1.9, y=y, w=7.9, h=0.22,
+          text=f"SUPPORTING LINKED EVENTS SINCE FORECAST ({len(confirming_events)})"
+               + (f"  ·  {cut}, full list in notes" if cut else "")
+               + (f"  ·  +{_unc_note(len(_unc_sup))}" if _unc_sup and confirming_events else ""),
+          font_size=8.5, bold=True, color=GREEN_DEEP)
+    y += 0.26
     if confirming_events:
         for e in confirming_events[:_n_conf]:
             _rect(slide, x=1.9, y=y+0.03, w=0.06, h=0.18, fill=GREEN_DEEP)
@@ -940,13 +933,18 @@ def _add_scenario_slide(prs, verdict: dict, baseline: Optional[dict],
             y += 0.4
     else:
         _text(slide, x=2.05, y=y, w=sw-2.55, h=0.24,
-              text="No confirming events attributed this cycle.",
+              text=(f"None source-checked; {_unc_note(len(_unc_sup))}." if _unc_sup
+                    else "None collected this cycle."),
               font_size=8.5, italic=True, color=SLATE_LIGHT)
         y += 0.3
 
-    # ── Counter-evidence ──────────────────────────────────────────────
+    # ── Challenging observations ──────────────────────────────────────
+    cut = n_of_m(min(_n_ctr, len(countering_events)), len(countering_events))
     _text(slide, x=1.9, y=y, w=7.9, h=0.22,
-          text="COUNTER-EVIDENCE", font_size=8.5, bold=True, color=CORAL)
+          text=f"CHALLENGING LINKED EVENTS ({len(countering_events)})"
+               + (f"  ·  {cut}, full list in notes" if cut else "")
+               + (f"  ·  +{_unc_note(len(_unc_cha))}" if _unc_cha and countering_events else ""),
+          font_size=8.5, bold=True, color=CORAL)
     y += 0.26
     if countering_events:
         for e in countering_events[:_n_ctr]:
@@ -957,20 +955,28 @@ def _add_scenario_slide(prs, verdict: dict, baseline: Optional[dict],
             y += 0.4
     else:
         _text(slide, x=2.05, y=y, w=sw-2.55, h=0.24,
-              text="None this cycle.", font_size=8.5, italic=True,
+              text=(f"None source-checked; {_unc_note(len(_unc_cha))}." if _unc_cha
+                    else "None collected this cycle."), font_size=8.5, italic=True,
               color=SLATE_LIGHT)
         y += 0.3
 
-    # ── READ — the calibration call (pinned near the bottom) ──────────
-    read_text, category = _calibration_read(
-        basis, len(confirming_events), len(countering_events))
-    read_color = _READ_COLOR.get(category, SLATE_MID)
+    # ── Evidence state (pinned near the bottom). Descriptive only. ────
+    # With a publication entry the line is the register's own wording
+    # (state, counts, coverage), frozen before the render: nothing is
+    # counted or classified here. Without one (the single-topic deck) the
+    # shared evidence_state wording is used.
+    if assessment_entry:
+        from app.services.wiley_publication import body_line
+        st = {"state": assessment_entry.get("state"), "text": body_line(assessment_entry)}
+    else:
+        st = evidence_state(len(confirming_events), len(countering_events), coverage)
+    color = _STATE_COLOR.get(st["state"], SLATE_MID)
     ry = 5.0
     _rect(slide, x=1.9, y=ry, w=7.9, h=0.012, fill=RULE_GRAY)
-    _text(slide, x=1.9, y=ry+0.05, w=0.7, h=0.22, text="READ",
-          font_size=8.5, bold=True, color=read_color)
-    _text(slide, x=2.55, y=ry+0.05, w=sw-3.05, h=0.5,
-          text=read_text, font_size=9.5, bold=True, color=read_color,
+    _text(slide, x=1.9, y=ry+0.05, w=0.9, h=0.22, text="EVIDENCE",
+          font_size=8.5, bold=True, color=color)
+    _text(slide, x=2.8, y=ry+0.05, w=sw-3.3, h=0.5,
+          text=st["text"], font_size=9, bold=True, color=color,
           line_spacing=1.15)
 
     # Speaker notes carry every attributed event with its source link, so
@@ -978,26 +984,53 @@ def _add_scenario_slide(prs, verdict: dict, baseline: Optional[dict],
     # (the deck had no hyperlinks at all, 16 Oct 2026 review, P2-12).
     try:
         lines = []
-        for label, evs in (("Confirming", confirming_events), ("Countering", countering_events)):
+        if assessment_entry:
+            lines.append(assessment_entry.get("line") or "")
+            # The argument's sections are statement lists (wiley_publication.normalise_argument).
+            arg = assessment_entry.get("argument") or {}
+            for sec, label in (("what_changed", "What changed"), ("strongest_challenge", "Strongest challenge"),
+                               ("alternatives", "Alternative"), ("uncertainty", "Uncertainty"),
+                               ("implications_for_wiley", "Implication"), ("actions", "Action"),
+                               ("triggers", "Trigger")):
+                for w in arg.get(sec) or []:
+                    if isinstance(w, dict) and w.get("text"):
+                        ids = ", ".join(map(str, w.get("evidence_ids") or []))
+                        lines.append(f"{label}: {w['text']}" + (f" [{ids}]" if ids else ""))
+            for r in assessment_entry.get("reasons") or []:
+                lines.append(f"Reason: {r}")
+            for lim in assessment_entry.get("limits") or []:
+                lines.append(f"Limit: {lim}")
+        if not assessment_entry:
+            lines.append(f"Evidence: {st['label']} ({st['n_support']} supporting, {st['n_challenge']} "
+                         f"challenging). Search coverage: {st['coverage_short']}.")
+        # Live or retrospective, and the limits the search ran under.
+        lines += coverage_notes(coverage)
+        if btxt:
+            lines.append(f"Baseline: {btxt}.")
+        for label, evs in (("supporting", confirming_events), ("challenging", countering_events),
+                           ("supporting reports (source text not checked)", _unc_sup),
+                           ("challenging reports (source text not checked)", _unc_cha)):
             if not evs:
                 continue
-            lines.append(f"{label} events:")
+            lines.append(f"Linked {label} ({len(evs)}):" if "reports" in label
+                         else f"Linked {label} events ({len(evs)}):")
             for e in evs:
                 d = str(e.get("event_date") or "")[:10]
                 head = " ".join(str(e.get(k) or "") for k in ("actor", "action", "subject")).strip()
+                # The id the assessment's argument cites.
+                head = f"E{e['id']} {head}" if e.get("id") not in (None, "") else head
                 urls = ", ".join(u for u in (e.get("source_urls") or []) if u)
                 # Date type and stage travel with the row (ninth review,
                 # 16 Oct 2026): "reported 2026-10-02" is an article date,
                 # "dated" a stated occurrence; the stage is the event's state.
                 basis = str(e.get("date_basis") or "")
                 when = ("reported " if basis == "article" else "inferred " if basis == "inferred" else "dated ") + d if d else ""
-                st = str(e.get("event_state") or "").strip()
-                prov = "; ".join(x for x in (when, st) if x)
+                stg = str(e.get("event_state") or "").strip()
+                prov = "; ".join(x for x in (when, stg) if x)
                 lines.append(f"- {head}" + (f" ({prov})" if prov else "") + (f" — {urls}" if urls else ""))
-        if lines:
-            slide.notes_slide.notes_text_frame.text = "\n".join(lines)
-    except Exception:
-        pass
+        slide.notes_slide.notes_text_frame.text = "\n".join(lines)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("scenario slide notes not written for %s: %s", scenario_name, e)
 
 
 def _add_surprises_divider(prs, surprises: list):
@@ -1704,7 +1737,8 @@ def _add_briefing_synthesis_slide(prs, assessment: dict, *, topic_idx: Optional[
 
 
 def _add_key_insights_slide(prs, assessment: dict, prior: Optional[dict] = None,
-                            events: Optional[list] = None):
+                            events: Optional[list] = None, rows: Optional[list] = None,
+                            tally: Optional[dict] = None):
     """Per-topic Key Insights slide — data-driven (no LLM call).
 
     Distils 4-5 bullet observations from the assessment + (if available) the
@@ -1737,11 +1771,25 @@ def _add_key_insights_slide(prs, assessment: dict, prior: Optional[dict] = None,
                     f"newly clustered this cycle, outside the scenarios as written."
         })
 
-    # 5. Scenarios with no event bearing on them yet — the same count the
-    # evidence slides show as "Too early" (the old article-based count
-    # disagreed with them, 16 Oct 2026 round-four review).
+    # 5. Scenarios with no observation yet: the same count the evidence
+    # slides show as "No observations collected" (the old article-based
+    # count disagreed with them, 16 Oct 2026 round-four review).
     n_inc = 0
-    if events is not None:
+    if rows is not None or tally is not None:
+        # The publication path: the topic's tally, frozen with the snapshot
+        # (wiley_publication.tallies_for), says how many scenarios have no
+        # usable assessment. Nothing is counted here.
+        tally = tally or {}
+        n_not = int(tally.get("not_assessed") or 0)
+        n_all = int(tally.get("scenarios") or 0)
+        if n_not:
+            insights.append({
+                "kind": "NOT ASSESSED",
+                "body": f"{n_not} of {n_all} scenario{'s have' if n_not != 1 else ' has'} no verified "
+                        f"assessment this cycle (blocked, missing or out of date). Each evidence slide and the "
+                        f"assessment register say why."
+            })
+    elif events is not None:
         from app.services.wiley_event_extraction import events_for_scenario
         for v in verdicts:
             nm = ((v.get("top_articles") or {}).get("deck_info") or {}).get("deck_scenario_name") or v.get("scenario_title") or ""
@@ -1749,11 +1797,13 @@ def _add_key_insights_slide(prs, assessment: dict, prior: Optional[dict] = None,
             if not c and not k:
                 n_inc += 1
     if n_inc >= 1:
+        # Descriptive, as the evidence slide is: no observation is not a
+        # direction, and it says nothing until the search coverage is known.
         insights.append({
-            "kind": "INSUFFICIENT EVIDENCE",
-            "body": f"{n_inc} of {len(verdicts)} scenario{'s have' if n_inc != 1 else ' has'} no event bearing on "
-                    f"{'them' if n_inc != 1 else 'it'} yet this cycle — too early to call a direction, "
-                    f"as the evidence slide says."
+            "kind": "NO OBSERVATIONS YET",
+            "body": f"{n_inc} of {len(verdicts)} scenario{'s have' if n_inc != 1 else ' has'} no supporting or "
+                    f"challenging observation collected yet this cycle. Each evidence slide states how far "
+                    f"the search for {'them' if n_inc != 1 else 'it'} has run."
         })
 
     if not insights:
@@ -2288,12 +2338,83 @@ def _add_strategic_overview_slide(prs, period_label: str, overview_text: str):
             pass
 
 
-def _add_five_domains_summary_slide(prs, items: list):
+def _domain_card_from_publication(publication: dict, topic: str) -> tuple:
+    """``(subtitle, signals, imperative, imperative_label)`` for one topic's
+    card, from the frozen publication only.
+
+    The scenario shown is the first in deck order whose verified assessment
+    is ready or qualified. Article counts and net rates never choose it, and
+    the text is that assessment's argument (what changed, and the first
+    implication for Wiley), not the per-scenario synthesis cache, which may
+    have been written against another assessment."""
+    from app.services.wiley_publication import STATE_WORDS
+    tk = (topic or "").strip().lower()
+    entries = [e for e in (publication.get("scenarios") or [])
+               if (e.get("topic") or "").strip().lower() == tk]
+    usable = next((e for e in entries if e.get("state") in ("ready", "qualified")), None)
+    if usable is None:
+        reason = next((r for e in entries for r in (e.get("reasons") or []) if r), None)
+        sub = "No scenario in this topic has a ready or qualified assessment"
+        return sub, [], (str(reason) if reason else ""), "REASON"
+    arg = usable.get("argument") or {}
+
+    def _stmt(w):
+        # Kind and evidence ids lead, as the register's argument lines give
+        # them, so an inference never reads as a plain fact and a cut keeps them.
+        kind = str(w.get("kind") or "statement").strip().capitalize()
+        ids = ", ".join(str(i) for i in (w.get("evidence_ids") or []) if i is not None) or "no evidence id"
+        return f"{kind} ({ids}): {w.get('text')}"
+    signals = [_stmt(w) for w in (arg.get("what_changed") or []) if isinstance(w, dict) and w.get("text")]
+    imp = next((_stmt(w) for w in (arg.get("implications_for_wiley") or [])
+                if isinstance(w, dict) and w.get("text")), None)
+    label = "IMPLICATION FOR WILEY"
+    if not imp:
+        imp = next((_stmt(w) for w in (arg.get("actions") or []) if isinstance(w, dict) and w.get("text")), "")
+        label = "ACTION"
+    sub = f"Scenario: {usable.get('scenario')} ({STATE_WORDS.get(usable.get('state'), '')})"
+    return sub, signals, (imp or "").strip(), label
+
+
+def _legacy_domain_card(assessment: dict) -> tuple:
+    """``(signals, imperative)`` for the legacy path (no publication)."""
+    verdicts = [v for v in (assessment.get("scenario_verdicts") or [])
+                if v.get("verdict_label") != "Done"]
+    bc_per = ((assessment.get("summary") or {}).get("baseline_correction") or {}).get("per_scenario") or {}
+    # Pick the headline scenario.
+    # Prefer scenarios with actual attribution (supports+contradicts > 0).
+    # When a topic has hundreds of articles in the window but only one
+    # scenario picked any up (the rest are Inconclusive with 0 supports),
+    # picking a 0-attribution scenario surfaces "Current 0%" which is a
+    # measurement gap, not a real signal — so only pick from attributed
+    # scenarios first.
+    def _attributed(v):
+        return (v.get("supports") or 0) + (v.get("contradicts") or 0) > 0
+    attributed = [v for v in verdicts if _attributed(v)]
+    pool = attributed if attributed else verdicts
+
+    headline_v = None
+    best_abs = -1.0
+    for v in pool:
+        net = abs((bc_per.get(str(v.get("scenario_idx"))) or {}).get("net_rate") or 0)
+        if net > best_abs:
+            best_abs = net
+            headline_v = v
+    if headline_v is None and pool:
+        headline_v = pool[0]
+
+    synth = (headline_v.get("synthesis") if headline_v else None) or {}
+    signals = synth.get("key_signals") or []
+    imperative = (synth.get("strategic_imperative") or "").strip()
+    return signals, imperative
+
+
+def _add_five_domains_summary_slide(prs, items: list, publication: Optional[dict] = None):
     """Five Strategic Domains overview — mirrors Wiley deck slide 11 condensed.
 
-    One card per topic in a 2×3 grid: topic name + consensus drift line +
-    2 key signals + 1 strategic imperative. Pulls from each topic's
-    Briefing Synthesis + per-scenario synthesis.
+    One card per topic in a 2×3 grid: topic name + 2 key signals + 1
+    strategic imperative. With ``publication`` (every Wiley bundle) the card
+    reads the frozen verified assessment (_domain_card_from_publication).
+    Without it (the legacy path) it reads the per-scenario synthesis.
     """
     if not items:
         return
@@ -2305,7 +2426,9 @@ def _add_five_domains_summary_slide(prs, items: list):
     _text(slide, x=0.5, y=0.2, w=sw-1.0, h=0.4,
           text="Strategic Domains", font_size=22, bold=True, color=WILEY_NAVY)
     _text(slide, x=0.5, y=0.7, w=sw-1.0, h=0.3,
-          text="Key signals and the strategic imperative for each topic in this bundle",
+          text=("What changed, and the implication for Wiley, from each topic's first scenario "
+                "with a verified assessment" if publication is not None else
+                "Key signals and the strategic imperative for each topic in this bundle"),
           font_size=10.5, italic=True, color=WILEY_MUTED)
 
     # Cards laid out as 2 rows that fit the 5.625" slide height. Top row
@@ -2336,47 +2459,28 @@ def _add_five_domains_summary_slide(prs, items: list):
         cy = start_y + row * (card_h + gap_y)
 
         topic = assessment.get("topic") or "—"
-        verdicts = [v for v in (assessment.get("scenario_verdicts") or [])
-                    if v.get("verdict_label") != "Done"]
-        bc_per = ((assessment.get("summary") or {}).get("baseline_correction") or {}).get("per_scenario") or {}
-
-        # Pick the headline scenario.
-        # Prefer scenarios with actual attribution (supports+contradicts > 0).
-        # When a topic has hundreds of articles in the window but only one
-        # scenario picked any up (the rest are Inconclusive with 0 supports),
-        # picking a 0-attribution scenario surfaces "Current 0%" which is a
-        # measurement gap, not a real signal — so only pick from attributed
-        # scenarios first.
-        def _attributed(v):
-            return (v.get("supports") or 0) + (v.get("contradicts") or 0) > 0
-        attributed = [v for v in verdicts if _attributed(v)]
-        pool = attributed if attributed else verdicts
-
-        headline_v = None
-        best_abs = -1.0
-        for v in pool:
-            net = abs((bc_per.get(str(v.get("scenario_idx"))) or {}).get("net_rate") or 0)
-            if net > best_abs:
-                best_abs = net
-                headline_v = v
-        if headline_v is None and pool:
-            headline_v = pool[0]
-
-        synth = (headline_v.get("synthesis") if headline_v else None) or {}
-        signals = synth.get("key_signals") or []
-        imperative = (synth.get("strategic_imperative") or "").strip()
+        card_sub = None
+        imp_label = "STRATEGIC IMPERATIVE"
+        if publication is not None:
+            card_sub, signals, imperative, imp_label = _domain_card_from_publication(publication, topic)
+        else:
+            signals, imperative = _legacy_domain_card(assessment)
 
         # White card with teal header bar
         _rect(slide, x=cx, y=cy, w=card_w, h=card_h, fill=WILEY_CARD_BG)
         _rect(slide, x=cx, y=cy, w=card_w, h=0.42, fill=WILEY_TEAL)
         _text(slide, x=cx+0.15, y=cy+0.07, w=card_w-0.3, h=0.3,
               text=_truncate(topic, 50), font_size=11.5, bold=True, color=WHITE)
+        if card_sub:
+            _text(slide, x=cx+0.18, y=cy+0.44, w=card_w-0.3, h=0.18,
+                  text=_truncate(card_sub, max(60, int(card_w * 26))), font_size=7.5, italic=True,
+                  color=WILEY_MUTED)
 
         # The "Original consensus X% → Current Y%" drift line was removed:
         # it reported article-framing ratios as forecast accuracy. The card
         # now leads straight into the key signals + strategic imperative,
         # which are the qualitative foresight content.
-        y_signals = cy + 0.55
+        y_signals = cy + (0.66 if card_sub else 0.55)
 
         # Signal/imperative truncation lengths scale with card width: a
         # 3-up row with narrower cards needs harsher trims to avoid overrun.
@@ -2396,7 +2500,8 @@ def _add_five_domains_summary_slide(prs, items: list):
 
         if signals:
             _text(slide, x=cx+0.18, y=y_signals, w=card_w-0.3, h=0.22,
-                  text="KEY SIGNALS", font_size=8, bold=True, color=WILEY_NAVY)
+                  text=("WHAT CHANGED" if publication is not None else "KEY SIGNALS"),
+                  font_size=8, bold=True, color=WILEY_NAVY)
             sy = signals_top
             for sig in signals[:max_signals]:
                 _rect(slide, x=cx+0.2, y=sy+0.07, w=0.05, h=0.18, fill=WILEY_TEAL)
@@ -2410,7 +2515,7 @@ def _add_five_domains_summary_slide(prs, items: list):
             iy = cy + card_h - imp_block_h
             _rect(slide, x=cx+0.18, y=iy, w=card_w-0.36, h=0.012, fill=RULE_GRAY)
             _text(slide, x=cx+0.18, y=iy+0.04, w=card_w-0.36, h=0.18,
-                  text="STRATEGIC IMPERATIVE", font_size=7.5, bold=True, color=WILEY_NAVY)
+                  text=imp_label, font_size=7.5, bold=True, color=WILEY_NAVY)
             _text(slide, x=cx+0.18, y=iy+0.22, w=card_w-0.36, h=0.3,
                   text=_truncate(imperative, imp_max), font_size=8.5, italic=True,
                   color=WILEY_BODY, line_spacing=1.3)
@@ -2526,7 +2631,8 @@ def _add_black_swans_slide(prs, eos_per_topic: dict):
 
 def _add_whats_changed_section_slide(prs, whats_changed: dict, *,
                                      period_label: str,
-                                     prior_period_label: str = None):
+                                     prior_period_label: str = None,
+                                     events_total: Optional[int] = None):
     """The honest "What's Changed" section — four signals in priority order:
 
         1. Named events this quarter (factual ground-truth from extraction)
@@ -2544,6 +2650,11 @@ def _add_whats_changed_section_slide(prs, whats_changed: dict, *,
     drift = [e for e in (wc.get("scenario_drift") or []) if str(e).strip()]
     emerging = [e for e in (wc.get("emerging") or []) if str(e).strip()]
     coverage = [e for e in (wc.get("coverage_shifts") or []) if str(e).strip()]
+    # An empty events list says what the list is, not that nothing happened:
+    # the sync can leave it unbuilt (no frozen window) and records why.
+    skipped = str(wc.get("skipped") or "").strip()
+    events_note = (f"This list was not built: {_truncate(skipped, 160)}" if skipped
+                   else "No events are listed here; each scenario slide shows how far the search has run.")
 
     blank = prs.slide_layouts[6]
     slide = prs.slides.add_slide(blank)
@@ -2564,9 +2675,10 @@ def _add_whats_changed_section_slide(prs, whats_changed: dict, *,
         _rect(slide, x=0.5, y=1.2, w=sw - 1.0, h=2.0, fill=WILEY_CARD_BG)
         _rect(slide, x=0.5, y=1.2, w=0.08, h=2.0, fill=WILEY_TEAL)
         _text(slide, x=0.85, y=1.5, w=sw - 1.7, h=1.4,
-              text="No new headline events confirmed across the portfolio this "
-                   "quarter. See the per-topic sections for scenario detail and "
-                   "emerging themes.",
+              # Descriptive: an empty list says what was collected, not that
+              # nothing happened (no search coverage stands behind it).
+              text=f"{events_note} See the per-topic sections for "
+                   "scenario detail and emerging themes.",
               font_size=12, color=WILEY_BODY, line_spacing=1.4)
         return
 
@@ -2620,11 +2732,32 @@ def _add_whats_changed_section_slide(prs, whats_changed: dict, *,
                       text=_truncate(ev, 88), font_size=8.5, color=WILEY_BODY,
                       line_spacing=1.1)
                 ey += row_h
-        if len(events) > len(shown):
+        # "N of M": the payload's events_total is the eligible count, of
+        # which the list carries the top lines; say so whenever it is cut.
+        if events_total is not None:
+            # Frozen with the publication snapshot (tallies).
+            total = int(events_total)
+        else:
+            try:
+                total = int(wc.get("events_total") or 0)
+            except (TypeError, ValueError):
+                total = 0
+            total = max(total, len(events))
+        if total > len(shown):
+            from app.services.wiley_evidence_state import n_of_m
             _text(slide, x=left_x + 0.2, y=top_y + events_h - 0.24,
                   w=full_w - 0.4, h=0.2,
-                  text=f"+ {len(events) - len(shown)} further named events this quarter",
+                  text=n_of_m(len(shown), total, "named events").capitalize(),
                   font_size=7.5, italic=True, color=WILEY_MUTED, align=PP_ALIGN.RIGHT)
+    else:
+        # No events, but other blocks have data: keep the card and say why.
+        _rect(slide, x=left_x, y=top_y, w=full_w, h=events_h, fill=WILEY_CARD_BG)
+        _rect(slide, x=left_x, y=top_y, w=0.08, h=events_h, fill=WILEY_TEAL)
+        _text(slide, x=left_x + 0.2, y=top_y + 0.1, w=full_w - 0.35, h=0.25,
+              text="NAMED EVENTS THIS QUARTER", font_size=9, bold=True,
+              color=WILEY_TEAL)
+        _text(slide, x=left_x + 0.2, y=top_y + 0.45, w=full_w - 0.4, h=min(1.0, events_h - 0.5),
+              text=events_note, font_size=11, color=WILEY_BODY, line_spacing=1.3)
 
     # ── Bottom strip: only the qualitative signals that have data ─────
     if active_qual:
@@ -2647,10 +2780,51 @@ def _add_whats_changed_section_slide(prs, whats_changed: dict, *,
                 iy += 0.26
 
 
-def _add_methodology_appendix_slide(prs, *, data_quality_note: str = None):
+_REGISTER_SUBTITLE = "The verified assessment of each scenario. Counts describe the evidence; they are not verdicts."
+
+
+def _add_assessment_register_slides(prs, lines: list, *, title: str = "Scenario assessments",
+                                    per_slide: int = 4, subtitle: str = _REGISTER_SUBTITLE):
+    """The scenario assessment register: one paragraph per scenario, worded
+    exactly as the publication snapshot words it (the cross-format check
+    reads these paragraphs back), ``per_slide`` scenarios to a slide."""
+    if not lines:
+        return
+    from pptx.util import Inches as _In, Pt as _Pt
+    chunks = [lines[i:i + per_slide] for i in range(0, len(lines), per_slide)]
+    for n, chunk in enumerate(chunks, 1):
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        _add_bg_image(slide, WILEY_BG_SOFT)
+        head = title + (f" ({n} of {len(chunks)})" if len(chunks) > 1 else "")
+        _text(slide, x=0.5, y=0.2, w=9.0, h=0.4, text=head, font_size=20, bold=True, color=WILEY_NAVY)
+        _text(slide, x=0.5, y=0.68, w=9.0, h=0.3,
+              text=subtitle, font_size=9.5, italic=True, color=WILEY_MUTED)
+        _rect(slide, x=0.5, y=1.05, w=9.0, h=4.25, fill=WILEY_CARD_BG)
+        box = slide.shapes.add_textbox(_In(0.7), _In(1.15), _In(8.6), _In(4.05))
+        tf = box.text_frame
+        tf.word_wrap = True
+        for i, ln in enumerate(chunk):
+            para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            run = para.add_run()
+            run.text = ln
+            run.font.size = _Pt(9)
+            run.font.color.rgb = WILEY_BODY
+            para.space_after = _Pt(6)
+
+
+def _add_methodology_appendix_slide(prs, *, data_quality_note: str = None, search_text: Optional[str] = None,
+                                    rows: Optional[list] = None):
     """Back-of-deck methodology appendix — documents how the brief is made so
-    the reader can trust (and challenge) it. Covers the consensus-as-basis /
-    events-as-test calibration model and any data-quality caveat."""
+    the reader can trust (and challenge) it. Covers the descriptive evidence
+    approach, the search and its coverage, and any data-quality caveat.
+
+    ``rows`` are the scenario rows (wiley_evidence_state.scenario_rows). The
+    search and window wording follow their coverage records; without rows
+    the slide claims no search and no protocol date."""
+    from app.services.wiley_evidence_state import any_search_ran, evidence_window_text, search_method_text
+    rows = rows or []
+    # Only a search that ran counts; a "not run" record is not one.
+    searched = any_search_ran(rows)
     blank = prs.slide_layouts[6]
     slide = prs.slides.add_slide(blank)
     sw = 10.0
@@ -2666,51 +2840,44 @@ def _add_methodology_appendix_slide(prs, *, data_quality_note: str = None):
     _rect(slide, x=0.5, y=1.15, w=sw - 1.0, h=3.9, fill=WILEY_CARD_BG)
     _rect(slide, x=0.5, y=1.15, w=0.08, h=3.9, fill=WILEY_TEAL)
 
+    # Five short blocks; each body is kept to about three lines so the last
+    # one clears the data-quality note at y=4.85.
     blocks = [
-        ("Consensus is the forecast basis, events are the test",
-         "Each tracked trend is a claim. At forecast time we measure the share "
-         "of sources framing it as likely — the prevailing expectation (what the "
-         "crowd expects, not proof). Named real-world events afterward either "
-         "bear the claim out or don't. We report point-in-time basis, never a "
-         "moving “accuracy” score."),
-        ("How a status is assigned",
-         "Forecast basis at or above 60% counts as high consensus, at or below "
-         "40% as low. High basis with confirming events and no countering ones "
-         "is Holding; high basis with no net confirmation is Unconfirmed; low "
-         "basis with net confirmation is Outlier confirming; no events either "
-         "way is Too early; otherwise Leaning, In doubt or Contested by the net "
-         "count. Only judged events count, and only for the scenario they are "
-         "judged against."),
+        ("We describe the evidence; we do not score the forecast",
+         "Each scenario is a claim. We list the named events since the forecast "
+         "that support it or challenge it, how many of each, and "
+         + ("how thoroughly we searched. " if searched else "whether a search was run. ")
+         + "We never net one direction against the other; a count of "
+         "events is not a verdict or a probability."),
+        # The wording follows the coverage records (search_method_text); a
+        # deck with no records never claims a two-way search ran.
+        ("How the evidence was searched",
+         search_text or search_method_text(rows)),
+        ("The baseline",
+         "The baseline percentage is an AI estimate made at forecast time unless "
+         "it is marked as a measured share of sources. An estimate is context for "
+         "the claim, not evidence for it."),
         # Say what the filter actually does. The old wording implied a
         # curated corpus; the score is a coarse machine filter that keeps
         # adjacent material in, and the reference list shows it.
         ("Sourcing & relevance",
-         "Articles are filtered to a topic by a machine relevance score above "
-         "0.7, then de-duplicated. That score is a coarse cut, not a curation "
-         "step: the reference list will contain adjacent material, so read the "
-         "cited sources before quoting a figure. Events are extracted with an "
-         "actor / action / magnitude / date and tagged as confirming or "
-         "countering each trend; low-confidence events are held for analyst "
-         "review, not auto-published."),
+         "Articles pass a coarse machine relevance filter, so cited sources can "
+         "include adjacent material; read them before quoting a figure. Each event "
+         "carries an actor, action, magnitude and date; low-confidence events are "
+         "held for analyst review. One record per real-world event."),
         ("Reading the numbers",
-         "Forecast basis N% is the share of sources framing a trend as likely at "
-         "forecast time. A confirmation delta is in percentage points: the share "
-         "of live-window articles supporting the trend minus the same share in "
-         "the pre-forecast (placebo) window, so 0.85 means 0.85 points, not 85; "
-         "it measures coverage, never a count of events or anyone's behaviour. "
-         "Two cutoffs: the article-share assessment runs on its own date (the "
-         "topic divider names it); the event window runs from the forecast date "
-         "to the export date. One record per real-world event; repeated coverage "
-         "adds sources, not events. An event dated \"reported\" carries the "
-         "article's date because the development's own date was not stated."),
+         "A confirmation delta is in percentage points of article share against the "
+         "pre-forecast (placebo) window: 0.85 means 0.85 points. It measures coverage, "
+         "not events. " + evidence_window_text(rows)
+         + " \"Reported\" marks an article's date where the event's own date was not stated."),
     ]
-    y = 1.35
+    y = 1.3
     for head, body in blocks:
         _text(slide, x=0.85, y=y, w=sw - 1.7, h=0.24,
-              text=head, font_size=11, bold=True, color=WILEY_NAVY)
-        _text(slide, x=0.85, y=y + 0.26, w=sw - 1.7, h=0.62,
-              text=body, font_size=9, color=WILEY_BODY, line_spacing=1.25)
-        y += 0.93
+              text=head, font_size=10.5, bold=True, color=WILEY_NAVY)
+        _text(slide, x=0.85, y=y + 0.24, w=sw - 1.7, h=0.44,
+              text=body, font_size=8.5, color=WILEY_BODY, line_spacing=1.15)
+        y += 0.71
 
     if data_quality_note:
         _rect(slide, x=0.5, y=4.85, w=sw - 1.0, h=0.6, fill=PALE_AMBER)
@@ -2719,10 +2886,16 @@ def _add_methodology_appendix_slide(prs, *, data_quality_note: str = None):
               color=SLATE_MID, line_spacing=1.25)
 
 
-def _add_cross_cutting_themes_slide(prs, themes: list, events_by_topic: Optional[dict] = None):
+def _add_cross_cutting_themes_slide(prs, themes: list, events_by_topic: Optional[dict] = None,
+                                   theme_events: Optional[dict] = None,
+                                   theme_events_total: Optional[dict] = None):
     """Cross-cutting strategic themes — mirrors Wiley deck slide 18.
 
     3-5 short themed paragraphs, each with a bold lead phrase and body.
+
+    ``theme_events`` ({topic: eligible events, newest first}) comes from the
+    publication snapshot, filtered before the freeze; with it nothing is
+    filtered here.
     """
     if not themes:
         return
@@ -2755,19 +2928,38 @@ def _add_cross_cutting_themes_slide(prs, themes: list, events_by_topic: Optional
         notes_parts.append(f"{lead}\n{body}")
         # The evidence behind the theme: the judged events of each topic
         # the theme names, with their dates, date type and sources.
-        for topic, evs in (events_by_topic or {}).items():
+        # Same rule as the evidence slides: no row held for review, no row
+        # merged into another, and only rows with an active supporting or
+        # challenging link (19 Oct 2026: a held row reached these notes).
+        from app.services.wiley_evidence_state import n_of_m
+        if theme_events is None:
+            from app.services.wiley_publication import theme_events_for
+            theme_events = theme_events_for(events_by_topic)
+        for topic, eligible in (theme_events or {}).items():
             if topic and topic.lower() in (lead + " " + body).lower():
+                eligible = list(eligible or [])
+                newest = eligible[:6]
                 lines = []
-                for e in sorted(evs or [], key=lambda x: str(x.get("event_date") or ""), reverse=True)[:6]:
+                for e in newest:
                     urls = e.get("source_urls") or []
                     if isinstance(urls, str):
                         urls = [urls]
                     basis = "reported" if str(e.get("date_basis") or "") == "article" else "dated"
-                    lines.append(f"  - {e.get('actor')} {e.get('action')} {e.get('subject')} "
+                    eid = f"E{e['id']} " if e.get("id") not in (None, "") else ""
+                    # A report nobody checked against its source says so.
+                    unc = " [reported, source text not checked]" if e.get("source_checked") is False else ""
+                    lines.append(f"  - {eid}{e.get('actor')} {e.get('action')} {e.get('subject')} "
                                  f"({basis} {str(e.get('event_date') or '')[:10]})"
-                                 + (f" — {urls[0]}" if urls else ""))
+                                 + (f" — {urls[0]}" if urls else "") + unc)
                 if lines:
-                    notes_parts.append(f"Evidence, {topic}:\n" + "\n".join(lines))
+                    total = ((theme_events_total or {}).get(topic) if theme_events_total is not None
+                             else None)
+                    cut = n_of_m(len(newest), int(total) if total is not None else len(eligible), "events")
+                    # Checked events lead (theme_events_for); say so only when both kinds are listed.
+                    kinds = {e.get("source_checked") for e in eligible if "source_checked" in e}
+                    order = "source-checked first, then newest" if kinds == {True, False} else "newest first"
+                    notes_parts.append(f"Evidence, {topic}" + (f" ({cut}, {order})" if cut else "")
+                                       + ":\n" + "\n".join(lines))
         _text(slide, x=0.85, y=y, w=sw-1.7, h=0.3,
               text=_truncate(lead, 95), font_size=12, bold=True, color=WILEY_NAVY)
         _text(slide, x=0.85, y=y+0.3, w=sw-1.7, h=0.6,

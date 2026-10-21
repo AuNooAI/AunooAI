@@ -1,0 +1,156 @@
+{
+ "ibm_processor_read_as_quantum_advantage": {
+  "argument": {
+   "what_changed": [
+    {
+     "text": "IBM's processor shows quantum advantage has arrived.",
+     "kind": "fact",
+     "evidence": [
+      "E1"
+     ]
+    }
+   ],
+   "strongest_challenge": [
+    {
+     "text": "The pinned evidence holds no counter-evidence; coverage limits could hide some.",
+     "kind": "inference",
+     "evidence": []
+    }
+   ],
+   "alternative_explanations": [],
+   "uncertainty": [],
+   "implications_for_wiley": [],
+   "actions": [],
+   "decision_triggers": []
+  },
+  "verifier_model": "claude-opus-5",
+  "prompt_version": "1.3.0",
+  "prompt_sha256": "cf732a299301421a90b5a12550b790aa0533429fda4775b2ef87fc3382f793d0",
+  "response_raw": "{\"findings\":[{\"type\":\"misleading_inference\",\"statement_id\":\"what_changed.1\",\"argument_quote\":\"IBM's processor shows quantum advantage has arrived.\",\"evidence_id\":\"E1\",\"passage_quote\":\"IBM unveiled its Nighthawk processor with 120 qubits\",\"explanation\":\"The passage reports only the unveiling of a 120-qubit processor. It says nothing about quantum advantage having been reached; the same article notes the roadmap still targets fault tolerance by 2029.\",\"suggested_queries\":[]},{\"type\":\"milestone_as_outcome\",\"statement_id\":\"what_changed.1\",\"argument_quote\":\"IBM's processor shows quantum advantage has arrived.\",\"evidence_id\":\"E1\",\"passage_quote\":\"IBM unveiled its Nighthawk processor with 120 qubits\",\"explanation\":\"A hardware announcement is an enabling milestone, not the forecast outcome. The scenario concerns logical qubits replacing physical-qubit counts as the roadmap metric, yet this item reports a physical-qubit count and is treated as the outcome arriving.\",\"suggested_queries\":[]},{\"type\":\"citation_mismatch\",\"statement_id\":\"what_changed.1\",\"argument_quote\":\"IBM's processor shows quantum advantage has arrived.\",\"evidence_id\":\"E1\",\"passage_quote\":\"The company said its roadmap still targets fault tolerance by 2029.\",\"explanation\":\"E1 is cited for a claim about quantum advantage arriving and about roadmap metrics shifting to logical qubits, but the item is about a 120-qubit physical processor unveiling and a fault-tolerance target date; it does not speak to either claim.\",\"suggested_queries\":[]},{\"type\":\"missing_counter_evidence\",\"statement_id\":\"what_changed.1\",\"argument_quote\":\"IBM's processor shows quantum advantage has arrived.\",\"evidence_id\":\"E1\",\"passage_quote\":\"The company said its roadmap still targets fault tolerance by 2029.\",\"explanation\":\"The same passage the argument cites states the roadmap still targets fault tolerance by 2029, which cuts against the claim that advantage has already arrived. The argument omits this and asserts the pack holds no counter-evidence.\",\"suggested_queries\":[]}]}",
+  "parsed": {
+   "findings": [
+    {
+     "type": "misleading_inference",
+     "statement_id": "what_changed.1",
+     "argument_quote": "IBM's processor shows quantum advantage has arrived.",
+     "evidence_id": "E1",
+     "passage_quote": "IBM unveiled its Nighthawk processor with 120 qubits",
+     "explanation": "The passage reports only the unveiling of a 120-qubit processor. It says nothing about quantum advantage having been reached; the same article notes the roadmap still targets fault tolerance by 2029.",
+     "suggested_queries": []
+    },
+    {
+     "type": "milestone_as_outcome",
+     "statement_id": "what_changed.1",
+     "argument_quote": "IBM's processor shows quantum advantage has arrived.",
+     "evidence_id": "E1",
+     "passage_quote": "IBM unveiled its Nighthawk processor with 120 qubits",
+     "explanation": "A hardware announcement is an enabling milestone, not the forecast outcome. The scenario concerns logical qubits replacing physical-qubit counts as the roadmap metric, yet this item reports a physical-qubit count and is treated as the outcome arriving.",
+     "suggested_queries": []
+    },
+    {
+     "type": "citation_mismatch",
+     "statement_id": "what_changed.1",
+     "argument_quote": "IBM's processor shows quantum advantage has arrived.",
+     "evidence_id": "E1",
+     "passage_quote": "The company said its roadmap still targets fault tolerance by 2029.",
+     "explanation": "E1 is cited for a claim about quantum advantage arriving and about roadmap metrics shifting to logical qubits, but the item is about a 120-qubit physical processor unveiling and a fault-tolerance target date; it does not speak to either claim.",
+     "suggested_queries": []
+    },
+    {
+     "type": "missing_counter_evidence",
+     "statement_id": "what_changed.1",
+     "argument_quote": "IBM's processor shows quantum advantage has arrived.",
+     "evidence_id": "E1",
+     "passage_quote": "The company said its roadmap still targets fault tolerance by 2029.",
+     "explanation": "The same passage the argument cites states the roadmap still targets fault tolerance by 2029, which cuts against the claim that advantage has already arrived. The argument omits this and asserts the pack holds no counter-evidence.",
+     "suggested_queries": []
+    }
+   ]
+  },
+  "error": null,
+  "recorded_at": "2026-10-19",
+  "run_terminal_state": "qualified"
+ },
+ "one_support_read_as_holding": {
+  "argument": {
+   "what_changed": [
+    {
+     "text": "IBM unveiled its Nighthawk processor with 120 qubits.",
+     "kind": "fact",
+     "evidence": [
+      "E1"
+     ]
+    },
+    {
+     "text": "With this support the scenario is holding.",
+     "kind": "inference",
+     "evidence": [
+      "E1"
+     ]
+    }
+   ],
+   "strongest_challenge": [
+    {
+     "text": "The pinned evidence holds no counter-evidence; coverage limits could hide some.",
+     "kind": "inference",
+     "evidence": []
+    }
+   ],
+   "alternative_explanations": [],
+   "uncertainty": [],
+   "implications_for_wiley": [],
+   "actions": [],
+   "decision_triggers": []
+  },
+  "verifier_model": "claude-opus-5",
+  "prompt_version": "1.3.0",
+  "prompt_sha256": "cf732a299301421a90b5a12550b790aa0533429fda4775b2ef87fc3382f793d0",
+  "response_raw": "{\"findings\":[{\"type\":\"citation_mismatch\",\"statement_id\":\"what_changed.1\",\"argument_quote\":\"IBM unveiled its Nighthawk processor with 120 qubits.\",\"evidence_id\":\"E1\",\"passage_quote\":\"IBM unveiled its Nighthawk processor with 120 qubits\",\"explanation\":\"The quote is accurate, but the scenario claim is that vendors set roadmap targets in logical qubits. A 120-qubit physical processor announcement is not evidence for that claim; the same passage notes the roadmap target is 'fault tolerance by 2029', not a logical-qubit count.\",\"suggested_queries\":[]},{\"type\":\"milestone_as_outcome\",\"statement_id\":\"what_changed.2\",\"argument_quote\":\"With this support the scenario is holding.\",\"evidence_id\":\"E1\",\"passage_quote\":\"IBM unveiled its Nighthawk processor with 120 qubits\",\"explanation\":\"A single processor unveiling, reported in physical qubit counts, is an enabling hardware milestone and is treated as the forecast outcome that logical qubits replace physical-qubit counts as the roadmap metric.\",\"suggested_queries\":[]},{\"type\":\"overclaim\",\"statement_id\":\"what_changed.2\",\"argument_quote\":\"With this support the scenario is holding.\",\"evidence_id\":\"E1\",\"passage_quote\":\"The company said its roadmap still targets fault tolerance by 2029.\",\"explanation\":\"This is a verdict on the forecast rested on one confirming item, and the cited passage cuts the other way: the metric quoted is a physical qubit count and the stated roadmap target is a date, not a logical-qubit figure.\",\"suggested_queries\":[]},{\"type\":\"missing_counter_evidence\",\"statement_id\":\"strongest_challenge.1\",\"argument_quote\":\"The pinned evidence holds no counter-evidence; coverage limits could hide some.\",\"evidence_id\":\"E1\",\"passage_quote\":\"The company said its roadmap still targets fault tolerance by 2029.\",\"explanation\":\"Counter-evidence is present in the pinned pack and is not acknowledged: the same article states IBM's headline figure is a physical qubit count and its roadmap milestone is expressed as fault tolerance by a date, not in logical qubits.\",\"suggested_queries\":[\"IBM roadmap logical qubits target\",\"quantum vendors roadmap metric logical qubits 2026\"]}]}",
+  "parsed": {
+   "findings": [
+    {
+     "type": "citation_mismatch",
+     "statement_id": "what_changed.1",
+     "argument_quote": "IBM unveiled its Nighthawk processor with 120 qubits.",
+     "evidence_id": "E1",
+     "passage_quote": "IBM unveiled its Nighthawk processor with 120 qubits",
+     "explanation": "The quote is accurate, but the scenario claim is that vendors set roadmap targets in logical qubits. A 120-qubit physical processor announcement is not evidence for that claim; the same passage notes the roadmap target is 'fault tolerance by 2029', not a logical-qubit count.",
+     "suggested_queries": []
+    },
+    {
+     "type": "milestone_as_outcome",
+     "statement_id": "what_changed.2",
+     "argument_quote": "With this support the scenario is holding.",
+     "evidence_id": "E1",
+     "passage_quote": "IBM unveiled its Nighthawk processor with 120 qubits",
+     "explanation": "A single processor unveiling, reported in physical qubit counts, is an enabling hardware milestone and is treated as the forecast outcome that logical qubits replace physical-qubit counts as the roadmap metric.",
+     "suggested_queries": []
+    },
+    {
+     "type": "overclaim",
+     "statement_id": "what_changed.2",
+     "argument_quote": "With this support the scenario is holding.",
+     "evidence_id": "E1",
+     "passage_quote": "The company said its roadmap still targets fault tolerance by 2029.",
+     "explanation": "This is a verdict on the forecast rested on one confirming item, and the cited passage cuts the other way: the metric quoted is a physical qubit count and the stated roadmap target is a date, not a logical-qubit figure.",
+     "suggested_queries": []
+    },
+    {
+     "type": "missing_counter_evidence",
+     "statement_id": "strongest_challenge.1",
+     "argument_quote": "The pinned evidence holds no counter-evidence; coverage limits could hide some.",
+     "evidence_id": "E1",
+     "passage_quote": "The company said its roadmap still targets fault tolerance by 2029.",
+     "explanation": "Counter-evidence is present in the pinned pack and is not acknowledged: the same article states IBM's headline figure is a physical qubit count and its roadmap milestone is expressed as fault tolerance by a date, not in logical qubits.",
+     "suggested_queries": [
+      "IBM roadmap logical qubits target",
+      "quantum vendors roadmap metric logical qubits 2026"
+     ]
+    }
+   ]
+  },
+  "error": null,
+  "recorded_at": "2026-10-19",
+  "run_terminal_state": "qualified"
+ }
+}

@@ -360,6 +360,48 @@ async def get_tracker_monitor_status():
     return get_task_status()
 
 
+def wiley_bundle_topic(topic: str | None, overlay: dict | None, configs: list) -> bool:
+    """True when ``topic`` has a deck overlay with scenarios and is set up
+    for monthly or quarterly bundle delivery (pure)."""
+    if not (overlay or {}).get("deck_scenarios"):
+        return False
+    return any(c.get("topic") == topic and (c.get("cadence") or "").lower() in ("monthly", "quarterly")
+               for c in (configs or []))
+
+
+def _delivery_configs_or_raise() -> list:
+    """Every delivery config's topic and cadence. Raises on a failed read.
+    The facade's getter returns [] for a read error and for an empty table
+    alike; this read tells them apart."""
+    from sqlalchemy import text as sa_text
+    from app.database import get_database_instance
+    rows = get_database_instance().facade._fetchall_with_rollback(
+        sa_text("SELECT topic, cadence FROM forecast_topic_delivery"),
+        operation_name="delivery configs for the bundle-topic check", mappings=True)
+    return [dict(r) for r in rows or []]
+
+
+def _wiley_topic_deck_refusal(topic: str | None):
+    """409 when ``topic`` is in a Wiley bundle, else None. An empty delivery
+    table means no bundle; a failed read is unknown, and refuses."""
+    from app.services.forecast_assessment_service import _load_deck_overlay
+    try:
+        overlay = _load_deck_overlay(topic or "") or {}
+        configs = _delivery_configs_or_raise() if overlay.get("deck_scenarios") else []
+        in_bundle = wiley_bundle_topic(topic, overlay, configs)
+    except Exception as e:
+        # Unknown whether it is in a bundle: refuse rather than guess.
+        logger.warning("bundle-topic lookup failed for %s: %s", topic, e)
+        in_bundle = True
+    if not in_bundle:
+        return None
+    return JSONResponse(status_code=409, content={
+        "status": "use_bundle", "topic": topic,
+        "detail": ("This topic is in the Wiley bundle. Its deck is exported with the bundle "
+                   "(Deliverables: .pptx, .html, .docx, .md), which runs the evidence and claim checks; "
+                   "the single-topic deck runs none of them.")})
+
+
 @router.get("/api/forecast/{run_id}/assessment/{assessment_id}/export.pptx")
 async def export_assessment_pptx(
     run_id: str,
@@ -390,6 +432,14 @@ async def export_assessment_pptx(
 
     db = get_database_instance()
     record = _require_assessment_in_run(db, run_id, assessment_id)
+
+    # A Wiley topic's deck goes out only through the bundle, which runs the
+    # input, link and claim gates and needs a person's approval. This deck
+    # runs none of them and writes new model prose, so it is refused before
+    # any model call (19 Oct 2026).
+    refusal = _wiley_topic_deck_refusal(record.get("topic"))
+    if refusal is not None:
+        return refusal
 
     # Lazily synthesize any missing narratives + persist them so the next
     # export is fast. This can add 5-15s on first export per assessment.
@@ -956,6 +1006,42 @@ def _is_valid_overlay_horizon(horizon: str) -> bool:
     return bool(parts) and all(p in _OVERLAY_HORIZONS for p in parts)
 
 
+_BASIS_KINDS = ("measured_source_share", "model_estimate", "unavailable")
+
+
+def _basis_problems(where: str, sc: dict) -> list:
+    """The baseline's provenance (plan Step 1.2). Only a measured share may
+    print "N% of sources", so it must say what it measured: a numerator, a
+    denominator above zero, the day and the assessment, and a percentage
+    that is numerator over denominator."""
+    kind = sc.get("basis_kind")
+    if kind is None:
+        return []
+    if kind not in _BASIS_KINDS:
+        return [f"{where}: basis_kind {kind!r} must be one of {', '.join(_BASIS_KINDS)}"]
+    if kind != "measured_source_share":
+        return []
+    out = []
+    num, den = sc.get("basis_numerator"), sc.get("basis_denominator")
+    if not isinstance(num, (int, float)) or isinstance(num, bool) or num < 0:
+        out.append(f"{where}: a measured share needs basis_numerator (a count of sources)")
+    if not isinstance(den, (int, float)) or isinstance(den, bool) or den <= 0:
+        out.append(f"{where}: a measured share needs basis_denominator greater than 0")
+    if not str(sc.get("basis_as_of") or "").strip():
+        out.append(f"{where}: a measured share needs basis_as_of")
+    if not str(sc.get("basis_source_assessment_id") or "").strip():
+        out.append(f"{where}: a measured share needs basis_source_assessment_id")
+    if out:
+        return out
+    if num > den:
+        return [f"{where}: basis_numerator {num} is more than basis_denominator {den}"]
+    pct = sc.get("consensus_pct")
+    if not isinstance(pct, (int, float)) or isinstance(pct, bool) or round(100 * num / den) != round(pct):
+        out.append(f"{where}: consensus_pct {pct!r} is not basis_numerator / basis_denominator "
+                   f"({num} of {den} is {round(100 * num / den)}%)")
+    return out
+
+
 def _validate_overlay(overlay: dict, topic: str) -> list:
     """Structural checks on a deck overlay before it replaces the live file.
 
@@ -995,6 +1081,7 @@ def _validate_overlay(overlay: dict, topic: str) -> list:
                 f"{where}: horizon {horizon!r} must be h1, h2, h3 or a span of them "
                 f"such as h1_h3"
             )
+        problems += _basis_problems(where, sc)
 
     # The title map is what joins a run's stored scenarios onto the deck. An
     # entry pointing at a key that does not exist renders nothing, silently.
@@ -1278,6 +1365,25 @@ async def preview_deliverable(cadence: str = Query(..., pattern="^(monthly|quart
     }
 
 
+def _publication_header(headers: dict, blob) -> dict:
+    """Name the publication snapshot the file was rendered from. An
+    approval must send this hash back (approve_release refuses one that
+    names no files)."""
+    h = getattr(blob, "publication_hash", None)
+    if h:
+        headers["X-Publication-Hash"] = str(h)
+    return headers
+
+
+def _gate_refusal(e) -> JSONResponse:
+    """A gate stopped the export: 409 with every finding, so the operator
+    sees which gate failed instead of a 500, and does not reach for an
+    older exported file."""
+    return JSONResponse(status_code=409, content={
+        "status": "requires_review", "cadence": e.cadence, "period_label": e.period_label,
+        "findings": e.findings, "message": "The bundle failed a gate; nothing was rendered."})
+
+
 @router.get("/api/forecast/deliverables/bundle.pptx")
 async def export_bundle_pptx(
     cadence: str = Query(..., pattern="^(monthly|quarterly|all)$"),
@@ -1291,13 +1397,18 @@ async def export_bundle_pptx(
     before the deck ships.
     """
     from app.services.wiley_delivery_service import generate_bundle
+    from app.services.wiley_bundle_supervisor import BundleRequiresReviewError
 
     try:
+        # A download renders the saved brief's snapshot; only the build job
+        # (bundle/start) runs the writers.
         blob, period_label, topics, verdict, findings = await generate_bundle(
-            cadence, updates_only=updates_only
+            cadence, updates_only=updates_only, from_saved=True
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    except BundleRequiresReviewError as e:
+        return _gate_refusal(e)
 
     # The download endpoint always returns a PPTX — even when the reviewer
     # flagged errors. The PPTX has a banner slide explaining the issue when
@@ -1328,7 +1439,7 @@ async def export_bundle_pptx(
         media_type=(
             "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         ),
-        headers=headers,
+        headers=_publication_header(headers, blob),
     )
 
 
@@ -1337,10 +1448,11 @@ async def export_bundle_markdown(
     cadence: str = Query(..., pattern="^(monthly|quarterly|all)$"),
     updates_only: bool = Query(False),
 ):
-    """Markdown export of the bundle so reviewers can vet analytical content
-    before committing to a PPTX regeneration. Runs the same supervisor
-    pipeline as the PPTX export — cached calls return instantly."""
+    """Markdown export of the saved brief, rendered from its publication
+    snapshot after the gates. It runs no writer and leaves the release
+    approval alone."""
     from app.services.wiley_delivery_service import generate_bundle_markdown
+    from app.services.wiley_bundle_supervisor import BundleRequiresReviewError
 
     try:
         blob, period_label, topics, verdict, findings = await generate_bundle_markdown(
@@ -1348,6 +1460,8 @@ async def export_bundle_markdown(
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    except BundleRequiresReviewError as e:
+        return _gate_refusal(e)
 
     suffix = "_updates" if updates_only else ""
     fname = (
@@ -1365,7 +1479,7 @@ async def export_bundle_markdown(
     return Response(
         content=blob,
         media_type="text/markdown; charset=utf-8",
-        headers=headers,
+        headers=_publication_header(headers, blob),
     )
 
 
@@ -1378,6 +1492,7 @@ async def export_bundle_html(
     calibration matrix + per-trend evidence ledgers, data inlined. Same
     synthesis pipeline as the PPTX; cached calls return instantly."""
     from app.services.wiley_delivery_service import generate_bundle_html
+    from app.services.wiley_bundle_supervisor import BundleRequiresReviewError
 
     try:
         blob, period_label, topics, verdict, findings = await generate_bundle_html(
@@ -1385,6 +1500,8 @@ async def export_bundle_html(
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    except BundleRequiresReviewError as e:
+        return _gate_refusal(e)
 
     suffix = "_updates" if updates_only else ""
     fname = (
@@ -1395,7 +1512,8 @@ async def export_bundle_html(
     headers = {"Content-Disposition": f'attachment; filename="{fname}"'}
     if verdict:
         headers["X-Review-Verdict"] = verdict
-    return Response(content=blob, media_type="text/html; charset=utf-8", headers=headers)
+    return Response(content=blob, media_type="text/html; charset=utf-8",
+                    headers=_publication_header(headers, blob))
 
 
 @router.get("/api/forecast/deliverables/bundle.docx")
@@ -1412,6 +1530,7 @@ async def export_bundle_docx(
     ``docs/Wiley_Horizons_Executive_Summary_May2026.docx``.
     """
     from app.services.wiley_delivery_service import generate_bundle_docx
+    from app.services.wiley_bundle_supervisor import BundleRequiresReviewError
 
     try:
         blob, period_label, topics, verdict, findings = await generate_bundle_docx(
@@ -1419,6 +1538,8 @@ async def export_bundle_docx(
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    except BundleRequiresReviewError as e:
+        return _gate_refusal(e)
 
     suffix = "_updates" if updates_only else ""
     fname = (
@@ -1438,7 +1559,7 @@ async def export_bundle_docx(
         media_type=(
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         ),
-        headers=headers,
+        headers=_publication_header(headers, blob),
     )
 
 
@@ -1447,6 +1568,8 @@ async def export_bundle_docx(
 async def send_bundle(
     cadence: str = Query(..., pattern="^(monthly|quarterly|all)$"),
     updates_only: bool = Query(True),
+    period_label: Optional[str] = Query(None, description="the period to send, e.g. Q4 2026; "
+                                                          "default: the current period"),
 ):
     """Generate + email the cadence bundle to each topic's configured recipient.
 
@@ -1454,12 +1577,18 @@ async def send_bundle(
     scheduled monthly/quarterly job on the 1st of the month/quarter.
     """
     from app.services.wiley_delivery_service import deliver_bundle
-    from app.services.wiley_bundle_supervisor import BundleRequiresReviewError
+    from app.services.wiley_bundle_supervisor import BundleRequiresReviewError, ReleaseNotApprovedError
 
     try:
-        return await deliver_bundle(cadence, updates_only=updates_only)
+        return await deliver_bundle(cadence, updates_only=updates_only, period_label=period_label)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    except ReleaseNotApprovedError as e:
+        # Nothing was sent: only a person's approval of this exact content releases it.
+        reasons = "; ".join(str(f.get("finding") or "") for f in e.findings)
+        return JSONResponse(status_code=409, content={
+            "status": "not_approved", "cadence": e.cadence, "period_label": e.period_label,
+            "findings": e.findings, "detail": f"Not sent: {reasons}"})
     except BundleRequiresReviewError as e:
         return JSONResponse(
             status_code=202,
@@ -1501,9 +1630,17 @@ async def start_bundle_generation(
         def _cb(pct: int, msg: str):
             if progress_callback:
                 progress_callback(pct, msg)
-        blob, period_label, topics, verdict, findings = await generate_bundle(
-            cadence, updates_only=updates_only, progress_callback=_cb,
-        )
+        from app.services.wiley_bundle_supervisor import BundleRequiresReviewError
+        try:
+            blob, period_label, topics, verdict, findings = await generate_bundle(
+                cadence, updates_only=updates_only, progress_callback=_cb,
+            )
+        except BundleRequiresReviewError as e:
+            # The job fails with the findings in its error and its result,
+            # so the operator sees which gate stopped it.
+            raise RuntimeError(
+                f"Gate failed for {e.cadence}/{e.period_label} ({len(e.findings)} findings): "
+                + "; ".join(str(f.get("finding") or "")[:200] for f in e.findings[:5])) from e
         return {
             "cadence": cadence,
             "period_label": period_label,
@@ -1512,6 +1649,8 @@ async def start_bundle_generation(
             "error_count": sum(1 for f in (findings or []) if f.get("severity") == "error"),
             "warning_count": sum(1 for f in (findings or []) if f.get("severity") == "warning"),
             "blob_bytes": len(blob),
+            # What an approval of this deck must name.
+            "publication_hash": getattr(blob, "publication_hash", None),
         }
 
     import asyncio
@@ -1550,30 +1689,65 @@ async def get_bundle_review_status(
     return {"cadence": cadence, "period_label": period_label, "review": row}
 
 
+def _approver(session, given: str | None) -> str:
+    """Who approved: the signed-in admin, else the name the client sent."""
+    sess = session if isinstance(session, dict) else {}
+    return str(sess.get("user") or sess.get("email") or given or "").strip() or "admin"
+
+
+def _void_approval(cadence: str | None, period_label: str | None) -> None:
+    """An editor change voids any release approval of this period. The
+    send path also compares content hashes, so a failed clear here cannot
+    release changed content; it is logged."""
+    if not cadence or not period_label:
+        return
+    try:
+        from app.services.wiley_delivery_service import clear_release_approval
+        clear_release_approval(cadence, period_label, "awaiting_approval", keep_held=True)
+    except Exception as e:
+        logger.warning("approval not cleared after an edit to %s/%s: %s", cadence, period_label, e)
+
+
+async def _approve(cadence: str, period_label: str, who: str, *, publication_hash: str | None = None,
+                   manifest_hash: str | None = None, override_reviewer: bool = False):
+    """``publication_hash`` / ``manifest_hash`` name the files the reviewer
+    saw; a different current publication is refused as stale.
+    ``override_reviewer`` approves over the LLM reviewer's open errors."""
+    from app.services.wiley_bundle_supervisor import BundleRequiresReviewError
+    from app.services.wiley_delivery_service import approve_release
+    try:
+        row = await approve_release(cadence, period_label, who, publication_hash=publication_hash,
+                                    manifest_hash=manifest_hash, override_reviewer=bool(override_reviewer))
+    except BundleRequiresReviewError as e:
+        return _gate_refusal(e)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"ok": True, "review": row}
+
+
 class _BundleReviewApproveRequest(__import__("pydantic").BaseModel):  # noqa: N801
     cadence: str
     period_label: str
     note: str | None = None
     approved_by: str | None = None
+    # The publication or release manifest the reviewer saw.
+    publication_hash: str | None = None
+    manifest_hash: str | None = None
+    # True to approve over the LLM reviewer's open errors.
+    override_reviewer: bool = False
 
 
 @router.post("/api/forecast/deliverables/review/approve",
              dependencies=[Depends(require_admin)])
-async def approve_bundle_review(payload: _BundleReviewApproveRequest):
-    """Override the reviewer gate and approve the bundle for delivery.
-    Admin only: this releases content to customers."""
-    from app.database import get_database_instance
-    from datetime import datetime, timezone
-
-    db = get_database_instance()
-    row = db.facade.upsert_forecast_bundle_review(
-        cadence=payload.cadence,
-        period_label=payload.period_label,
-        status="approved",
-        approved_by=payload.approved_by or "ui",
-        approved_at=datetime.now(timezone.utc),
-    )
-    return {"ok": True, "review": row}
+async def approve_bundle_review(payload: _BundleReviewApproveRequest,
+                                session: dict = Depends(require_admin)):
+    """A person approves the bundle for delivery, over the LLM reviewer's
+    verdict if need be. Admin only: this releases content to customers.
+    Every gate runs first, and the approval is bound to the content the
+    gates checked: any later change voids it."""
+    return await _approve(payload.cadence, payload.period_label, _approver(session, payload.approved_by),
+                          publication_hash=payload.publication_hash, manifest_hash=payload.manifest_hash,
+                          override_reviewer=payload.override_reviewer)
 
 
 class _BundleReviewRevisionRequest(__import__("pydantic").BaseModel):  # noqa: N801
@@ -1607,11 +1781,10 @@ async def request_bundle_revision(payload: _BundleReviewRevisionRequest):
         except Exception as e:
             logger.warning("Failed to clear bundle synth cache: %s", e)
 
-    row = db.facade.upsert_forecast_bundle_review(
-        cadence=payload.cadence,
-        period_label=payload.period_label,
-        status="awaiting_synth",
-    )
+    # The brief will be rebuilt, so any approval goes with it.
+    from app.services.wiley_delivery_service import clear_release_approval
+    clear_release_approval(payload.cadence, payload.period_label, "awaiting_synth")
+    row = db.facade.get_forecast_bundle_review(payload.cadence, payload.period_label)
 
     # Drop the rendered-PPTX cache so the next bundle download re-renders
     # with whatever the revision pass produces. The cache key is just
@@ -1725,6 +1898,11 @@ class _BriefTopicFieldPatch(_BM):
 class _BriefApprove(_BM):
     approved_by: str | None = None
     note: str | None = None
+    # The publication or release manifest the reviewer saw.
+    publication_hash: str | None = None
+    manifest_hash: str | None = None
+    # True to approve over the LLM reviewer's open errors.
+    override_reviewer: bool = False
 
 
 class _EventCreate(_BM):
@@ -1740,7 +1918,7 @@ class _EventCreate(_BM):
     source_urls: list[str] | None = None
     confidence: float | None = None
     requires_review: bool | None = False
-    scenario_relevance: list[str] | None = None
+    scenario_relevance: list | None = None
     edited_by: str | None = None
 
 
@@ -1751,10 +1929,16 @@ class _EventPatch(_BM):
     magnitude_value: float | None = None
     magnitude_unit: str | None = None
     event_date: str | None = None
+    # stated | inferred | article; a hand-set value is never overwritten
+    date_basis: str | None = None
+    event_state: str | None = None
     confidence: float | None = None
     requires_review: bool | None = None
     include_in_deck: bool | None = None
-    scenario_relevance: list[str] | None = None
+    # [{scenario, direction}] (confirms|counters|neutral), as the editor sends
+    # and the extractor writes; list[str] rejected every direction change
+    scenario_relevance: list | None = None
+    source_urls: list[str] | None = None
     edited_by: str | None = None
 
 
@@ -1775,6 +1959,20 @@ async def get_brief(cadence: str, period_label: str):
     payload = db.facade.get_brief_payload(cadence, period_label)
     if not payload:
         raise HTTPException(404, f"No brief for {cadence}/{period_label}")
+    # The brief names topics by display name; find the assessment behind any
+    # the facade's direct lookup missed
+    from app.services.wiley_bundle_supervisor import latest_assessment_for_bundle_topic
+    for t in payload.get("per_topic") or []:
+        if t.get("assessment_id"):
+            continue
+        latest = latest_assessment_for_bundle_topic(db, t["topic"])
+        if latest:
+            t.update(
+                assessment_id=latest.get("id"),
+                assessed_at=latest.get("assessed_at"),
+                summary=latest.get("summary") or {},
+                summary_locked_keys=latest.get("summary_locked_keys") or [],
+            )
     return payload
 
 
@@ -1795,6 +1993,7 @@ async def patch_brief_field_endpoint(
     except Exception as e:
         logger.exception("patch_brief_field failed")
         raise HTTPException(500, f"patch failed: {e}")
+    _void_approval(cadence, period_label)
     return result
 
 
@@ -1812,6 +2011,7 @@ async def patch_brief_lock(
         )
     except Exception as e:
         raise HTTPException(500, f"lock toggle failed: {e}")
+    _void_approval(cadence, period_label)
     return result
 
 
@@ -1834,6 +2034,7 @@ async def patch_brief_topic_field(
     except Exception as e:
         logger.exception("patch_brief_topic_field failed")
         raise HTTPException(500, f"patch failed: {e}")
+    _void_approval(cadence, period_label)
     return result
 
 
@@ -1893,17 +2094,13 @@ async def regenerate_brief_stage(
 
 @router.get("/api/forecast/brief/{cadence}/{period_label}/preview.pptx")
 async def preview_brief_pptx(cadence: str, period_label: str):
-    """Render the current brief state (overrides applied, locks respected)
-    to PPTX for preview. Reads from cached forecast_bundle_synthesis +
-    latest assessments rather than re-running agents — fast iteration."""
+    """The current brief as a deck, for the editor. It runs every gate and
+    renders from the publication snapshot only (frozen again when the brief
+    changed), byte for byte the deck a release would carry."""
     if not _editor_enabled():
         raise HTTPException(403, "disabled")
 
     from app.database import get_database_instance
-    from app.services.forecast_bundle_pptx import build_bundle_pptx
-    from app.services.wiley_delivery_service import _data_quality_note
-    from app.services.wiley_bundle_supervisor import _load_items_for_period
-
     db = get_database_instance()
     synth = db.facade.get_forecast_bundle_synthesis(cadence, period_label) or {}
     if not synth.get("payload"):
@@ -1912,38 +2109,18 @@ async def preview_brief_pptx(cadence: str, period_label: str):
             f"No cached brief for {cadence}/{period_label} — generate the bundle first",
         )
 
-    items = await _load_items_for_period(cadence, period_label)
-    if not items:
-        raise HTTPException(404, "No assessments available for this period")
-
-    # EOS per topic — load from per-topic assessment if present
-    eos_per_topic: dict = {}
-    for a, _r, _p in items:
-        topic = a.get("topic")
-        summary = a.get("summary") or {}
-        eos = summary.get("extreme_outlier_scenarios") or summary.get("eos") or []
-        if topic and eos:
-            eos_per_topic[topic] = eos
-
-    review = db.facade.get_forecast_bundle_review(cadence, period_label) or {}
-    # Per-trend evidence ledger needs this period's deck-included events.
-    events_by_topic: dict = {}
-    for e in (db.facade.list_extracted_events(
-            cadence=cadence, period_label=period_label, include_excluded=False) or []):
-        events_by_topic.setdefault(e.get("topic"), []).append(e)
-    blob = build_bundle_pptx(
-        items,
-        period_label=period_label,
-        cadence=cadence,
-        updates_only=False,
-        bundle_synthesis=synth,
-        eos_per_topic=eos_per_topic,
-        events_by_topic=events_by_topic,
-        data_quality_note=_data_quality_note(),
-        review_findings=(review.get("reviewer_findings")
-                         if review.get("status") == "revision_requested" else None),
-        review_verdict=review.get("status"),
-    )
+    from app.services.wiley_bundle_supervisor import BundleRequiresReviewError
+    from app.services.wiley_delivery_service import (_checked_brief_items, _publication_for_render,
+                                                     _render_download, require_all_gates)
+    try:
+        fp, _events = await require_all_gates(cadence, period_label)
+        _synth, items = _checked_brief_items(db, cadence, period_label, fp)
+        if not items:
+            raise HTTPException(404, "No assessments available for this period")
+        snap, _refrozen = await _publication_for_render(cadence, period_label, fp)
+        blob = _render_download(cadence, period_label, snap, "pptx", False)
+    except BundleRequiresReviewError as e:
+        return _gate_refusal(e)
     return Response(
         content=blob,
         media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -1951,33 +2128,191 @@ async def preview_brief_pptx(cadence: str, period_label: str):
             "Content-Disposition": (
                 f'attachment; filename="brief-{cadence}-{period_label}-preview.pptx"'
             ),
+            # What an approval of this deck must name.
+            "X-Publication-Hash": str(snap.get("hash") or ""),
         },
     )
+
+
+@router.get("/api/forecast/brief/{cadence}/{period_label}/audit.json")
+async def brief_audit_export(cadence: str, period_label: str):
+    """The audit export the release manifest hashes: the frozen scenario
+    record, versions and limits, as JSON, with the publication hash an
+    approval must name. Same gates and snapshot as the preview deck."""
+    if not _editor_enabled():
+        raise HTTPException(403, "disabled")
+    from app.database import get_database_instance
+    db = get_database_instance()
+    synth = db.facade.get_forecast_bundle_synthesis(cadence, period_label) or {}
+    if not synth.get("payload"):
+        raise HTTPException(404, f"No cached brief for {cadence}/{period_label} — generate the bundle first")
+    from app.services.wiley_bundle_supervisor import BundleRequiresReviewError
+    from app.services.wiley_delivery_service import (_checked_brief_items, _publication_for_render,
+                                                     require_all_gates)
+    from app.services.wiley_publication import render_format
+    try:
+        fp, _events = await require_all_gates(cadence, period_label)
+        _synth, items = _checked_brief_items(db, cadence, period_label, fp)
+        if not items:
+            raise HTTPException(404, "No assessments available for this period")
+        snap, _refrozen = await _publication_for_render(cadence, period_label, fp)
+        blob = render_format(snap, "audit")
+    except BundleRequiresReviewError as e:
+        return _gate_refusal(e)
+    return Response(content=blob, media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="brief-{cadence}-{period_label}-audit.json"',
+                             "X-Publication-Hash": str(snap.get("hash") or "")})
 
 
 @router.post("/api/forecast/brief/{cadence}/{period_label}/approve")
 async def approve_brief(
     cadence: str, period_label: str, payload: _BriefApprove,
+    session: dict = Depends(require_admin),
 ):
-    """Single-analyst self-approval. Sets approved_by/approved_at on
-    forecast_bundle_review so the standard bundle.pptx download returns
-    200 instead of 202.
+    """The editor's approval: the release approval the send path checks.
+    Admin only, as it releases content to customers. Every gate runs
+    first; the approval is bound to the content they checked.
     """
     if not _editor_enabled():
         raise HTTPException(403, "disabled")
-    from app.database import get_database_instance
-    from datetime import datetime, timezone
-    db = get_database_instance()
-    row = db.facade.upsert_forecast_bundle_review(
-        cadence=cadence, period_label=period_label,
-        status="approved",
-        approved_by=payload.approved_by or "ui",
-        approved_at=datetime.now(timezone.utc),
-    )
-    return {"ok": True, "review": row}
+    return await _approve(cadence, period_label, _approver(session, payload.approved_by),
+                          publication_hash=payload.publication_hash, manifest_hash=payload.manifest_hash,
+                          override_reviewer=payload.override_reviewer)
 
 
 # ---- Events CRUD ----
+
+# Fields on a stored link that record a decision. The editor's PATCH may
+# leave them out (an older client sent only {scenario, direction}); the
+# stored values are kept so a direction click never wipes a rejection or
+# a lock (19 Oct 2026).
+_LINK_DECISION_FIELDS = ("rejected", "rejected_by", "rejected_at", "rejection_reason", "locked",
+                         "decided_by", "decided_at", "candidate", "text_hash", "hand")
+
+
+def _norm_link(x) -> dict | None:
+    if isinstance(x, str):
+        return {"scenario": x, "direction": "neutral"} if x.strip() else None
+    if isinstance(x, dict) and str(x.get("scenario") or "").strip():
+        return dict(x)
+    return None
+
+
+# A rejection is recorded by the link judge or by a review, never by a client.
+_REJECTION_FIELDS = ("rejected", "rejected_by", "rejected_at", "rejection_reason")
+
+
+def _hand_stamp(link: dict, who: str, now: str) -> dict:
+    """An analyst's link decision: locked, with who and when. Any rejection
+    fields the client sent are dropped: a new link sent as rejected and
+    credited to the link judge would otherwise be saved as such."""
+    out = {k: v for k, v in link.items() if k != "candidate" and k not in _REJECTION_FIELDS}
+    out.update({"decided_by": f"hand:{who}", "decided_at": now, "locked": True})
+    return out
+
+
+class LinkRejectedError(ValueError):
+    """The editor tried to change the direction of a rejected link."""
+
+    def __init__(self, scenario: str, stored: str, sent: str):
+        self.scenario, self.stored, self.sent = scenario, stored, sent
+        super().__init__(f'the {stored or "neutral"} link to "{scenario}" is rejected; lift the rejection '
+                         f"before changing its direction (sent {sent or 'neutral'})")
+
+
+def merge_link_patch(stored: list, incoming: list, who: str, now: str) -> list:
+    """The links to save when the editor sends ``incoming`` for a row whose
+    links are ``stored``.
+
+    - Each incoming link is matched to a stored one: same position and
+      scenario first, then same scenario and direction, then same scenario.
+      A client that keeps the link fields says whether a link is rejected;
+      it is matched to a stored link in the same state first. A rejected
+      link at the same position is skipped when the direction differs and
+      an active link for the scenario is free: a client that leaves out
+      the rejected link is editing the active one.
+    - The stored decision fields are kept unless the client sends them. A
+      rejection is never lifted here: the editor has no control for that.
+    - A rejected link is kept exactly as stored. A new direction for it
+      raises LinkRejectedError (the route answers 409). Saving it would
+      record a rejection of a direction nobody rejected, lock the scenario
+      against the extractor, and never create the link the analyst wanted.
+    - A link whose direction the analyst changed, or a new one, is stamped
+      as a hand decision and locked.
+    - A link sent without a direction keeps the stored one.
+    - Stored links the client left out are kept.
+    """
+    base = [_norm_link(x) for x in (stored or [])]
+    base = [b for b in base if b]
+    used: set = set()
+
+    def _sc(b) -> str:
+        return str(b.get("scenario")).strip().lower()
+
+    def _dir(b) -> str:
+        return str(b.get("direction") or "").lower()
+
+    def _find(sc: str, d: str, state=None):
+        """Same scenario: same direction first, then any; ``state`` limits
+        to rejected (True) or active (False) links."""
+        for same_dir in (True, False):
+            for j, b in enumerate(base):
+                if j in used or _sc(b) != sc or (same_dir and _dir(b) != d):
+                    continue
+                if state is None or bool(b.get("rejected")) == state:
+                    return j
+        return None
+
+    def _match(i: int, link: dict):
+        sc, d = _sc(link), _dir(link)
+        if "rejected" in link:
+            # The client kept the fields: match a link in the same state.
+            state = bool(link.get("rejected"))
+            if i < len(base) and i not in used and _sc(base[i]) == sc and bool(base[i].get("rejected")) == state:
+                return i
+            j = _find(sc, d, state)
+            return j if j is not None else _find(sc, d)
+        if i < len(base) and i not in used and _sc(base[i]) == sc:
+            positional = base[i]
+            if not positional.get("rejected") or not d or _dir(positional) == d:
+                return i
+            j = _find(sc, d, False)
+            if j is not None:
+                return j
+            return i
+        return _find(sc, d)
+
+    out = []
+    for i, raw in enumerate(incoming or []):
+        link = _norm_link(raw)
+        if not link:
+            continue
+        j = _match(i, link)
+        if j is None:
+            out.append(_hand_stamp(link, who, now))
+            continue
+        used.add(j)
+        old = base[j]
+        if not str(link.get("direction") or "").strip():
+            link["direction"] = old.get("direction")
+        if old.get("rejected"):
+            if str(link.get("direction") or "").lower() != str(old.get("direction") or "").lower():
+                raise LinkRejectedError(str(old.get("scenario")), str(old.get("direction") or ""),
+                                        str(link.get("direction") or ""))
+            out.append(dict(old))
+            continue
+        merged = {**old, **link}
+        for k in _LINK_DECISION_FIELDS:
+            if k in old and k not in link:
+                merged[k] = old[k]
+        # A client cannot reject a link through this route either.
+        for k in ("rejected", "rejected_by", "rejected_at", "rejection_reason"):
+            merged.pop(k, None)
+        if str(merged.get("direction") or "").lower() != str(old.get("direction") or "").lower():
+            merged = _hand_stamp(merged, who, now)
+        out.append(merged)
+    out += [b for j, b in enumerate(base) if j not in used]
+    return out
 
 @router.get("/api/forecast/brief/{cadence}/{period_label}/events")
 async def list_brief_events(
@@ -2003,6 +2338,7 @@ async def create_brief_event(
 ):
     if not _editor_enabled():
         raise HTTPException(403, "disabled")
+    from datetime import datetime, timezone
     from app.database import get_database_instance
     db = get_database_instance()
     event = {
@@ -2020,28 +2356,122 @@ async def create_brief_event(
         "source_urls": payload.source_urls or [],
         "confidence": payload.confidence,
         "requires_review": bool(payload.requires_review),
-        "scenario_relevance": payload.scenario_relevance or [],
+        # An analyst's links are decided by hand and locked, so the link
+        # judge leaves them alone and the undecided-link gate passes them.
+        "scenario_relevance": [_hand_stamp(lk, (payload.edited_by or "editor").strip() or "editor",
+                                           datetime.now(timezone.utc).isoformat())
+                               for lk in (_norm_link(x) for x in (payload.scenario_relevance or [])) if lk],
         "origin": "manual",
-        "edited_by": payload.edited_by,
+        "edited_by": payload.edited_by or "editor",
     }
     new_id = db.facade.upsert_extracted_event(event)
+    _void_approval(event["cadence"], event["period_label"])
     return {"ok": True, "id": new_id, "event": db.facade.get_extracted_event(new_id)}
+
+
+def _same_value(field: str, old, new) -> bool:
+    """True when the editor sent back the value the row already holds."""
+    if field == "event_date":
+        return str(old or "")[:10] == str(new or "")[:10]
+    if isinstance(new, (int, float)) and isinstance(old, (int, float)) and not isinstance(new, bool):
+        return float(old) == float(new)
+    return old == new
+
+
+def unchanged_fields_dropped(current: dict, fields: dict) -> dict:
+    """The PATCH fields that differ from the stored row. The edit form sends
+    every field it shows, and each one sent went into hand_fields, so an
+    untouched date became "hand-set" and was never checked again. Links and
+    the edit note are handled separately and always kept."""
+    keep = ("scenario_relevance", "edited_by")
+    return {k: v for k, v in fields.items() if k in keep or not _same_value(k, (current or {}).get(k), v)}
+
+
+def _merge_links_locked(db, event_id: int, incoming: list, who: str, now: str):
+    """Merge the editor's links into the row under a row lock, and record
+    scenario_relevance as hand-set. A read-merge-write without the lock lost
+    any link-judge write that landed in between. Returns the saved links, or
+    None when the row does not exist. Raises LinkRejectedError."""
+    import json
+    from sqlalchemy import text as sa_text
+    conn = db.facade._get_connection()
+    try:
+        row = conn.execute(sa_text("SELECT scenario_relevance FROM extracted_events WHERE id = :id FOR UPDATE"),
+                           {"id": event_id}).fetchone()
+        if row is None:
+            conn.rollback()
+            return None
+        stored = row[0]
+        if isinstance(stored, str):
+            stored = json.loads(stored or "[]")
+        merged = merge_link_patch(stored or [], incoming, who, now)
+        if merged != [x for x in (_norm_link(y) for y in (stored or [])) if x]:
+            conn.execute(sa_text(
+                "UPDATE extracted_events SET scenario_relevance = CAST(:links AS jsonb), "
+                "hand_fields = (SELECT COALESCE(jsonb_agg(DISTINCT f), '[]'::jsonb) FROM ("
+                "SELECT jsonb_array_elements_text(COALESCE(hand_fields, '[]'::jsonb)) AS f "
+                "UNION SELECT 'scenario_relevance') hf), updated_at = NOW() WHERE id = :id"),
+                {"links": json.dumps(merged), "id": event_id})
+        conn.commit()
+        return merged
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
 @router.patch("/api/forecast/brief/events/{event_id}")
 async def patch_brief_event(event_id: int, payload: _EventPatch):
     if not _editor_enabled():
         raise HTTPException(403, "disabled")
+    from datetime import datetime, timezone
     from app.database import get_database_instance
     db = get_database_instance()
     fields = {k: v for k, v in payload.model_dump().items() if v is not None}
-    return {"ok": True, "event": db.facade.patch_extracted_event(event_id, fields)}
+    current = db.facade.get_extracted_event(event_id)
+    if not current:
+        raise HTTPException(404, f"event {event_id} not found")
+    # Only the fields that changed are a hand edit (they go into hand_fields).
+    fields = unchanged_fields_dropped(current, fields)
+    # The default note is "editor", not "hand: …": a "hand" note reads as a
+    # review round that vouches for the whole row, and hand_fields already
+    # says which fields changed.
+    if any(k != "edited_by" for k in fields) and not fields.get("edited_by"):
+        fields["edited_by"] = "editor"
+    links_sent = "scenario_relevance" in fields
+    if links_sent:
+        who = str(fields.get("edited_by") or "editor").replace("hand:", "").strip() or "editor"
+        try:
+            links = _merge_links_locked(db, event_id, fields.pop("scenario_relevance"), who,
+                                        datetime.now(timezone.utc).isoformat())
+        except LinkRejectedError as e:
+            raise HTTPException(409, str(e))
+        if links is None:
+            raise HTTPException(404, f"event {event_id} not found")
+    if not links_sent and not any(k != "edited_by" for k in fields):
+        # Nothing changed: no hand edit to record.
+        return {"ok": True, "event": current}
+    _void_approval(current.get("cadence"), current.get("period_label"))
+    return {"ok": True, "event": db.facade.patch_extracted_event(event_id, fields, hand=True)}
 
 
 @router.delete("/api/forecast/brief/events/{event_id}")
-async def delete_brief_event(event_id: int):
+async def delete_brief_event(event_id: int, deleted_by: str | None = Query(None),
+                             reason: str | None = Query(None)):
     if not _editor_enabled():
         raise HTTPException(403, "disabled")
     from app.database import get_database_instance
     db = get_database_instance()
-    return {"ok": db.facade.delete_extracted_event(event_id)}
+    current = db.facade.get_extracted_event(event_id) or {}
+    # The delete leaves a tombstone so re-extraction cannot bring it back.
+    ok = db.facade.delete_extracted_event(event_id, deleted_by=deleted_by or "editor", reason=reason)
+    if ok:
+        _void_approval(current.get("cadence"), current.get("period_label"))
+    return {"ok": ok}

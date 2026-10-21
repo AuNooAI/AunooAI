@@ -18,58 +18,8 @@ def _topic_of(item):
     return a.get("topic") or "—"
 
 
-def _scenario_name(v: dict) -> str:
-    deck_info = (v.get("top_articles") or {}).get("deck_info") or {}
-    return deck_info.get("deck_scenario_name") or v.get("scenario_title") or "—"
-
-
-def _verdict_friendly(label: Optional[str]) -> str:
-    """Translate raw verdict labels to customer-friendly wording."""
-    if not label:
-        return "—"
-    return {
-        "Above baseline": "Strengthening",
-        "At baseline": "Stable",
-        "Below baseline": "Cooling",
-        "Done": "Resolved",
-    }.get(label, label)
-
-
-def _pct(n: Optional[float]) -> str:
-    if n is None:
-        return "—"
-    try:
-        return f"{float(n) * 100:+.2f}%"
-    except Exception:
-        return "—"
-
-
-def _consensus_drift_line(assessment: dict) -> str:
-    """Original vs recomputed consensus, averaged across deck scenarios."""
-    summary = assessment.get("summary") or {}
-    bc_per = ((summary.get("baseline_correction") or {}).get("per_scenario") or {})
-    verdicts = assessment.get("scenario_verdicts") or []
-    deck_pcts = []
-    live_pcts = []
-    for v in verdicts:
-        deck_info = (v.get("top_articles") or {}).get("deck_info") or {}
-        if deck_info.get("consensus_pct") is not None:
-            try:
-                deck_pcts.append(float(deck_info["consensus_pct"]))
-            except Exception:
-                pass
-        bc = bc_per.get(str(v.get("scenario_idx"))) or {}
-        if bc.get("recomputed_consensus_pct") is not None:
-            try:
-                live_pcts.append(float(bc["recomputed_consensus_pct"]))
-            except Exception:
-                pass
-    if not deck_pcts or not live_pcts:
-        return ""
-    deck_avg = sum(deck_pcts) / len(deck_pcts)
-    live_avg = sum(live_pcts) / len(live_pcts)
-    arrow = "→"
-    return f"Consensus drift: {deck_avg:.0f}% (original) {arrow} {live_avg:.0f}% (recomputed)"
+def _cell(text) -> str:
+    return str(text if text not in (None, "") else "—").replace("|", "\\|").replace("\n", " ")
 
 
 def _render_exec_summary(exec_summary: dict, period_label: str) -> str:
@@ -140,9 +90,6 @@ def _render_briefing(assessment: dict) -> str:
     parts = ["### Briefing Synthesis\n"]
     if headline:
         parts.append(f"*{headline}*\n")
-    drift = _consensus_drift_line(assessment)
-    if drift:
-        parts.append(f"_{drift}_\n")
 
     if tensions:
         parts.append("#### The Ecosystem at a Crossroads\n")
@@ -186,27 +133,55 @@ def _render_next_steps(assessment: dict) -> str:
     return "\n".join(parts)
 
 
-def _render_scenario_table(assessment: dict) -> str:
-    verdicts = [v for v in (assessment.get("scenario_verdicts") or [])
-                if v.get("verdict_label") != "Done"]
-    if not verdicts:
+def _render_scenario_table(rows: list) -> str:
+    """One line per scenario from the shared evidence rows
+    (wiley_evidence_state.scenario_rows), so the counts, the state and the
+    coverage match the deck and the HTML. No verdict, no net rate and no
+    consensus drift: the baselines are AI estimates unless measured."""
+    if not rows:
         return ""
-    bc_per = (((assessment.get("summary") or {}).get("baseline_correction") or {}).get("per_scenario") or {})
-    parts = ["### Scenario Verdicts\n"]
-    parts.append("| # | Scenario | Verdict | Net rate Δ | Supports | Contradicts |")
-    parts.append("|---|---|---|---|---|---|")
-    for v in verdicts:
-        idx = v.get("scenario_idx")
-        bc = bc_per.get(str(idx)) or {}
-        net = bc.get("net_rate")
-        net_s = _pct(net) if net is not None else "—"
-        name = _scenario_name(v).replace("|", "\\|")
-        verdict = _verdict_friendly(v.get("verdict_label"))
-        sup = v.get("supports") or 0
-        con = v.get("contradicts") or 0
-        parts.append(f"| {idx} | {name} | {verdict} | {net_s} | {sup} | {con} |")
+    parts = ["### Scenario Evidence\n"]
+    # "Counted from" says whether the counts are the evidence pack or the
+    # linked events; the cross-format check reads it back.
+    parts.append("| Scenario | Horizon | Evidence | Supporting | Challenging | Counted from | Search coverage "
+                 "| Baseline |")
+    parts.append("|---|---|---|---|---|---|---|---|")
+    for r in rows:
+        parts.append(f"| {_cell(r['scenario'])} | {_cell(r.get('horizon'))} | {_cell(r['label'])} | "
+                     f"{r['n_support']} | {r['n_challenge']} | {_cell(r.get('counts_label') or 'Linked events')} | "
+                     f"{_cell(r['coverage_short'])} | {_cell(r.get('basis_short'))} |")
+    parts.append("")
+    for r in rows:
+        line = f"- **{r['scenario']}.** {r['text']}"
+        if r.get("basis_text"):
+            line += f" Baseline: {r['basis_text']}."
+        parts.append(line)
     parts.append("")
     return "\n".join(parts)
+
+
+def _render_register(publication: dict) -> str:
+    """The scenario assessment register: one line per scenario, exactly as
+    the snapshot words it, so the cross-format check can read it back."""
+    from app.services.wiley_publication import register_lines
+    lines = register_lines(publication)
+    if not lines:
+        return ""
+    return "\n".join(["## Scenario assessments\n",
+                      "_The verified assessment of each scenario. Counts describe the evidence; "
+                      "they are not verdicts._\n"] + [f"- {ln}" for ln in lines] + [""])
+
+
+def _render_evidence_index(publication: dict) -> str:
+    """Each evidence id the register cites, resolved to its event, date,
+    source and passage, from the snapshot's frozen events."""
+    from app.services.wiley_evidence_state import evidence_index_lines
+    lines = evidence_index_lines(publication)
+    if not lines:
+        return ""
+    return "\n".join(["## Evidence index\n",
+                      "_Each evidence id the assessments cite, with its event, date, source and passage._\n"]
+                     + [f"- {ln}" for ln in lines] + [""])
 
 
 def _render_black_swans(eos: list) -> str:
@@ -280,13 +255,35 @@ def build_bundle_markdown(
     eos_per_topic: Optional[dict] = None,
     review_findings: Optional[list] = None,
     review_verdict: Optional[str] = None,
+    events_by_topic: Optional[dict] = None,
+    publication: Optional[dict] = None,
 ) -> bytes:
     """Render the bundle to markdown bytes (UTF-8).
 
     Same arguments as :func:`forecast_bundle_pptx.build_bundle_pptx` — the
     delivery service passes both through identical assessment / synth data.
+
+    ``events_by_topic`` is the gated event set the deck renders. The
+    scenario evidence table needs it; without it the table is left out
+    rather than printing counts of zero.
+
+    ``publication`` is the frozen publication snapshot (wiley_publication).
+    When given, the scenario rows come from it, not from counting events
+    here, and the scenario assessment register is printed.
     """
+    from app.services.wiley_evidence_state import scenario_rows
     synth = bundle_synthesis or {}
+    # A caller may pass the saved synthesis row or its payload; read the
+    # payload either way, as the deck and the HTML do.
+    synth = synth.get("payload") or synth
+    rows_by_topic: dict = {}
+    if publication is not None:
+        from app.services.wiley_publication import frozen_rows
+        for r in frozen_rows(publication):
+            rows_by_topic.setdefault(r["topic"], []).append(r)
+    elif events_by_topic is not None:
+        for r in scenario_rows(items, events_by_topic, synth.get("coverage") or {}):
+            rows_by_topic.setdefault(r["topic"], []).append(r)
     eos_per_topic = eos_per_topic or {}
     topics = [_topic_of(it) for it in items]
 
@@ -311,20 +308,27 @@ def build_bundle_markdown(
     blocks.append(_render_strategic_overview(synth.get("strategic_overview") or ""))
     blocks.append(_render_cross_cutting(synth.get("cross_cutting_themes") or []))
     blocks.append(_render_decision_framework(synth.get("executive_decision_framework") or []))
+    if publication is not None:
+        blocks.append(_render_register(publication))
+        blocks.append(_render_evidence_index(publication))
 
     # ── Per-topic ──
+    # The same per-topic figures the deck's headline slide reads.
+    from app.services.wiley_evidence_state import publication_headline, articles_analysed_text
+    _by_topic = publication_headline(publication, items).get("by_topic") or {}
     for assessment, _run, _prior in items:
         topic = assessment.get("topic") or "—"
         summary = assessment.get("summary") or {}
         assessed_at = summary.get("assessed_at") or assessment.get("assessed_at") or ""
-        evidence = assessment.get("evidence_count") or 0
+        _f = _by_topic.get(topic) or {}
+        analysed = articles_analysed_text(int(_f.get("articles") or 0), _f.get("articles_in_window"))
 
         blocks.append(
             f"\n---\n\n## {topic}\n\n"
-            f"_Assessed {assessed_at}  ·  {evidence} articles analysed_\n"
+            f"_Assessed {assessed_at}  ·  {analysed}_\n"
         )
         blocks.append(_render_briefing(assessment))
-        blocks.append(_render_scenario_table(assessment))
+        blocks.append(_render_scenario_table(rows_by_topic.get(topic) or []))
         blocks.append(_render_recommendations(assessment))
         blocks.append(_render_next_steps(assessment))
 

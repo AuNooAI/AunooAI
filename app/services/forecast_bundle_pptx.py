@@ -21,6 +21,7 @@ from pptx.enum.text import PP_ALIGN
 
 from app.compliance.ai_disclosure import pptx_set_marker as _ai_pptx_marker
 from app.services.report_branding import brand_eyebrow
+from app.services.wiley_evidence_state import articles_analysed, articles_analysed_text
 
 from app.services.forecast_pptx_export import (
     PINK, PINK_DEEP, WHITE, NAVY, SLATE_DARK, SLATE_MID, SLATE_LIGHT,
@@ -41,7 +42,7 @@ from app.services.forecast_pptx_export import (
     _add_executive_decision_framework_slide, _add_next_steps_slide,
     _add_executive_summary_letter_slide, _add_review_pending_banner_slide,
     _add_whats_changed_section_slide, _add_methodology_appendix_slide,
-    _add_expert_commentary_slide,
+    _add_expert_commentary_slide, _add_assessment_register_slides,
     _prior_baseline_for, _verdict_chip, _baseline_color, _customer_label,
 )
 
@@ -57,7 +58,31 @@ def _looks_like_keyword_salad(label: str) -> bool:
     return bool(_re.fullmatch(r"[a-z0-9][a-z0-9\-]*(?:,\s*[a-z0-9][a-z0-9\-]*){1,5}", s))
 
 
-def build_bundle_pptx(
+def emerging_fallback(items: list) -> list:
+    """The largest readable surprise cluster per topic, for "new on the
+    watch" when the analyst entered no emerging themes. Ties break on the
+    label so the pick does not depend on list order."""
+    out = []
+    for a, _r, _p in items or []:
+        cands = [s for s in (a.get("surprises") or [])
+                 if (s.get("label") or "").strip() and not _looks_like_keyword_salad(s.get("label"))]
+        cands.sort(key=lambda s: (-(s.get("size") or 0), (s.get("label") or "").strip()))
+        if cands:
+            out.append(f"{a.get('topic')}: {cands[0]['label'].strip()}")
+    return out
+
+
+def build_bundle_pptx(items: list, *, publication: Optional[dict] = None, **kw) -> bytes:
+    """See ``_build_bundle_pptx``. A render from a snapshot pins the
+    horizons chart's axis to the year the snapshot was frozen, so the bytes
+    do not change with the calendar."""
+    from app.services.wiley_three_horizons_viz import pinned_axis_year, snapshot_axis_year
+    year = snapshot_axis_year(publication) if publication is not None else None
+    with pinned_axis_year(year):
+        return _build_bundle_pptx(items, publication=publication, **kw)
+
+
+def _build_bundle_pptx(
     items: list,
     *,
     period_label: str,
@@ -70,6 +95,8 @@ def build_bundle_pptx(
     review_findings: Optional[list] = None,
     review_verdict: Optional[str] = None,
     template_path: Optional[str] = None,
+    coverage: Optional[dict] = None,
+    publication: Optional[dict] = None,
 ) -> bytes:
     """Build one PPTX deck spanning multiple topics.
 
@@ -103,6 +130,11 @@ def build_bundle_pptx(
         builder helper assumes index 6 is blank. The intro template at
         ``app/static_assets/topic_report_intro.pptx`` has been reordered to
         match.
+    publication
+        The frozen publication snapshot (wiley_publication). When given, every
+        scenario row, event list and coverage record comes from it, nothing is
+        counted or classified here, and each topic ends with its scenario
+        assessment register.
     """
     if template_path:
         prs = Presentation(template_path)
@@ -113,6 +145,16 @@ def build_bundle_pptx(
 
     topics = [(a.get("topic") or "—") for (a, _r, _p) in items]
     synth = bundle_synthesis or {}
+    # Search coverage per scenario, written by the directed search into the
+    # payload's "coverage" section. Passed explicitly or read from the payload.
+    if coverage is None:
+        coverage = (synth.get("payload") or synth).get("coverage") or {}
+    from app.services.wiley_evidence_state import scenario_rows
+    if publication is not None:
+        from app.services.wiley_publication import frozen_rows, frozen_row, register_lines
+        all_rows = frozen_rows(publication)
+    else:
+        all_rows = scenario_rows(items, events_by_topic or {}, coverage)
 
     # ── Front matter (cross-topic), in Wiley deck order ───────────────────
     _add_bundle_cover(prs, period_label, cadence, topics, updates_only=updates_only)
@@ -129,7 +171,8 @@ def build_bundle_pptx(
     _add_expert_commentary_slide(prs, synth.get("expert_commentary") or "", period_label)
     _add_cross_topic_exec_summary(prs, items, period_label, cadence,
                                   updates_only=updates_only,
-                                  events_by_topic=events_by_topic)
+                                  events_by_topic=events_by_topic,
+                                  coverage=coverage, rows=all_rows, publication=publication)
     _add_strategic_overview_slide(prs, period_label, synth.get("strategic_overview") or "")
     # "What's Changed" — the honest replacement for the Tracker scorecard.
     # Named events + scenario drift + emerging themes + press-attention
@@ -142,25 +185,24 @@ def build_bundle_pptx(
     # computed per topic, so the slide isn't sparse by default. Analyst
     # edits in the editor take precedence (this only fires when empty).
     if not wc.get("emerging"):
-        emerging = []
-        for a, _r, _p in items:
-            top = sorted((a.get("surprises") or []),
-                         key=lambda s: -(s.get("size") or 0))[:1]
-            for s in top:
-                lab = (s.get("label") or "").strip()
-                if lab and not _looks_like_keyword_salad(lab):
-                    emerging.append(f"{a.get('topic')}: {lab}")
-        wc["emerging"] = emerging[:5]
+        frozen = ((publication or {}).get("tallies") or {}).get("emerging_fallback")
+        wc["emerging"] = (list(frozen) if isinstance(frozen, list) else emerging_fallback(items))[:5]
+    _tallies = (publication.get("tallies") or {}) if publication is not None else None
     _add_whats_changed_section_slide(
         prs, wc,
         period_label=period_label,
         prior_period_label=_prior_period_label(period_label),
+        events_total=(_tallies.get("whats_changed_events_total") if _tallies is not None else None),
     )
-    _add_five_domains_summary_slide(prs, items)
+    _add_five_domains_summary_slide(prs, items, publication=publication)
     _add_black_swans_slide(prs, eos_per_topic or {})
-    _add_cross_cutting_themes_slide(prs, synth.get("cross_cutting_themes") or [], events_by_topic=events_by_topic)
+    _add_cross_cutting_themes_slide(prs, synth.get("cross_cutting_themes") or [], events_by_topic=events_by_topic,
+                                    theme_events=(publication.get("theme_events")
+                                                  if publication is not None else None),
+                                    theme_events_total=(_tallies.get("theme_events_total")
+                                                        if _tallies is not None else None))
     _add_executive_decision_framework_slide(prs, synth.get("executive_decision_framework") or [])
-    _add_bundle_toc(prs, items, updates_only=updates_only)
+    _add_bundle_toc(prs, items, updates_only=updates_only, publication=publication)
     # Three Horizons Overview sits immediately before the per-topic dive so the
     # framework is in the reader's head when they enter Topic 1 (and so the
     # cross-topic horizon map serves as the bridge from cross-cutting analysis
@@ -182,13 +224,45 @@ def build_bundle_pptx(
         # call site via events_for_scenario.
         topic_events = (events_by_topic or {}).get(assessment.get("topic")) or []
 
-        def _scenario_ev(v):
-            from app.services.wiley_event_extraction import events_for_scenario
-            name = ((v.get("top_articles") or {}).get("deck_info") or {}).get("deck_scenario_name") \
+        def _scenario_name(v):
+            return ((v.get("top_articles") or {}).get("deck_info") or {}).get("deck_scenario_name") \
                 or v.get("scenario_title") or ""
-            return events_for_scenario(topic_events, name)
 
-        _add_topic_divider(prs, assessment, forecast_run or {}, topic_idx=topic_idx)
+        def _scenario_ev(v):
+            if publication is not None:
+                r = frozen_row(publication, assessment.get("topic") or "—", _scenario_name(v)) or {}
+                return r.get("supporting") or [], r.get("challenging") or []
+            from app.services.wiley_event_extraction import events_for_scenario
+            return events_for_scenario(topic_events, _scenario_name(v))
+
+        def _scenario_cov(v):
+            if publication is not None:
+                r = frozen_row(publication, assessment.get("topic") or "—", _scenario_name(v)) or {}
+                return r.get("coverage")
+            from app.services.wiley_evidence_state import coverage_for, scenario_name_of
+            return coverage_for(coverage, assessment.get("topic") or "—", scenario_name_of(v))
+
+        _entries = {}
+        if publication is not None:
+            for _e in publication.get("scenarios") or []:
+                if str(_e.get("topic")).strip().lower() == str(assessment.get("topic") or "—").strip().lower():
+                    _entries[str(_e.get("scenario")).strip().lower()] = _e
+
+        def _entry(v):
+            return _entries.get(str(_scenario_name(v)).strip().lower())
+
+        _topic_rows = ([r for r in all_rows if r.get("topic") == assessment.get("topic")]
+                       if publication is not None else None)
+        # The topic's frozen tally (scenarios, not assessed), from the snapshot.
+        _tally = ((((publication.get("tallies") or {}).get("topics") or {}).get(assessment.get("topic") or "—")
+                   or {"scenarios": 0, "not_assessed": 0}) if publication is not None else None)
+
+        # The window ends at the protocol's as-of date, not the export date.
+        from app.services.wiley_evidence_state import window_as_of_dates
+        _as_of = window_as_of_dates([{"coverage": _scenario_cov(v)}
+                                     for v in (assessment.get("scenario_verdicts") or [])])
+        _add_topic_divider(prs, assessment, forecast_run or {}, topic_idx=topic_idx,
+                           window_end=_as_of[-1] if _as_of else None)
         # Open every topic section with its own Three Horizons chart so the
         # reader sees the H1/H2/H3 layout for THIS topic before diving into
         # the briefing + scenario detail. The cross-topic overview earlier in
@@ -196,7 +270,12 @@ def build_bundle_pptx(
         _add_topic_three_horizons_chart(prs, assessment, forecast_run or {}, topic_idx=topic_idx)
 
         if updates_only and prior:
-            diff = _diff_assessments(assessment, prior)
+            if publication is not None:
+                # Worked out before the freeze (wiley_publication).
+                diff = {"new_surprise_labels": set(((publication.get("new_surprise_labels") or {})
+                                                    .get(assessment.get("topic") or "—")) or [])}
+            else:
+                diff = _diff_assessments(assessment, prior)
 
             # The Tracker-era "gap analysis matrix" and per-scenario
             # "status changed" (flip-detail) slides are intentionally NOT
@@ -211,7 +290,8 @@ def build_bundle_pptx(
                 _conf, _ctr = _scenario_ev(v)
                 _add_scenario_slide(prs, v, bc_per.get(key),
                                     confirming_events=_conf, countering_events=_ctr,
-                                    topic=assessment.get("topic"))
+                                    topic=assessment.get("topic"),
+                                    coverage=_scenario_cov(v), assessment_entry=_entry(v))
 
             new_surprises = [
                 s for s in (assessment.get("surprises") or [])
@@ -223,7 +303,7 @@ def build_bundle_pptx(
                     _add_surprise_cluster_slide(prs, sur)
 
             # Narrative interpretation AFTER the data.
-            _add_key_insights_slide(prs, assessment, prior, events=topic_events)
+            _add_key_insights_slide(prs, assessment, prior, events=topic_events, rows=_topic_rows, tally=_tally)
             _add_strategic_recommendations_slide(prs, assessment)
             _add_next_steps_slide(prs, assessment)
         elif updates_only and not prior:
@@ -246,13 +326,14 @@ def build_bundle_pptx(
                 _conf, _ctr = _scenario_ev(v)
                 _add_scenario_slide(prs, v, bc_per.get(key),
                                     confirming_events=_conf, countering_events=_ctr,
-                                    topic=assessment.get("topic"))
+                                    topic=assessment.get("topic"),
+                                    coverage=_scenario_cov(v), assessment_entry=_entry(v))
             surprises = assessment.get("surprises") or []
             if surprises:
                 _add_surprises_divider(prs, surprises)
                 for sur in sorted(surprises, key=lambda s: -(s.get("size") or 0)):
                     _add_surprise_cluster_slide(prs, sur)
-            _add_key_insights_slide(prs, assessment, None, events=topic_events)
+            _add_key_insights_slide(prs, assessment, None, events=topic_events, rows=_topic_rows, tally=_tally)
             _add_strategic_recommendations_slide(prs, assessment)
             _add_next_steps_slide(prs, assessment)
         else:
@@ -265,17 +346,32 @@ def build_bundle_pptx(
                 _conf, _ctr = _scenario_ev(v)
                 _add_scenario_slide(prs, v, bc_per.get(key),
                                     confirming_events=_conf, countering_events=_ctr,
-                                    topic=assessment.get("topic"))
+                                    topic=assessment.get("topic"),
+                                    coverage=_scenario_cov(v), assessment_entry=_entry(v))
             surprises = assessment.get("surprises") or []
             if surprises:
                 _add_surprises_divider(prs, surprises)
                 for sur in sorted(surprises, key=lambda s: -(s.get("size") or 0)):
                     _add_surprise_cluster_slide(prs, sur)
 
-    # ── Back-of-deck methodology appendix (documents the calibration model
-    # + any collection data-quality caveat). Always present so the reader can
+        # Each topic closes with its scenario assessment register.
+        if publication is not None:
+            _add_assessment_register_slides(prs, register_lines(publication, assessment.get("topic") or "—"),
+                                            title=f"Scenario assessments — {assessment.get('topic') or '—'}")
+
+    # ── Back-of-deck methodology appendix (the descriptive evidence approach,
+    # the retrospective search and coverage, and any data-quality caveat). Always present so the reader can
     # trust and challenge the brief.
-    _add_methodology_appendix_slide(prs, data_quality_note=data_quality_note)
+    # Each evidence id the register slides cite, resolved to its event.
+    if publication is not None:
+        from app.services.wiley_evidence_state import evidence_index_lines
+        _add_assessment_register_slides(
+            prs, evidence_index_lines(publication), title="Evidence index", per_slide=6,
+            subtitle="Each evidence id the assessments cite, with its event, date, source and passage.")
+    from app.services.wiley_evidence_state import search_method_text
+    _rows = all_rows
+    _add_methodology_appendix_slide(
+        prs, data_quality_note=data_quality_note, search_text=search_method_text(_rows), rows=_rows)
 
     _ai_pptx_marker(prs)  # EU AI Act Art. 50 machine-readable marker
     buf = BytesIO()
@@ -284,155 +380,56 @@ def build_bundle_pptx(
     return buf.read()
 
 
-def _add_cross_topic_exec_summary(prs, items: list, period_label: str, cadence: str, *, updates_only: bool, events_by_topic: Optional[dict] = None):
-    """One-slide cross-topic executive summary.
+def _add_cross_topic_exec_summary(prs, items: list, period_label: str, cadence: str, *, updates_only: bool,
+                                  events_by_topic: Optional[dict] = None, coverage: Optional[dict] = None,
+                                  rows: Optional[list] = None, publication: Optional[dict] = None):
+    """One-slide cross-topic headline findings: neutral portfolio facts and
+    which scenarios have a verified assessment.
 
-    Mirrors the Feb 2026 Wiley deck slide 9. Aggregates over all topics: total
-    scenarios tracked, total flips this period, total new evidence articles,
-    total new unanticipated clusters, plus the single most consequential
-    movement across the whole portfolio.
+    With ``publication`` the lists come from the snapshot's scenario entries
+    (state first, then the key text the register prints), so a blocked,
+    missing or out-of-date assessment is listed as not assessed. Link counts
+    decide nothing here. Without a publication (the legacy path) the lists
+    are the descriptive evidence rows.
     """
     blank = prs.slide_layouts[6]
     slide = prs.slides.add_slide(blank)
-    sw = 10.0
 
     # Full-bleed soft teal background (matches Wiley exec summary)
     _add_bg_image(slide, WILEY_BG_SOFT)
 
-    # Title + subtitle. The subtitle clarifies whether this deck is a full
-    # 90-day review (default) or an updates-only diff against the prior
-    # snapshot — confusion on this point is a recurring user complaint.
     _text(slide, x=2.0, y=0.5, w=6.0, h=0.5, text="HEADLINE FINDINGS",
           font_size=22, bold=True, color=WILEY_NAVY, align=PP_ALIGN.CENTER)
     sub = f"AunooAI  ·  {period_label} quarterly intelligence briefing"
     _text(slide, x=2.0, y=1.05, w=6.0, h=0.3, text=sub,
           font_size=11, italic=True, color=WILEY_MUTED, align=PP_ALIGN.CENTER)
 
-    # Aggregate stats. The stats shown depend on which question the deck
-    # answers:
-    #   - Updates only mode → diff vs prior snapshot
-    #       Status changes  = # verdict_label flips between snapshots
-    #       New articles    = # URIs added since prior
-    #       Emerging        = # new unanticipated clusters since prior
-    #   - Full review mode → current vs original forecast
-    #       Status changes  = # scenarios off-baseline (cooling/strengthening)
-    #       Inconclusive    = # scenarios with no attribution
-    #       New articles    = # articles analysed in the assessment window
-    #       Emerging        = # unanticipated clusters in current snapshot
-    n_topics = len(items)
-    n_scenarios = 0
-    n_flips = 0
-    n_off_baseline = 0
-    n_inconclusive_full = 0
-    n_new_evidence = 0
-    n_new_clusters = 0
-    n_total_articles = 0
-    n_total_surprises = 0
-    biggest_mover = None  # (delta, topic, scenario_name, was, now)
-    no_prior_topics = []
-    for assessment, _run, prior in items:
-        active_verdicts = [
-            v for v in (assessment.get("scenario_verdicts") or [])
-            if v.get("verdict_label") != "Done"
-        ]
-        n_scenarios += len(active_verdicts)
-        n_total_articles += int(assessment.get("evidence_count") or 0)
-        n_total_surprises += len(assessment.get("surprises") or [])
+    # Neutral portfolio facts only. The Tracker-era status-change,
+    # off-baseline and biggest-mover figures were removed: they scored the
+    # scenarios as a back-test, which the customer rejected.
+    # One shared count (frozen tallies when the snapshot has them), so the
+    # deck and the Markdown cannot print different figures.
+    from app.services.wiley_evidence_state import publication_headline
+    figs = publication_headline(publication, items)
+    n_topics = int(figs.get("topics") or 0)
+    n_scenarios = int(figs.get("scenarios") or 0)
+    n_total_articles = int(figs.get("articles") or 0)
+    n_window_articles = int(figs.get("articles_in_window") or 0)
+    n_total_surprises = int(figs.get("emerging_themes") or 0)
 
-        bc_per = ((assessment.get("summary") or {}).get("baseline_correction") or {}).get("per_scenario") or {}
-        # Per-scenario baseline-corrected labels are the canonical "current
-        # status vs forecast" signal. "At baseline" = forecast on-track,
-        # everything else = movement worth surfacing.
-        for v in active_verdicts:
-            key = str(v.get("scenario_idx"))
-            bc_label = (bc_per.get(key) or {}).get("label")
-            if bc_label in ("Above baseline", "Below baseline"):
-                n_off_baseline += 1
-            elif bc_label in (None, "Inconclusive"):
-                # Distinguish attribution gaps from genuine on-baseline
-                # results. Inconclusive when the scenario has no
-                # supports/contradicts in the window.
-                if (v.get("supports") or 0) + (v.get("contradicts") or 0) == 0:
-                    n_inconclusive_full += 1
-
-        if not prior:
-            no_prior_topics.append(assessment.get("topic") or "—")
-            continue
-        diff = _diff_assessments(assessment, prior)
-        n_flips += len(diff.get("verdict_flips", {}))
-        n_new_evidence += len(diff.get("new_uris", []) or [])
-        n_new_clusters += len(diff.get("new_surprise_labels", []) or [])
-
-        prior_bc = ((prior.get("summary") or {}).get("baseline_correction") or {}).get("per_scenario") or {}
-        for v in active_verdicts:
-            key = str(v.get("scenario_idx"))
-            now_net = (bc_per.get(key) or {}).get("net_rate")
-            was_net = (prior_bc.get(key) or {}).get("net_rate")
-            if now_net is None or was_net is None:
-                continue
-            delta = now_net - was_net
-            if biggest_mover is None or abs(delta) > abs(biggest_mover[0]):
-                deck_info = (v.get("top_articles") or {}).get("deck_info") or {}
-                biggest_mover = (
-                    delta,
-                    assessment.get("topic"),
-                    deck_info.get("deck_scenario_name") or v.get("scenario_title"),
-                    (prior_bc.get(key) or {}).get("label"),
-                    (bc_per.get(key) or {}).get("label"),
-                )
-
-    # Pick the headline finding when there's no prior snapshot — the
-    # scenario with the largest absolute baseline-corrected net_rate
-    # across the bundle. Skips zero-attribution scenarios so the headline
-    # isn't a "Current 0%" measurement gap.
-    full_mode_headline = None
-    if not biggest_mover:
-        best_abs = -1.0
-        for assessment, _run, _prior in items:
-            bc_per = ((assessment.get("summary") or {}).get("baseline_correction") or {}).get("per_scenario") or {}
-            for v in (assessment.get("scenario_verdicts") or []):
-                if v.get("verdict_label") == "Done":
-                    continue
-                if (v.get("supports") or 0) + (v.get("contradicts") or 0) == 0:
-                    continue
-                key = str(v.get("scenario_idx"))
-                bc = bc_per.get(key) or {}
-                net = bc.get("net_rate")
-                if net is None:
-                    continue
-                if abs(net) > best_abs:
-                    best_abs = abs(net)
-                    deck_info = (v.get("top_articles") or {}).get("deck_info") or {}
-                    full_mode_headline = (
-                        net,
-                        assessment.get("topic"),
-                        deck_info.get("deck_scenario_name") or v.get("scenario_title"),
-                        bc.get("label"),
-                        v,
-                    )
-
-    # Centred white content card hosting all the synthesis — sized to fill
-    # the slide so the headline metrics + watch-list don't float in empty space.
     _rect(slide, x=0.6, y=1.5, w=8.8, h=3.75, fill=WILEY_CARD_BG)
     _rect(slide, x=0.6, y=1.5, w=0.08, h=3.75, fill=WILEY_TEAL)
 
-    # Stats row inside the card. Pairs differ by mode so the numbers map
-    # cleanly onto the deck's actual content (full review = vs-forecast,
-    # updates only = vs-prior-snapshot).
-    # Neutral portfolio facts only. The Tracker-era "Status changes",
-    # "Off-baseline", "Inconclusive" counts and the "biggest movement /
-    # confirmation Δ / now Strengthening vs forecast" headline were
-    # removed — they scored the futures-cone scenarios as a back-test,
-    # which the customer rejected. The Executive Summary letter (slide 2)
-    # carries the narrative read of the quarter.
     y_stats = 1.78
     pairs = [
         ("Topics",          str(n_topics),
          "strategic themes tracked this quarter"),
         ("Scenarios",       str(n_scenarios),
          "future scenarios under watch across all topics"),
+        # "N of M" when a run read a sample of its window (plan Step 6).
         ("Articles analysed", f"{n_total_articles:,}",
-         "news & research items processed since the last update"),
+         "news & research items processed since the last update"
+         + (f" (of {n_window_articles:,} in the window)" if n_window_articles > n_total_articles else "")),
         ("Emerging themes", str(n_total_surprises),
          "new patterns that weren't in the original forecast"),
     ]
@@ -448,62 +445,68 @@ def _add_cross_topic_exec_summary(prs, items: list, period_label: str, cadence: 
               text=desc, font_size=7.5, color=WILEY_MUTED, line_spacing=1.15)
         cx += cell_w
 
-    # ── Calibration: where consensus and evidence DIVERGE ─────────────
-    # The product's value is the divergence, not confirmation. Compute each
-    # trend's READ and surface the two high-value cells: high-consensus
-    # claims the evidence is NOT bearing out (the crowd may be wrong), and
-    # low-consensus outliers the evidence IS bearing out (signals missed).
-    from app.services.forecast_pptx_export import _calibration_read
-    from app.services.wiley_event_extraction import events_for_scenario
-
-    crowd_wrong, outliers_confirming = [], []
-    for assessment, _r, _p in items:
-        topic = assessment.get("topic") or "—"
-        t_events = (events_by_topic or {}).get(topic) or []
-        for v in (assessment.get("scenario_verdicts") or []):
-            if v.get("verdict_label") == "Done":
-                continue
-            deck_info = (v.get("top_articles") or {}).get("deck_info") or {}
-            name = deck_info.get("deck_scenario_name") or v.get("scenario_title") or "—"
-            basis = deck_info.get("consensus_pct")
-            conf, ctr = events_for_scenario(t_events, name)
-            _, category = _calibration_read(basis, len(conf), len(ctr))
-            if category == "crowd_wrong":
-                crowd_wrong.append(f"{topic} — {name}")
-            elif category == "outlier_confirming":
-                outliers_confirming.append(f"{topic} — {name}")
-
-    # Divider rule between the headline metrics and the watch-list.
     _rect(slide, x=0.9, y=3.02, w=inner_w, h=0.012, fill=RULE_GRAY)
 
     col_y = 3.2
+    half = inner_w / 2
+    body_y = col_y + 0.66
+
+    def _block(x, head, color, rs, total, line, n_rs=None):
+        # ``n_rs``: the frozen count of ``rs`` on the publication path.
+        n_rs = len(rs) if n_rs is None else n_rs
+        shown = rs[:4]
+        cut = f"  (showing {len(shown)} of {n_rs})" if n_rs > len(shown) else ""
+        _text(slide, x=x, y=body_y, w=half-0.2, h=0.44,
+              text=f"{head} — {n_rs} of {total} scenarios{cut}",
+              font_size=9.5, bold=True, color=color, line_spacing=1.05)
+        body = [line(r) for r in shown] or ["None this quarter"]
+        _text(slide, x=x, y=body_y+0.46, w=half-0.2, h=0.86,
+              text="\n".join(f"• {b}" for b in body),
+              font_size=9, color=WILEY_BODY, line_spacing=1.3)
+
+    if publication is not None:
+        from app.services.wiley_publication import STATE_WORDS
+        entries = list(publication.get("scenarios") or [])
+        assessed = [e for e in entries if e.get("state") in ("ready", "qualified")]
+        # Ready before qualified; then the order the register prints.
+        assessed.sort(key=lambda e: 0 if e.get("state") == "ready" else 1)
+        not_assessed = [e for e in entries if e.get("state") not in ("ready", "qualified")]
+        _text(slide, x=0.9, y=col_y, w=inner_w, h=0.22,
+              text="WHAT TO WATCH THIS QUARTER", font_size=10, bold=True, color=WILEY_NAVY)
+        _text(slide, x=0.9, y=col_y+0.24, w=inner_w, h=0.34,
+              text="Which scenarios have a verified assessment this quarter and which do not. The "
+                   "assessment register at the end of each topic gives the state, the evidence counts, "
+                   "the coverage and the reason for every scenario.",
+              font_size=8.5, italic=True, color=WILEY_MUTED, line_spacing=1.2)
+
+        def _item(e):
+            return f"{e.get('topic')} — {e.get('scenario')}: {STATE_WORDS.get(e.get('state'), 'Assessment blocked')}"
+        # The figures were frozen with the snapshot (tallies); nothing is counted here.
+        tall = (publication.get("tallies") or {}).get("all") or {}
+        _block(0.9, "Verified assessments", WILEY_TEAL, assessed, int(tall.get("scenarios") or 0), _item,
+               n_rs=int(tall.get("assessed") or 0))
+        _block(0.9+half, "Not assessed (blocked, missing or out of date)", AMBER_DEEP, not_assessed,
+               int(tall.get("scenarios") or 0), _item, n_rs=int(tall.get("not_assessed") or 0))
+        return
+
+    # Legacy path (no publication): the descriptive evidence rows.
+    from app.services.wiley_evidence_state import scenario_rows, COVERAGE_SHORT
+    if rows is None:
+        rows = scenario_rows(items, events_by_topic, coverage)
+    challenged = [r for r in rows if r["state"] in ("challenging", "both")]
+    empty = [r for r in rows if r["state"] == "none"]
     _text(slide, x=0.9, y=col_y, w=inner_w, h=0.22,
           text="WHAT TO WATCH THIS QUARTER",
           font_size=10, bold=True, color=WILEY_NAVY)
     _text(slide, x=0.9, y=col_y+0.24, w=inner_w, h=0.34,
-          text="We compare what most expert sources expect with what the news is actually "
-               "showing. The two gaps below are where the prevailing view and the real-world "
-               "evidence don't yet match — usually the most useful thing to know.",
+          text="Where evidence against a scenario has been collected, and where nothing has "
+               "been collected yet. Counts describe what was found; they are not verdicts. "
+               "Each scenario's evidence slide shows its search coverage.",
           font_size=8.5, italic=True, color=WILEY_MUTED, line_spacing=1.2)
-
-    half = inner_w / 2
-    body_y = col_y + 0.66
-    # Left: widely expected, but events haven't confirmed it.
-    _text(slide, x=0.9, y=body_y, w=half-0.2, h=0.44,
-          text="Most expect this — but it isn't happening yet",
-          font_size=9.5, bold=True, color=AMBER_DEEP, line_spacing=1.05)
-    lw = crowd_wrong or ["No clear gap this quarter"]
-    _text(slide, x=0.9, y=body_y+0.46, w=half-0.2, h=0.86,
-          text="\n".join(f"• {x}" for x in lw[:4]),
-          font_size=9, color=WILEY_BODY, line_spacing=1.3)
-    # Right: few expected it, but the evidence is starting to back it.
-    _text(slide, x=0.9+half, y=body_y, w=half-0.2, h=0.44,
-          text="Few expected this — but it's starting to happen",
-          font_size=9.5, bold=True, color=GREEN_DEEP, line_spacing=1.05)
-    rw = outliers_confirming or ["No clear gap this quarter"]
-    _text(slide, x=0.9+half, y=body_y+0.46, w=half-0.2, h=0.86,
-          text="\n".join(f"• {x}" for x in rw[:4]),
-          font_size=9, color=WILEY_BODY, line_spacing=1.3)
+    _block(0.9, "Challenging observations collected", AMBER_DEEP, challenged, len(rows),
+           lambda r: f"{r['topic']} — {r['scenario']} ({r['n_challenge']} challenging, {r['n_support']} supporting)")
+    _block(0.9+half, "No observations collected yet", SLATE_MID, empty, len(rows),
+           lambda r: f"{r['topic']} — {r['scenario']} ({COVERAGE_SHORT[r['coverage_status']].lower()})")
 
 
 def _add_three_horizons_overview(prs, items: list, *, updates_only: bool):
@@ -718,7 +721,7 @@ def _add_no_prior_stub_slide(prs, assessment: dict):
     line = (
         f"Forecast generated {_short_date(summary.get('forecast_generated_at') or '')}    ·    "
         f"Assessed {_short_date(summary.get('assessed_at') or assessment.get('assessed_at'))}    ·    "
-        f"{assessment.get('evidence_count') or 0} articles analysed"
+        f"{articles_analysed_text(*articles_analysed(assessment))}"
     )
     _text(slide, x=0.5, y=4.4, w=sw-1.0, h=0.3, text=line,
           font_size=9.5, italic=True, color=WILEY_MUTED, align=PP_ALIGN.CENTER)
@@ -768,7 +771,7 @@ def _add_bundle_cover(prs, period_label: str, cadence: str, topics: list, *, upd
     _add_brand_mark(slide, x=8.9, y=0.3, w=0.7, h=0.6)
 
 
-def _add_bundle_toc(prs, items: list, *, updates_only: bool):
+def _add_bundle_toc(prs, items: list, *, updates_only: bool, publication: Optional[dict] = None):
     blank = prs.slide_layouts[6]
     slide = prs.slides.add_slide(blank)
     sw = 10.0
@@ -781,16 +784,19 @@ def _add_bundle_toc(prs, items: list, *, updates_only: bool):
                "ledgers, emerging themes, Key Insights, Recommendations and Next Steps.",
           font_size=9.5, italic=True, color=WILEY_MUTED)
 
+    # Counts come from the frozen register when there is one, as on the
+    # Headline Findings slide; nothing is counted here.
+    from app.services.wiley_evidence_state import publication_headline
+    by_topic = publication_headline(publication, items).get("by_topic") or {}
     y = 1.18
     row_h = 0.58  # six rows must clear the Horizons legend at y=5.28 (16 Oct 2026 review, F05)
     for i, (assessment, _run, _prior) in enumerate(items, 1):
         topic = assessment.get("topic") or "—"
-        n_scenarios = len([
-            v for v in (assessment.get("scenario_verdicts") or [])
-            if v.get("verdict_label") != "Done"
-        ])
-        n_surprises = len(assessment.get("surprises") or [])
-        evidence = assessment.get("evidence_count") or 0
+        figs = by_topic.get(topic) or {}
+        n_scenarios = int(figs.get("scenarios") or 0)
+        n_surprises = int(figs.get("emerging_themes") or 0)
+        _n, _m = int(figs.get("articles") or 0), figs.get("articles_in_window")
+        evidence = f"{_n:,} of {_m:,}" if _m and _m > _n else f"{_n:,}"
         # Plain-English one-liner so a cold reader grasps the topic's scope —
         # the briefing headline is the writer's own summary of the topic.
         desc = (((assessment.get("summary") or {}).get("topic_briefing") or {})
@@ -851,7 +857,8 @@ def _days_between(earlier, later) -> Optional[int]:
     return (b - a).days
 
 
-def _add_topic_divider(prs, assessment: dict, forecast_run: dict, *, topic_idx: Optional[int] = None):
+def _add_topic_divider(prs, assessment: dict, forecast_run: dict, *, topic_idx: Optional[int] = None,
+                       window_end: Optional[str] = None):
     """Per-topic section divider — mirrors Wiley deck slide 19. Full-bleed
     soft-teal background with the topic name large and centred, framed by a
     navy band so it reads as a chapter break."""
@@ -897,10 +904,13 @@ def _add_topic_divider(prs, assessment: dict, forecast_run: dict, *, topic_idx: 
     if age_days is not None and age_days >= 30:
         assessed_label += f" ({age_days}d earlier)"
     parts.append(assessed_label)
-    # Evidence window: events run from the forecast date to the export date.
+    # Evidence window: from the forecast date to the as-of date in the search
+    # protocol. With no protocol there is no fixed end, so none is printed.
     if forecast_at:
-        from datetime import datetime as _dt
-        parts.append(f"Evidence window {_short_date(forecast_at)} to {_short_date(_dt.now().isoformat())}")
+        if window_end:
+            parts.append(f"Evidence window {_short_date(forecast_at)} to {_short_date(window_end)}")
+        else:
+            parts.append(f"Evidence since {_short_date(forecast_at)}")
     line = "    ·    ".join(parts)
     _text(slide, x=0.5, y=3.85, w=sw-1.0, h=0.3, text=line,
           font_size=12, italic=True, color=WILEY_MUTED, align=PP_ALIGN.CENTER)

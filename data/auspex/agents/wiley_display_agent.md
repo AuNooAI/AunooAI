@@ -3,7 +3,7 @@ name: wiley_display_agent
 category: wiley_bundle_supervisor
 description: Writes the one-sentence version of a briefing tension that the synthesis slide shows when the full body is too long for its panel. Uses only the body's facts; the body stays in the slide notes.
 type: agent
-version: 1.0.3
+version: 1.0.4
 model_config:
   model: claude-sonnet-5-5
   temperature: 0.2
@@ -38,9 +38,12 @@ Rules:
   a biosimilar"). No gloss the body does not make ("sidestepping
   appropriations"), no plural for a single event, no verb stronger than the
   body's.
-- Keep the body's hedges: a scenario the body calls too early, unconfirmed
-  or lacking events stays that way ("no judged practical-application
-  event"); a causal link the body poses as a question stays a question.
+- Keep the body's hedges in evidence terms: a scenario with no observations,
+  or observations in one direction only, stays that way ("no supporting or
+  challenging observations collected"). Never use the old status labels
+  (holding, too early, unconfirmed, leaning, contested, in doubt); the
+  review blocks them. A causal link the body poses as a question stays a
+  question.
 - Plain business language. No "crisis", "severe", "aggressive", "alarming",
   "catastrophic", "collapse", "compromised".
 

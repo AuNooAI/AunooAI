@@ -176,6 +176,10 @@ async def lifespan(app: FastAPI):
         # and Wiley candidate scheduler self-gate on their env flags (the task
         # exits immediately when the flag is unset), so they're always safe to
         # schedule here.
+        # A validation copy of a site (the Wiley pilot) must not collect,
+        # enrich or schedule anything with the live site's keys: this switch
+        # leaves every background task unscheduled. Default: on.
+        _tasks_on = (os.getenv("AUNOO_BACKGROUND_TASKS", "1") or "1").strip().lower() not in ("0", "false", "no", "off")
         _BACKGROUND_TASKS = [
             ("app.utils.event_loop_monitor", "run_event_loop_monitor", 3, "event-loop monitor"),
             ("app.tasks.keyword_monitor", "run_keyword_monitor", 5, "keyword monitor"),
@@ -186,6 +190,7 @@ async def lifespan(app: FastAPI):
             ("app.tasks.timeline_task", "run_timeline_task", 30, "timeline mementos"),
             ("app.tasks.forecast_tracker_monitor", "run_forecast_tracker_monitor", 30, "forecast tracker monitor"),
             ("app.tasks.wiley_candidate_scheduler", "run_wiley_candidate_scheduler", 45, "Wiley candidate scheduler"),
+            ("app.tasks.wiley_evidence_monitor", "run_wiley_evidence_monitor", 300, "Wiley evidence monitor"),  # runs only for a quarterly bundle that has evidence protocols; WILEY_EVIDENCE_MONITOR_ENABLED=0 turns it off
             ("app.tasks.foresight_refresh", "run_foresight_refresh", 120, "foresight refresh"),
         ]
         # Retry sweep for quarantined_config / enrichment_failed articles
@@ -202,7 +207,9 @@ async def lifespan(app: FastAPI):
         if (os.getenv("ANALYSIS_CACHE_CLEANUP_ENABLED", "1") or "1").strip().lower() not in ("0", "false", "no", "off"):
             _BACKGROUND_TASKS.append(
                 ("app.tasks.analysis_cache_cleanup", "run_analysis_cache_cleanup", 600, "analysis cache cleanup"))
-        for _mod, _func, _delay, _label in _BACKGROUND_TASKS:
+        if not _tasks_on:
+            logger.warning("AUNOO_BACKGROUND_TASKS=0: no background task is scheduled on this site")
+        for _mod, _func, _delay, _label in (_BACKGROUND_TASKS if _tasks_on else []):
             _schedule_background_task(_mod, _func, _delay, _label)
 
         # Background-task workers only exist inside the process that started
@@ -218,7 +225,7 @@ async def lifespan(app: FastAPI):
         # Dynamically schedule background tasks for enabled analysis modules
         from app.core.modules import get_enabled_modules
 
-        for module in get_enabled_modules():
+        for module in (get_enabled_modules() if _tasks_on else []):
             if module.task_module and module.task_function:
                 _schedule_background_task(
                     module.task_module, module.task_function,

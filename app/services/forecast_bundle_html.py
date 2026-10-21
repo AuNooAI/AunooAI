@@ -2,12 +2,13 @@
 
 Produces ONE standalone .html file — all CSS + JS + data inlined, no external
 requests — so it's emailable and archivable exactly like the PPTX/DOCX, but
-explorable: a consensus×evidence calibration matrix you click into per-trend
-evidence ledgers, an events explorer with source links, and the exec summary.
+explorable: an evidence grid (baseline band × evidence state) you click into
+per-trend evidence ledgers, an events explorer with source links, and the exec
+summary.
 
-Same inputs as ``forecast_bundle_pptx.build_bundle_pptx`` (reuses the same
-``_calibration_read`` + ``events_for_scenario`` so the HTML and the deck tell
-the identical story). Consumed by ``wiley_delivery_service.generate_bundle_html``
+Same inputs as ``forecast_bundle_pptx.build_bundle_pptx``. Both read the same
+rows from ``wiley_evidence_state.scenario_rows``, so the HTML and the deck show
+the same counts and coverage states. Consumed by ``wiley_delivery_service.generate_bundle_html``
 and ``GET /api/forecast/deliverables/bundle.html``.
 """
 from __future__ import annotations
@@ -26,63 +27,62 @@ def _esc(s) -> str:
     return html.escape(str(s) if s is not None else "")
 
 
-def _build_report_data(items, *, period_label, cadence, bundle_synthesis,
-                       events_by_topic, data_quality_note) -> dict:
-    """Assemble the JSON the page renders from. One trend = one scenario."""
-    from app.services.forecast_pptx_export import _calibration_read
-    from app.services.wiley_event_extraction import events_for_scenario
+def _magnitude(e) -> Optional[str]:
+    # A snapshot stores a Decimal as a string; either reads as a number here.
+    try:
+        v = float(e.get("magnitude_value"))
+    except (TypeError, ValueError):
+        return None
+    return f"{v:g} {e.get('magnitude_unit') or ''}".strip()
 
-    synth = bundle_synthesis or {}
-    payload = synth.get("payload") or synth  # tolerate either shape
-    events_by_topic = events_by_topic or {}
 
-    def _ev_dict(e):
-        return {
-            "actor": e.get("actor"), "action": e.get("action"),
-            "subject": e.get("subject"),
-            "magnitude": (f"{e['magnitude_value']:g} {e.get('magnitude_unit') or ''}".strip()
-                          if e.get("magnitude_value") is not None else None),
-            "date": (str(e.get("event_date"))[:10] if e.get("event_date") else None),
-            "sources": e.get("source_urls") or [],
-            "confidence": e.get("confidence"),
-            "state": e.get("event_state"),
-            "date_basis": e.get("date_basis"),
-        }
+def _ev_dict(e):
+    from app.services.wiley_evidence_state import evidence_label
+    return {
+        # The id the assessment's argument cites ("E412").
+        "id": evidence_label(e),
+        "actor": e.get("actor"), "action": e.get("action"),
+        "subject": e.get("subject"),
+        "magnitude": _magnitude(e),
+        "date": (str(e.get("event_date"))[:10] if e.get("event_date") else None),
+        "sources": e.get("source_urls") or [],
+        "confidence": e.get("confidence"),
+        "state": e.get("event_state"),
+        "date_basis": e.get("date_basis"),
+        # False for a report whose source text nobody checked; the page
+        # labels it so (wiley_event_extraction.source_checked).
+        "checked": _checked(e),
+    }
 
-    trends = []
-    for assessment, _run, _prior in items:
-        topic = assessment.get("topic") or "—"
-        t_events = events_by_topic.get(topic) or []
-        for v in (assessment.get("scenario_verdicts") or []):
-            if v.get("verdict_label") == "Done":
-                continue
-            deck_info = (v.get("top_articles") or {}).get("deck_info") or {}
-            name = deck_info.get("deck_scenario_name") or v.get("scenario_title") or "—"
-            basis = deck_info.get("consensus_pct")
-            conf, ctr = events_for_scenario(t_events, name)
-            read_text, category = _calibration_read(basis, len(conf), len(ctr))
-            trends.append({
-                "topic": topic,
-                "scenario": name,
-                "horizon": (v.get("horizon_type") or "").upper(),
-                "basis_pct": (round(float(basis), 1) if isinstance(basis, (int, float)) else None),
-                "primary_signal": deck_info.get("primary_signal") or "",
-                "n_confirm": len(conf),
-                "n_counter": len(ctr),
-                "read": read_text,
-                "category": category,
-                # Every judged record, so a drawer that says "Confirming (10)"
-                # lists ten (eleventh review, 17 Oct 2026: six of ten were
-                # exported and the drawer counted the six).
-                "confirming": [_ev_dict(e) for e in conf],
-                "countering": [_ev_dict(e) for e in ctr],
-            })
 
-    # All deck-included events for the explorer (deduped, period-scoped already).
+def _checked(e) -> Optional[bool]:
+    try:
+        from app.services.wiley_event_extraction import source_checked
+        return bool(source_checked(e))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def safe_json_for_script(data) -> str:
+    """JSON that cannot end its <script> element: every '<' becomes \\u003c,
+    which JSON.parse reads back as '<'. Event text comes from scraped
+    articles, so a '</script>' in it must not close the block."""
+    return json.dumps(data, default=str).replace("<", "\\u003c")
+
+
+def explorer_events(events_by_topic: dict) -> list:
+    """The events explorer's list. A row held for review or merged into
+    another is left out, the rule the evidence slides and What's Changed
+    apply (held_for_review), and repeated rows show once. The publication
+    snapshot computes this at freeze time; a render from the snapshot only
+    reads it."""
+    from app.services.wiley_event_extraction import held_for_review
     all_events = []
     seen = set()
-    for topic, evs in events_by_topic.items():
+    for topic, evs in (events_by_topic or {}).items():
         for e in evs:
+            if held_for_review(e) or e.get("merged_into"):
+                continue
             key = (e.get("actor"), e.get("action"), e.get("subject"), str(e.get("event_date")))
             if key in seen:
                 continue
@@ -91,6 +91,68 @@ def _build_report_data(items, *, period_label, cadence, bundle_synthesis,
             d["topic"] = topic
             all_events.append(d)
     all_events.sort(key=lambda e: e.get("date") or "", reverse=True)
+    return all_events
+
+
+def _build_report_data(items, *, period_label, cadence, bundle_synthesis,
+                       events_by_topic, data_quality_note, coverage=None, publication=None) -> dict:
+    """Assemble the JSON the page renders from. One trend = one scenario.
+
+    With ``publication`` (the frozen snapshot) the rows and the explorer
+    events are read from it; nothing is counted or de-duplicated here."""
+    from app.services.wiley_evidence_state import scenario_rows
+
+    synth = bundle_synthesis or {}
+    payload = synth.get("payload") or synth  # tolerate either shape
+    events_by_topic = events_by_topic or {}
+    if coverage is None:
+        coverage = payload.get("coverage") or {}
+
+    if publication is not None:
+        from app.services.wiley_publication import frozen_rows
+        rows = frozen_rows(publication)
+    else:
+        rows = scenario_rows(items, events_by_topic, coverage)
+    trends = []
+    for r in rows:
+        trends.append({
+            "topic": r["topic"],
+            "scenario": r["scenario"],
+            "horizon": r["horizon"],
+            "basis_pct": r["basis_pct"],
+            "basis_kind": r["basis_kind"],
+            # Only a measured share says "N% of sources"; see basis_text.
+            "basis_text": r["basis_text"],
+            "basis_short": r["basis_short"],
+            "primary_signal": r["deck_info"].get("primary_signal") or "",
+            "n_support": r["n_support"],
+            "n_challenge": r["n_challenge"],
+            # What the chip's counts count; legacy rows count linked events.
+            "counts_basis": r.get("counts_basis") or "linked_events",
+            "counts_label": r.get("counts_label") or "Linked events",
+            "state": r["state"],
+            "label": r["label"],
+            "text": r["text"],
+            "coverage_status": r["coverage_status"],
+            "coverage_short": r["coverage_short"],
+            "search_timing": r["search_timing"],
+            "coverage_label": r["coverage_label"],
+            "coverage_limits": r["coverage_limits"],
+            "window_as_of": (((r.get("coverage") or {}).get("window") or {}).get("as_of")
+                             if isinstance((r.get("coverage") or {}).get("window"), dict) else None),
+            # Every judged record, so a drawer that says "Supporting (10)"
+            # lists ten (eleventh review, 17 Oct 2026: six of ten were
+            # exported and the drawer counted the six).
+            "supporting": [_ev_dict(e) for e in r["supporting"]],
+            "challenging": [_ev_dict(e) for e in r["challenging"]],
+            # Linked events whose source text nobody checked, listed apart.
+            "supporting_unchecked": [_ev_dict(e) for e in r.get("supporting_unchecked") or []],
+            "challenging_unchecked": [_ev_dict(e) for e in r.get("challenging_unchecked") or []],
+        })
+
+    # All deck-included events for the explorer.
+    all_events = (list(publication.get("explorer_events") or []) if publication is not None
+                  else explorer_events(events_by_topic))
 
     per_topic = []
     for assessment, _run, _prior in items:
@@ -115,6 +177,9 @@ def _build_report_data(items, *, period_label, cadence, bundle_synthesis,
         "decision_framework": payload.get("executive_decision_framework") or [],
         "whats_changed": payload.get("whats_changed") or {},
         "trends": trends,
+        # With a publication the trend state is the verified assessment's
+        # state, and the grid's columns follow it.
+        "assessment_states": publication is not None,
         "events": all_events,
         "per_topic": per_topic,
     }
@@ -134,25 +199,16 @@ main{max-width:1100px;margin:0 auto;padding:28px 40px 80px}
 section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px 24px;margin:18px 0;box-shadow:0 1px 2px rgba(0,0,0,.03)}
 h2{margin:0 0 4px;font-size:20px;color:var(--navy)}
 .section-sub{color:var(--muted);font-size:13px;margin:0 0 16px}
-/* calibration matrix — explicit 3-col × (header+2) grid so the 2×2 can't
-   mis-place (auto-flow + a spanning axis label was scrambling the quadrants) */
-.matrix{display:grid;grid-template-columns:92px 1fr 1fr;grid-template-rows:26px 1fr 1fr 1fr;gap:8px;align-items:stretch}
-.m-colhead{grid-row:1;align-self:end;text-align:center;font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.05em;text-transform:uppercase}
-.m-colhead.thin{grid-column:2}.m-colhead.conf{grid-column:3}
+/* evidence grid: rows are the baseline band at forecast time, columns the
+   evidence state. Built by JS so the grid can't mis-place a trend. */
+.matrix{display:grid;grid-template-columns:110px repeat(4,1fr);gap:8px;align-items:stretch}
+.m-colhead{align-self:end;text-align:center;font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.05em;text-transform:uppercase}
 .rowlabel{font-weight:700;color:var(--muted);font-size:12px;display:flex;align-items:center;justify-content:center;text-align:center}
-.rowlabel.hi{grid-row:2;grid-column:1}.rowlabel.mid{grid-row:3;grid-column:1}.rowlabel.lo{grid-row:4;grid-column:1}
-.cell{border:1px dashed var(--line);border-radius:10px;padding:12px;min-height:150px}
-.cell h4{margin:0 0 8px;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
-.cell.hot{background:#fff7ed;border-color:#fdba74}
-.cell.gold{background:#ecfdf5;border-color:#6ee7b7}
-#cell-hi-thin{grid-row:2;grid-column:2}#cell-hi-conf{grid-row:2;grid-column:3}
-#cell-mid-thin{grid-row:3;grid-column:2}#cell-mid-conf{grid-row:3;grid-column:3}
-#cell-lo-thin{grid-row:4;grid-column:2}#cell-lo-conf{grid-row:4;grid-column:3}
+.cell{border:1px dashed var(--line);border-radius:10px;padding:10px;min-height:90px}
 .chip{display:inline-block;margin:3px 4px 3px 0;padding:5px 10px;border-radius:16px;font-size:12.5px;cursor:pointer;border:1px solid var(--line);background:#fff;transition:.12s}
 .chip:hover{border-color:var(--pink);box-shadow:0 1px 4px rgba(214,52,108,.2)}
 .chip .dot{font-size:11px;margin-right:4px}
-.chip.crowd_wrong{border-color:#fdba74;background:#fff7ed}
-.chip.outlier_confirming{border-color:#6ee7b7;background:#ecfdf5}
+.chip.cov-not_run,.chip.cov-not_recorded,.chip.cov-incomplete{border-style:dashed}
 /* ledger panel */
 #ledger{position:fixed;top:0;right:0;width:min(520px,92vw);height:100vh;background:#fff;border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.12);transform:translateX(100%);transition:.22s;overflow-y:auto;z-index:50}
 #ledger.open{transform:none}
@@ -160,10 +216,8 @@ h2{margin:0 0 4px;font-size:20px;color:var(--navy)}
 #ledger .lhead .x{float:right;cursor:pointer;font-size:22px;line-height:1;opacity:.8}
 #ledger .lbody{padding:18px 22px}
 .basis{font-weight:700;color:var(--pink-d)}
-.read{padding:10px 12px;border-radius:8px;font-weight:600;margin:12px 0}
-.read.crowd_wrong{background:#fff7ed;color:#9a3412}.read.outlier_confirming{background:#ecfdf5;color:#065f46}
-.read.holding,.read.leaning{background:#f1f5f9;color:#334155}.read.doubt{background:#fef2f2;color:#991b1b}
-.read.noise,.read.early,.read.contested{background:#f8fafc;color:#64748b}
+.read{padding:10px 12px;border-radius:8px;font-weight:600;margin:12px 0;background:#f1f5f9;color:#334155}
+.read.none{background:#f8fafc;color:#64748b}
 .evgrp{margin:14px 0}.evgrp h5{margin:0 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
 .evgrp.c h5{color:var(--green)}.evgrp.x h5{color:var(--pink-d)}
 .ev{border-left:3px solid var(--line);padding:6px 10px;margin:6px 0;background:#fafafa;border-radius:0 6px 6px 0;font-size:13.5px}
@@ -183,12 +237,11 @@ h2{margin:0 0 4px;font-size:20px;color:var(--navy)}
 details.method{margin-top:18px}details.method summary{cursor:pointer;font-weight:600;color:var(--muted)}
 .topic-block{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
 .muted{color:var(--muted)} .small{font-size:12.5px}
-/* print-only linear calibration (built by JS, hidden on screen) */
+/* print-only linear evidence list (built by JS, hidden on screen) */
 .print-only{display:none}
 .pcard{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0}
 .phead{font-weight:700;color:var(--navy)}
 .pgrouphead{margin:16px 0 4px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-.pgrouphead.hot{color:var(--amber)} .pgrouphead.gold{color:var(--green)}
 /* ===== PRINT / PDF ===== An interactive screen layout (CSS-grid matrix +
    fixed click-drawer) shatters across page breaks, so for print we hide the
    interactive bits and show a linear, paginate-safe rendering with every
@@ -208,21 +261,47 @@ details.method{margin-top:18px}details.method summary{cursor:pointer;font-weight
 """
 
 
-def _matrix_cell_trends(trends, want_categories):
-    out = [t for t in trends if t["category"] in want_categories]
-    return out
-
-
 def build_bundle_html(items, *, period_label, cadence, updates_only=False,
                       bundle_synthesis=None, eos_per_topic=None,
                       events_by_topic=None, data_quality_note=None,
-                      review_findings=None, review_verdict=None) -> bytes:
+                      review_findings=None, review_verdict=None, coverage=None, publication=None) -> bytes:
     data = _build_report_data(
         items, period_label=period_label, cadence=cadence,
         bundle_synthesis=bundle_synthesis, events_by_topic=events_by_topic,
-        data_quality_note=data_quality_note,
+        data_quality_note=data_quality_note, coverage=coverage, publication=publication,
     )
-    data_json = json.dumps(data, default=str)
+    # The scenario assessment register, server-rendered (no script), worded
+    # exactly as the publication snapshot words it.
+    register_html = ""
+    if publication is not None:
+        from app.services.wiley_publication import register_lines
+        lines = register_lines(publication)
+        if lines:
+            register_html = ('<section id="register">\n    <h2>Scenario assessments</h2>\n'
+                             '    <p class="section-sub">The verified assessment of each scenario. Counts describe '
+                             'the evidence; they are not verdicts.</p>\n'
+                             + "".join(f'    <p class="register">{_esc(ln)}</p>\n' for ln in lines)
+                             + '  </section>')
+        # Every evidence id the register cites, resolved to its event.
+        from app.services.wiley_evidence_state import evidence_index_lines
+        index = evidence_index_lines(publication)
+        if index:
+            register_html += ('\n  <section id="evidence-index">\n    <h2>Evidence index</h2>\n'
+                              '    <p class="section-sub">Each evidence id the assessments cite, with its event, '
+                              'date, source and passage.</p>\n'
+                              + "".join(f'    <p class="evidx">{_esc(ln)}</p>\n' for ln in index)
+                              + '  </section>')
+    data_json = safe_json_for_script(data)
+    # The search sentence follows the coverage records, as on the deck.
+    from app.services.wiley_evidence_state import any_search_ran, evidence_window_text, search_method_text
+    search_text = search_method_text(data.get("trends") or [])
+    # "How thoroughly we searched" needs a search that ran; a "not run"
+    # record is not one (19 Oct 2026).
+    ran = any_search_ran(data.get("trends") or [])
+    searched_text = "how thoroughly we searched" if ran else "whether a search was run"
+    sub_text = ("What has been observed for each scenario since the forecast, and how far we searched."
+                if ran else "What has been observed for each scenario since the forecast.")
+    window_text = evidence_window_text(data.get("trends") or [])
 
     gap_html = (f'<p class="gap">{_esc(data["data_quality_note"])}</p>'
                 if data["data_quality_note"] else "")
@@ -240,7 +319,7 @@ def build_bundle_html(items, *, period_label, cadence, updates_only=False,
 <header class="brief">
   <div class="eyebrow">Wiley Horizons · Foresight{(" · What's changed" if updates_only else "")}</div>
   <h1>{cadence_label} Foresight Update — {_esc(period_label)}</h1>
-  <div class="sub">Consensus is the forecast basis; named events are the test. Produced by AunooAI.</div>
+  <div class="sub">{sub_text} Produced by AunooAI.</div>
 </header>
 {gap_html}
 <main>
@@ -255,24 +334,14 @@ def build_bundle_html(items, *, period_label, cadence, updates_only=False,
   </section>
 
   <section id="calib">
-    <h2>Calibration — where consensus and evidence diverge</h2>
-    <p class="section-sub"><span class="screen-only">Each trend placed by the consensus at forecast time (vertical) against the evidence since (horizontal). Click any trend for its evidence ledger.</span><span class="print-only">Trends grouped by the consensus×evidence read; divergences first. Each ledger is expanded below.</span> The highlighted cells are the high-value divergences.</p>
-    <div class="matrix screen-only">
-      <div class="m-colhead thin">← evidence thin / counter</div>
-      <div class="m-colhead conf">evidence confirming →</div>
-      <div class="rowlabel hi">HIGH<br>consensus</div>
-      <div class="cell hot" id="cell-hi-thin"><h4>⚠ Consensus, evidence thin — crowd may be wrong (or too early)</h4></div>
-      <div class="cell" id="cell-hi-conf"><h4>● Consensus holding — wisdom of crowds</h4></div>
-      <div class="rowlabel mid">MIDDLE<br>41–59%</div>
-      <div class="cell" id="cell-mid-thin"><h4>· Below the high-consensus threshold, evidence thin — undecided</h4></div>
-      <div class="cell" id="cell-mid-conf"><h4>● Below the high-consensus threshold, evidence confirming — leaning</h4></div>
-      <div class="rowlabel lo">LOW<br>consensus</div>
-      <div class="cell" id="cell-lo-thin"><h4>· Outlier, quiet — not (yet) bearing out</h4></div>
-      <div class="cell gold" id="cell-lo-conf"><h4>★ Outlier confirming — signal the crowd missed</h4></div>
-    </div>
-    <p class="section-sub screen-only small">Rows follow the methodology's thresholds: high consensus is 60% or more of sources, low consensus 40% or less, and the middle band is between the two. Only the low row carries the outlier reading.</p>
+    <h2>Evidence by scenario</h2>
+    <p class="section-sub"><span class="screen-only">Each scenario placed by its baseline at forecast time (rows) and the evidence collected since (columns). Click any scenario for its evidence ledger.</span><span class="print-only">Scenarios grouped by the evidence collected since the forecast. Each ledger is expanded below.</span> Counts describe what was found; they are not verdicts. A dashed chip means the search for that scenario has not run, is incomplete, or has no coverage record.</p>
+    <div class="matrix screen-only" id="matrix"></div>
+    <p class="section-sub screen-only small">The baseline is an AI estimate made at forecast time unless the ledger marks it as a measured share of sources. Rows group scenarios by that figure (60% or more, 41–59%, 40% or less, none) for reading only; a row is not a finding.</p>
     <div class="print-only" id="printCalib"></div>
   </section>
+
+  {register_html}
 
   <section id="whatschanged">
     <h2>What's changed</h2>
@@ -311,12 +380,15 @@ def build_bundle_html(items, *, period_label, cadence, updates_only=False,
   </section>
 
   <details class="method"><summary>How this brief is made (methodology)</summary>
-    <p class="small muted">Each tracked trend is a claim. The consensus measured at forecast time is the
-    prevailing expectation (what most sources expected — not proof). Named real-world events extracted
-    from the corpus since then either bear the claim out or don't; the divergence between the two is the
-    finding. Articles are filtered to a topic by a relevance score, events are de-duplicated and tagged
-    as confirming or countering each trend, and AI-slop is stripped from the prose. We never present a
-    moving "accuracy %" or "the forecast is playing out".</p>
+    <p class="small muted">We describe the evidence; we do not score the forecast. Each tracked scenario is a
+    claim. Since the forecast we collect named real-world events that support it or challenge it, and we
+    report how many of each, which ones, and {searched_text}. We never net one direction against
+    the other, and a count of events is not a verdict or a probability.</p>
+    <p class="small muted">{_esc(search_text)} No observations under incomplete coverage says
+    nothing either way. {_esc(window_text)}</p>
+    <p class="small muted">The baseline percentage is an AI estimate made at forecast time unless it is marked
+    as a measured share of sources. Articles pass a coarse machine relevance filter, events are de-duplicated
+    and linked to the scenarios they bear on, and AI-slop is stripped from the prose.</p>
   </details>
 </main>
 
@@ -329,7 +401,11 @@ def build_bundle_html(items, *, period_label, cadence, updates_only=False,
 const D = JSON.parse(document.getElementById('data').textContent);
 
 function el(tag, cls, html){{const e=document.createElement(tag); if(cls)e.className=cls; if(html!=null)e.innerHTML=html; return e;}}
-function esc(s){{return (s==null?'':String(s)).replace(/[&<>]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;'}}[c]));}}
+function esc(s){{return (s==null?'':String(s)).replace(/[&<>"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));}}
+// Only http(s) links; anything else (javascript:, data:) is not linked.
+function safeUrl(u){{const s=String(u==null?'':u).trim(); return /^https?:\\/\\//i.test(s)?s:'';}}
+function srcLink(e,pre){{const u=(e.sources&&e.sources.length)?safeUrl(e.sources[0]):''; return u?pre+'<a href="'+esc(u)+'" target="_blank" rel="noopener">source</a>':'';}}
+function uncTag(e){{return e.checked===false?' <span class="muted small">(reported, source text not checked)</span>':'';}}
 
 // exec summary + overview (render **bold** markers)
 function md(s){{return esc(s).replace(/\\*\\*(.+?)\\*\\*/g,'<strong>$1</strong>');}}
@@ -341,26 +417,29 @@ if((D.expert_commentary||'').trim()){{
 }}
 document.getElementById('ovText').innerHTML = md(D.strategic_overview || '');
 
-// calibration matrix — place each trend by its ACTUAL axes (basis × evidence
-// direction), not by category. (Category only drives the chip colour/dot so
-// genuine divergences pop within their cell.) This keeps a high-consensus
-// no-evidence-yet trend out of the "low / outlier" row.
-// Three bands, as the methodology defines them: high consensus at 60% or
-// more, low at 40% or less, and the middle band between (eleventh review,
-// 17 Oct 2026: a 58% trend sat in the outlier row). An unknown basis is
-// placed in the middle band, never called an outlier.
-function cellFor(t){{
-  const b = t.basis_pct;
-  const band = (b==null) ? 'mid' : (b >= 60 ? 'hi' : (b <= 40 ? 'lo' : 'mid'));
-  const confirming = (t.n_confirm - t.n_counter) > 0;
-  return 'cell-'+band+(confirming ? '-conf' : '-thin');
-}}
+// evidence grid: rows are the baseline band at forecast time (60% or more,
+// 41-59%, 40% or less, none), columns the evidence state. Placement only;
+// the grid makes no claim about whether a scenario is right.
+const ROWS=[['hi','Baseline<br>60%+'],['mid','Baseline<br>41–59%'],['lo','Baseline<br>40% or less'],['na','No<br>baseline']];
+const COLS=D.assessment_states
+  ? [['ready','Assessment ready'],['qualified','Assessment qualified'],['blocked','Assessment blocked'],['stale','Assessment out of date'],['missing','No verified assessment']]
+  : [['none','None collected'],['supporting','Supporting only'],['challenging','Challenging only'],['both','Both ways']];
+function bandOf(t){{ const b=t.basis_pct; if(b==null||t.basis_text==null) return 'na'; return b>=60?'hi':(b<=40?'lo':'mid'); }}
+(function(){{
+  const m=document.getElementById('matrix'); if(!m) return;
+  m.style.gridTemplateColumns='110px repeat('+COLS.length+',1fr)';
+  m.appendChild(el('div',''));
+  COLS.forEach(([k,l])=>m.appendChild(el('div','m-colhead',esc(l))));
+  ROWS.forEach(([rk,rl])=>{{
+    m.appendChild(el('div','rowlabel',rl));
+    COLS.forEach(([ck])=>{{ const c=el('div','cell'); c.id='cell-'+rk+'-'+ck; m.appendChild(c); }});
+  }});
+}})();
 function dlab(e){{ return e.date_basis==='article' ? 'reported ' : e.date_basis==='inferred' ? 'inferred ' : e.date_basis==='stated' ? '' : 'date basis unknown · '; }}
 D.trends.forEach((t,i)=>{{
-  const c=document.getElementById(cellFor(t)); if(!c)return;
-  const dot=t.category==='crowd_wrong'?'⚠':t.category==='outlier_confirming'?'★':t.category==='holding'||t.category==='leaning'?'●':'·';
-  const chip=el('span','chip '+t.category,'<span class="dot">'+dot+'</span>'+esc(t.scenario));
-  chip.title=t.topic+' — '+t.read; chip.onclick=()=>openLedger(i);
+  const c=document.getElementById('cell-'+bandOf(t)+'-'+t.state); if(!c)return;
+  const chip=el('span','chip st-'+t.state+' cov-'+t.coverage_status,esc(t.scenario)+' <span class="muted small">('+t.n_support+'/'+t.n_challenge+')</span>');
+  chip.title=t.topic+' — '+t.text+' ('+t.counts_label+': '+t.n_support+' supporting, '+t.n_challenge+' challenging)'; chip.onclick=()=>openLedger(i);
   c.appendChild(chip);
 }});
 
@@ -369,49 +448,61 @@ function openLedger(i){{
   const t=D.trends[i];
   document.getElementById('ledgerHead').innerHTML='<div style="font-size:12px;color:#f9a8c4">'+esc(t.topic)+(t.horizon?' · '+t.horizon:'')+'</div><div style="font-size:19px;font-weight:700;margin-top:3px">'+esc(t.scenario)+'</div>';
   let h='';
-  if(t.basis_pct!=null) h+='<p><span class="basis">Forecast basis: '+t.basis_pct+'%</span> of sources framed this as likely at forecast time.</p>';
+  if(t.basis_text) h+='<p><span class="basis">Baseline:</span> '+esc(t.basis_text)+'.</p>';
   if(t.primary_signal) h+='<p class="small muted">Outlier watch: '+esc(t.primary_signal)+'</p>';
-  h+='<div class="read '+t.category+'">'+esc(t.read)+'</div>';
-  h+=evGroup('New evidence — confirming', t.confirming, 'c');
-  h+=evGroup('Counter-evidence', t.countering, 'x');
+  h+='<div class="read '+t.state+'">'+esc(t.text)+'</div>';
+  h+='<p class="small muted">Search coverage: '+esc(t.coverage_short)+'.'+(t.coverage_label?' '+esc(t.coverage_label)+'.':'')+'</p>';
+  h+='<p class="small muted">'+esc(t.counts_label)+': '+t.n_support+' supporting, '+t.n_challenge+' challenging.</p>';
+  h+=limitsList(t);
+  // The lists are linked events; the chip can count the evidence pack.
+  h+=evGroup('Linked supporting events', t.supporting, 'c', (t.supporting_unchecked||[]).length);
+  h+=evGroup('Linked challenging events', t.challenging, 'x', (t.challenging_unchecked||[]).length);
+  if((t.supporting_unchecked||[]).length) h+=evGroup('Supporting reports, source text not checked', t.supporting_unchecked, 'c');
+  if((t.challenging_unchecked||[]).length) h+=evGroup('Challenging reports, source text not checked', t.challenging_unchecked, 'x');
   document.getElementById('ledgerBody').innerHTML=h;
   document.getElementById('ledger').classList.add('open');
   document.getElementById('overlay').classList.add('on');
 }}
-function evGroup(title, evs, k){{
+function limitsList(t){{
+  const l=t.coverage_limits||[]; if(!l.length) return '';
+  return '<div class="small muted">Search limits:<ul>'+l.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>';
+}}
+function evGroup(title, evs, k, nUnchecked){{
   let h='<div class="evgrp '+k+'"><h5>'+title+' ('+evs.length+')</h5>';
-  if(!evs.length) h+='<div class="small muted">None this cycle.</div>';
+  // Never "none" while unchecked reports exist; they are listed below.
+  if(!evs.length) h+='<div class="small muted">'+(nUnchecked?'None source-checked; '+nUnchecked+' reported, source text not checked (listed below).':'None this cycle.')+'</div>';
   evs.forEach(e=>{{
     const mag=e.magnitude?' ('+esc(e.magnitude)+')':''; const dt=e.date?' — '+dlab(e)+esc(e.date):' — date basis unknown';
-    const src=(e.sources&&e.sources.length)?' <a href="'+esc(e.sources[0])+'" target="_blank" rel="noopener">source</a>':'';
-    h+='<div class="ev '+k+'">'+esc(e.actor)+' '+esc(e.action)+' '+esc(e.subject)+mag+'<div class="meta">'+dt+src+'</div></div>';
+    const src=srcLink(e,' ');
+    h+='<div class="ev '+k+'">'+(e.id?'<b>'+esc(e.id)+'</b> ':'')+esc(e.actor)+' '+esc(e.action)+' '+esc(e.subject)+mag+'<div class="meta">'+dt+src+'</div></div>';
   }});
   return h+'</div>';
 }}
 function closeLedger(){{document.getElementById('ledger').classList.remove('open');document.getElementById('overlay').classList.remove('on');}}
 document.addEventListener('keydown',e=>{{if(e.key==='Escape')closeLedger();}});
 
-// print-only linear calibration — every ledger expanded inline, grouped so
-// the divergences lead. (Interactive matrix + drawer are hidden in print.)
+// print-only linear list: every ledger expanded inline, grouped by evidence
+// state. (Interactive grid + drawer are hidden in print.)
 (function(){{
-  const order=[['crowd_wrong','⚠ Consensus not bearing out — crowd may be wrong','hot'],
-    ['outlier_confirming','★ Outlier confirming — signal the crowd missed','gold'],
-    ['holding','● Consensus holding — wisdom of crowds',''],
-    ['leaning','Evidence leaning toward the trend',''],
-    ['doubt','Counter-evidence outweighs confirming',''],
-    ['contested','Contested — evidence split',''],
-    ['noise','Outlier, quiet',''],['early','Too early — no events yet','']];
-  const byCat={{}}; D.trends.forEach(t=>{{(byCat[t.category]=byCat[t.category]||[]).push(t);}});
+  const order=D.assessment_states ? COLS
+    : [['challenging','Challenging observations only'],['both','Observations both ways'],
+       ['supporting','Supporting observations only'],['none','No observations collected']];
+  const byState={{}}; D.trends.forEach(t=>{{(byState[t.state]=byState[t.state]||[]).push(t);}});
   let h='';
-  order.forEach(([cat,label,cls])=>{{
-    const ts=byCat[cat]; if(!ts||!ts.length)return;
-    h+='<div class="pgrouphead '+cls+'">'+esc(label)+' ('+ts.length+')</div>';
+  order.forEach(([st,label])=>{{
+    const ts=byState[st]; if(!ts||!ts.length)return;
+    h+='<div class="pgrouphead">'+esc(label)+' ('+ts.length+' of '+D.trends.length+')</div>';
     ts.forEach(t=>{{
       h+='<div class="pcard"><div class="phead">'+esc(t.scenario)+' <span class="muted small">· '+esc(t.topic)+(t.horizon?' · '+t.horizon:'')+'</span></div>';
-      if(t.basis_pct!=null) h+='<div class="small"><span class="basis">Forecast basis: '+t.basis_pct+'%</span> of sources framed this as likely at forecast time.</div>';
-      h+='<div class="small" style="margin:4px 0 6px"><em>'+esc(t.read)+'</em></div>';
-      if(t.confirming.length||t.countering.length){{
-        h+=evGroup('Confirming', t.confirming, 'c')+evGroup('Counter-evidence', t.countering, 'x');
+      if(t.basis_text) h+='<div class="small"><span class="basis">Baseline:</span> '+esc(t.basis_text)+'.</div>';
+      h+='<div class="small" style="margin:4px 0 6px"><em>'+esc(t.text)+'</em></div>';
+      if(t.coverage_label) h+='<div class="small muted">'+esc(t.coverage_label)+'.</div>';
+      h+=limitsList(t);
+      const us=(t.supporting_unchecked||[]), uc=(t.challenging_unchecked||[]);
+      if(t.supporting.length||t.challenging.length||us.length||uc.length){{
+        h+=evGroup('Linked supporting events', t.supporting, 'c', us.length)+evGroup('Linked challenging events', t.challenging, 'x', uc.length);
+        if(us.length) h+=evGroup('Supporting reports, source text not checked', us, 'c');
+        if(uc.length) h+=evGroup('Challenging reports, source text not checked', uc, 'x');
       }}
       h+='</div>';
     }});
@@ -422,8 +513,17 @@ document.addEventListener('keydown',e=>{{if(e.key==='Escape')closeLedger();}});
 // what's changed
 (function(){{
   const wc=D.whats_changed||{{}}; const map=[['events','Named events this period'],['scenario_drift','Scenarios that moved'],['emerging','New on the watch'],['coverage_shifts','Where press attention shifted']];
-  let h=''; map.forEach(([k,lbl])=>{{const arr=wc[k]||[]; if(!arr.length)return; h+='<div class="evgrp"><h5>'+lbl+'</h5><ul style="margin:4px 0 0;padding-left:20px">'+arr.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>';}});
-  document.getElementById('wcBlocks').innerHTML = h || '<p class="muted small">No changes recorded this period.</p>';
+  let h=''; map.forEach(([k,lbl])=>{{const arr=wc[k]||[]; if(!arr.length)return;
+    // "N of M": events_total is the eligible count; the list keeps the top lines.
+    const tot=(k==='events')?Math.max(Number(wc.events_total)||0,arr.length):arr.length;
+    const cut=tot>arr.length?' <span class="muted small">(showing '+arr.length+' of '+tot+' named events)</span>':'';
+    h+='<div class="evgrp"><h5>'+lbl+cut+'</h5><ul style="margin:4px 0 0;padding-left:20px">'+arr.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>';}});
+  // An empty events list says why: not built (with the reason), or simply not listed.
+  if(!(wc.events||[]).length){{
+    const why=wc.skipped?'This list was not built: '+esc(String(wc.skipped)):'No events are listed here; each scenario below shows how far the search has run.';
+    h='<p class="muted small">'+why+'</p>'+h;
+  }}
+  document.getElementById('wcBlocks').innerHTML = h;
 }})();
 
 // events explorer
@@ -431,12 +531,12 @@ const fTopic=document.getElementById('fTopic'),fDir=document.getElementById('fDi
 [...new Set(D.events.map(e=>e.topic))].forEach(t=>{{const o=el('option');o.value=t;o.textContent=t;fTopic.appendChild(o);}});
 function renderEvents(){{
   const q=(fText.value||'').toLowerCase(), tp=fTopic.value;
-  const rows=D.events.filter(e=>(!tp||e.topic===tp)&&(!q||(e.actor+' '+e.action+' '+e.subject).toLowerCase().includes(q)));
+  const rows=D.events.filter(e=>(!tp||e.topic===tp)&&(!q||((e.id||'')+' '+e.actor+' '+e.action+' '+e.subject).toLowerCase().includes(q)));
   document.getElementById('evCount').textContent=rows.length+' events';
   document.getElementById('evList').innerHTML=rows.map(e=>{{
     const mag=e.magnitude?' ('+esc(e.magnitude)+')':''; const dt=e.date?'<span class="muted small"> · '+dlab(e)+esc(e.date)+'</span>':'<span class="muted small"> · date basis unknown</span>';
-    const src=(e.sources&&e.sources.length)?' · <a href="'+esc(e.sources[0])+'" target="_blank" rel="noopener">source</a>':'';
-    return '<div class="evrow"><span class="t">'+esc(e.actor)+' '+esc(e.action)+' '+esc(e.subject)+'</span>'+mag+dt+'<span class="muted small"> · '+esc(e.topic)+src+'</span></div>';
+    const src=srcLink(e,' · ');
+    return '<div class="evrow"><span class="t">'+(e.id?esc(e.id)+' ':'')+esc(e.actor)+' '+esc(e.action)+' '+esc(e.subject)+'</span>'+mag+dt+uncTag(e)+'<span class="muted small"> · '+esc(e.topic)+src+'</span></div>';
   }}).join('') || '<p class="muted small">No matching events.</p>';
 }}
 [fTopic,fText].forEach(x=>x.addEventListener('input',renderEvents)); renderEvents();

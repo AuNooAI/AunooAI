@@ -3,12 +3,11 @@ name: wiley_geography_agent
 category: wiley_bundle_supervisor
 description: Says where each named development takes place (inside the United States, outside it, both, or unknown) so a sentence framed as international carries no U.S. development.
 type: agent
-version: 1.0.0
+version: 1.0.1
 model_config:
-  model: gpt-5.4
+  model: claude-opus-5
   temperature: 0
   max_tokens: 3000
-  reasoning_effort: low
 output_schema:
   type: object
   required: [developments]

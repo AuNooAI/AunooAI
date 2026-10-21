@@ -56,7 +56,6 @@ def register_routers(app: FastAPI):
     from app.routes.executive_briefing_routes import router as executive_briefing_router
     from app.routes.sampling_routes import router as sampling_router
     from app.routes.gather_routes import router as gather_router
-    from app.routes.pam_routes import router as pam_router
     from app.routes.email_routes import router as email_router
     from app.routes.emerging_topics_routes import router as emerging_topics_router
     from app.routes.rss_feeds_routes import router as rss_feeds_router
@@ -183,8 +182,6 @@ def register_routers(app: FastAPI):
     # Gather page routes (React-based keyword monitoring)
     app.include_router(gather_router)
 
-    # Power, Attention & Money (PAM) dashboard routes
-    app.include_router(pam_router)
 
     # Email sharing routes
     app.include_router(email_router, prefix="/api")

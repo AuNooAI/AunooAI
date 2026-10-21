@@ -43,7 +43,7 @@ def test_resolve_records_keep_reject_and_unresolved():
     verdicts = {("a", "confirms"): {"keep": True, "rationale": "bears on the claim"},
                 ("b", "counters"): {"keep": False, "rationale": "adjacent sector"}}
     out, st = resolve_links(old, decided, verdicts, now=NOW, decided_by="link judge")
-    assert st == {"kept": 1, "rejected": 1, "unresolved": 1, "superseded": 0}
+    assert st == {"kept": 1, "rejected": 1, "unresolved": 1, "superseded": 0, "reversed": 0, "mixed": 0}
     a = next(x for x in out if x["scenario"] == "A")
     assert a["judged"] and a["decided_by"] == "link judge" and a["decided_at"] == NOW
     b = next(x for x in out if x["scenario"] == "B")
@@ -53,16 +53,35 @@ def test_resolve_records_keep_reject_and_unresolved():
     assert _normalize_scenario_relevance(out) == [{"scenario": "A", "direction": "confirms"}]
 
 
-def test_conflicting_directions_one_active_and_the_other_superseded():
+_GROUNDED = {"grounding": "passage", "passages": [{"uri": "u", "capture_id": 1, "quote": "the source states it",
+                                                   "start": 0, "end": 20, "check": "supports"}]}
+
+
+def _stamped(row):
+    """``row`` with _GROUNDED stamped with its text hash, as ground_event
+    stamps every passage (an unstamped passage matches no wording)."""
+    from app.services.wiley_event_extraction import event_text_hash
+    th = event_text_hash(row)
+    row["retrieval"] = {**_GROUNDED, "passages": [{**p, "event_text_hash": th} for p in _GROUNDED["passages"]]}
+    return row
+
+
+def test_both_directions_kept_stay_active_as_mixed_evidence():
+    """The judge kept both directions: both stay active and the row counts
+    on both sides, once each. Until 19 Oct 2026 the lower-p link was
+    rejected as superseded, and a reversal (no p) always lost."""
+    from app.services.wiley_event_extraction import events_for_scenario
     old = [_active("R", "confirms", p=0.7), {"scenario": "R", "direction": "counters", "candidate": True,
-                                             "inherited_from": 9, "p": 0.6}]
+                                             "inherited_from": 9, "origin": "reversal"}]
     decided = links_to_decide(old, [])
     verdicts = {("r", "confirms"): {"keep": True, "rationale": "yes"}, ("r", "counters"): {"keep": True, "rationale": "also"}}
     out, st = resolve_links(old, decided, verdicts, now=NOW, decided_by="link judge")
     active = _normalize_scenario_relevance(out)
-    assert active == [{"scenario": "R", "direction": "confirms"}] and st["superseded"] == 1
-    sup = next(x for x in out if x.get("rejected"))
-    assert "superseded" in sup["rejected_reason"] and sup["inherited_from"] == 9
+    assert sorted(x["direction"] for x in active) == ["confirms", "counters"]
+    assert st["superseded"] == 0 and st["mixed"] == 1 and not any(x.get("rejected") for x in out)
+    row = _stamped({"id": 1, "scenario_relevance": out + [dict(out[0])]})  # a repeated entry counts once
+    sup, cha = events_for_scenario([row], "R")
+    assert sup == [row] and cha == [row]
 
 
 def test_repeated_run_is_stable():
@@ -98,11 +117,29 @@ def test_audit_names_lost_undecided_and_redirected_links():
 
 
 def test_events_for_scenario_ignores_rejected_and_candidates():
-    evs = [{"scenario_relevance": [{"scenario": "S", "direction": "counters", "rejected": True, "rejected_reason": "x"}]},
-           {"scenario_relevance": [{"scenario": "S", "direction": "counters", "candidate": True}]},
-           {"scenario_relevance": [_active("S", "counters")]}]
+    evs = [_stamped({"scenario_relevance": [{"scenario": "S", "direction": "counters", "rejected": True,
+                                             "rejected_reason": "x"}]}),
+           _stamped({"scenario_relevance": [{"scenario": "S", "direction": "counters", "candidate": True}]}),
+           _stamped({"scenario_relevance": [_active("S", "counters")]})]
     conf, ctr = events_for_scenario(evs, "S")
     assert len(conf) == 0 and len(ctr) == 1
+
+
+def test_events_for_scenario_lists_only_source_checked_rows_and_labels_the_rest():
+    """A summary-only or unmarked row is a report nobody checked against its
+    source: it is left out of the evidence lists and listed apart. An
+    analyst's own row counts, labelled by its grounding."""
+    from app.services.wiley_event_extraction import unchecked_events_for_scenario
+    link = [_active("S", "counters")]
+    checked = _stamped({"id": 1, "scenario_relevance": link})
+    summary = {"id": 2, "scenario_relevance": link, "retrieval": {"grounding": "summary_only", "passages": []}}
+    unmarked = {"id": 3, "scenario_relevance": link, "retrieval": None}
+    manual = {"id": 4, "scenario_relevance": link, "retrieval": None, "origin": "manual"}
+    unread = {"id": 5, "scenario_relevance": link,
+              "retrieval": {"grounding": "summary_only", "passages": [{**_GROUNDED["passages"][0], "check": "unchecked"}]}}
+    rows = [checked, summary, unmarked, manual, unread]
+    assert events_for_scenario(rows, "S") == ([], [checked, manual])
+    assert unchecked_events_for_scenario(rows, "S") == ([], [summary, unmarked, unread])
 
 
 def test_candidate_on_locked_scenario_is_rejected_by_the_lock():
