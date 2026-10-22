@@ -689,15 +689,22 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
                 for k in required if k not in values.get(bid, {})]
         not_rated.append({"brand_id": bid, "vendor": eligible[bid], "missing": gaps})
 
-    # Percentiles among the rated set only, per input.
+    # The ruler every percentile is read against: the rated start-ups. A
+    # placed incumbent is ranked against that same ruler but is never part
+    # of it, so switching incumbents on leaves every start-up's score, and
+    # their order, exactly as it is in the default view. With incumbents in
+    # the ruler, 7AI fell from 1st to 8th on 22 Oct 2026 while Exaforce rose
+    # to 1st, which read as the start-ups reshuffling for no reason.
+    ruler_ids = [bid for bid in rated_ids
+                 if (controls.get(bid) or {}).get("status") != "incumbent"]
     cohort: Dict[str, Dict[int, float]] = {}
     for key in inputs_cfg:
-        cohort[key] = {bid: values[bid][key] for bid in rated_ids
+        cohort[key] = {bid: values[bid][key] for bid in ruler_ids
                        if key in values.get(bid, {})}
 
     innovation_cfg = (cfg.get("innovation") or {}).get("inputs") or {}
     inno_cohort: Dict[str, Dict[int, float]] = {
-        key: {bid: values[bid][key] for bid in rated_ids if key in values.get(bid, {})}
+        key: {bid: values[bid][key] for bid in ruler_ids if key in values.get(bid, {})}
         for key in innovation_cfg}
 
     # Each dot's segment, when the market colours its dots by one. An
@@ -764,12 +771,20 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
     # The Innovating marker: the top third by innovation score, and only
     # vendors that shipped something — a high rank among zeros is not a rank.
     top_fraction = float((cfg.get("innovation") or {}).get("top_fraction") or 0.34)
-    scored = sorted((r for r in rated if r["innovation"] is not None
-                     and (r["inputs"].get("launches") or {}).get("value", 0) > 0),
-                    key=lambda r: -r["innovation"])
+    # The bar is set by the start-ups alone, then applied to everyone, so an
+    # incumbent never takes a start-up's marker.
+    ruler_set = set(ruler_ids)
+    shipped = [r for r in rated if r["innovation"] is not None
+               and (r["inputs"].get("launches") or {}).get("value", 0) > 0]
     import math
-    for r in scored[:int(math.ceil(len(rated) * top_fraction))]:
-        r["innovating"] = True
+    ruler_scores = sorted((r["innovation"] for r in shipped
+                           if r["brand_id"] in ruler_set), reverse=True)
+    n_marked = int(math.ceil(len(ruler_ids) * top_fraction))
+    if n_marked and ruler_scores:
+        bar = ruler_scores[min(n_marked, len(ruler_scores)) - 1]
+        for r in shipped:
+            if r["innovation"] >= bar:
+                r["innovating"] = True
 
     # Hiring and Funded are read for every vendor still in the cohort, rated
     # or not: a seed round is worth listing even when the vendor has no
@@ -778,7 +793,7 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
     markers_cfg = cfg.get("markers") or {}
     hiring_cfg = markers_cfg.get("hiring") or {}
     min_roles = float(hiring_cfg.get("min_open_roles") or 3)
-    ratios = sorted((values[b]["jobs_per_head"] for b in rated_ids
+    ratios = sorted((values[b]["jobs_per_head"] for b in ruler_ids
                      if "jobs_per_head" in values.get(b, {})
                      and values[b].get("jobs_open", 0) >= min_roles), reverse=True)
     top_n = int(math.ceil(len(ratios) * float(hiring_cfg.get("top_fraction") or 0.34)))
