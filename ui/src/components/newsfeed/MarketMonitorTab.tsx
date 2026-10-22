@@ -20,6 +20,7 @@ import { MarketVoicesView } from './MarketVoicesView';
 import { MarketHorizonView } from './MarketHorizonView';
 import { MarketFindingsView } from './MarketFindingsView';
 import { MarketBriefingsView } from './MarketBriefingsView';
+import { MarketReadersView } from './MarketReadersView';
 import { MarketAnalystFeeds } from './MarketAnalystFeeds';
 import { DataTable } from './DataTable';
 import { ConfidenceGate, type ThinPanel } from './ConfidenceGate';
@@ -68,7 +69,7 @@ import {
  * pipeline: health, sources, the raw corpus and event feed, and dataset
  * export — "what did we collect and is it working", a different question
  * from "what does the market show", with its own sub-navigation below. */
-type View = 'findings' | 'analysis' | 'voices' | 'horizon' | 'collection' | 'briefings' | 'vendors';
+type View = 'findings' | 'analysis' | 'voices' | 'horizon' | 'collection' | 'briefings' | 'vendors' | 'readers';
 type CollectionSubView = 'overview' | 'health' | 'coverage' | 'wire' | 'data' | 'sourcemap';
 /** Segments over the same vendor set. */
 type Segment = 'all' | 'review' | 'entrants';
@@ -1708,6 +1709,7 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
             ['collection', 'Collection'],
             ['briefings', 'Reports'],
             ['vendors', `Vendors${market?.vendors ? ` (${market.vendors})` : ''}`],
+            ['readers', 'Readers'],
           ] as [View, string][]).map(([id, label]) => (
             <button key={id} onClick={() => setView(id)}
               className={`px-3 py-2 text-sm border-b-2 -mb-px ${
@@ -1717,7 +1719,7 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
             </button>
           ))}
         </div>
-        {(view === 'findings' || view === 'analysis' || view === 'voices'
+        {(view === 'findings' || view === 'analysis' || view === 'voices' || view === 'readers'
           || (view === 'collection' && (collectionSubView === 'coverage' || collectionSubView === 'wire'))
          ) && (
           <div className="flex items-center gap-1.5 pb-1.5 pr-1"
@@ -2580,6 +2582,10 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
 
       {view === 'horizon' && marketId !== null && (
         <MarketHorizonView marketId={marketId} onVendor={openVendorPage} />
+      )}
+
+      {view === 'readers' && marketId !== null && (
+        <MarketReadersView marketId={marketId} days={periodDays} isPublic={!!market?.is_public} />
       )}
 
       {view === 'analysis' && marketId !== null && (

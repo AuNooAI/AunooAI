@@ -8,7 +8,7 @@ _22 October 2026 · aisocnews.com and aisecwire.com: Market Maturity Map, weekly
 - Open-role counts now come from each company's careers site, so large companies show their full totals.
 - "Most active vendors" is full again after a supplier outage on 21 October.
 - aisecwire.com has the same incumbents switch, with its 9 incumbents.
-- We now count real readers of aisocnews.com, for sponsors.
+- We now count real readers of aisocnews.com and aisecwire.com, for sponsors.
 
 ## Why it matters
 
@@ -53,5 +53,5 @@ Analyst coverage of this market usually splits the start-ups from the platform v
 - 56 start-ups still show no open roles. Some list jobs only on LinkedIn, and some use careers pages that only load in a browser, such as FlintX, Legion and Nua.
 - An expired supplier key emptied a public ranking, and nothing alerted us. We have not built that alert yet.
 - Reader counting started on 22 October, so there is no history before that. Readers who block scripts are not counted, so the figures are a floor.
-- The reader counter is on aisocnews.com only. aisecwire.com does not have it yet.
+- Reader counting started on 22 October on both sites. Most traffic to the front page so far is scanners and link previews, which are rightly not counted.
 - aisecwire.com's incumbents Top 40 has two weeks of history, so its trend lines are short.
