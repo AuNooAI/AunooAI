@@ -430,6 +430,9 @@ tr.mm-teaser-row td { filter: blur(5px); user-select: none; pointer-events: none
 .mm-hz-chips button[aria-pressed="true"] { background: var(--mm-hl); border-color: var(--mm-hl); color: #fff; }
 .mm-hz-seg { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 8px; font-size: 12px; color: #334155; }
 .mm-hz-seg-item { display: inline-flex; align-items: center; gap: 5px; }
+.mm-hz-incsw { display: flex; align-items: center; gap: 4px; margin: 0 0 6px; font-size: 12px; color: #64748b; }
+.mm-hz-incsw button { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #334155; cursor: pointer; }
+.mm-hz-incsw button[aria-pressed="true"] { background: #334155; border-color: #334155; color: #fff; }
 .mm-hz-pt.mm-dim { opacity: .3; }
 .mm-hz-show { display: inline-flex; gap: 4px; align-items: center; margin-left: 14px; font-size: 11px; color: #64748b; }
 .mm-hz-show button[aria-pressed="true"] { background: #334155; border-color: #334155; color: #fff; }
@@ -1593,7 +1596,13 @@ _HORIZON_SLOT = "<!--mm-horizon-slot-->"
 _HORIZON_TOP = 40
 
 _HORIZON_JS = """
-(function(){var box=document.querySelector('.mm-hz');if(!box)return;
+(function(){
+[].forEach.call(document.querySelectorAll('.mm-hz-inc'),function(w){
+[].forEach.call(w.querySelectorAll('.mm-hz-incsw button'),function(b){b.addEventListener('click',function(){
+var v=b.getAttribute('data-inc');
+[].forEach.call(w.querySelectorAll('.mm-hz-incsw button'),function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});
+[].forEach.call(w.querySelectorAll('[data-inc-view]'),function(p){p.hidden=p.getAttribute('data-inc-view')!==v;});});});});
+[].forEach.call(document.querySelectorAll('.mm-hz'),function(box){
 var tip=box.querySelector('.mm-hz-tip');var held=null;
 function show(g,e){tip.innerHTML=g.getAttribute('data-tip');tip.hidden=false;move(e);}
 function move(e){var r=box.getBoundingClientRect();var x=e.clientX-r.left+14,y=e.clientY-r.top+14;
@@ -1620,8 +1629,57 @@ if(k)box.style.setProperty('--mm-hl',b.style.getPropertyValue('--mm-hl'));
 g.classList.toggle('mm-on',!!on);g.classList.toggle('mm-dim',!!k&&!on);});});});
 [].forEach.call(box.querySelectorAll('.mm-hz-show button'),function(b){b.addEventListener('click',function(){
 var v=b.getAttribute('data-show');held=null;tip.hidden=true;box.classList.toggle('mm-top',v==='top');
-[].forEach.call(box.querySelectorAll('.mm-hz-show button'),function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});});});})();
+[].forEach.call(box.querySelectorAll('.mm-hz-show button'),function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});});});});})();
 """
+
+
+def _horizon_block(horizon: Dict[str, Any], names_allowed: Optional[set],
+                   cfg: Dict[str, Any], full_view: bool) -> str:
+    """One map with its layout switch, highlight chips and colour key."""
+    rated = horizon.get("rated") or []
+    # Two shapes of the same map. The semicircle reads as a life cycle; the
+    # grid puts scale on one axis and momentum on the other. The reader
+    # picks; the arc is the one shown first.
+    draw = dict(tiers=horizon.get("tiers") or {}, bands=horizon.get("bands") or {},
+                with_inputs=full_view, segments=_segment_map(horizon))
+    crowd = len(rated) > _HORIZON_TOP
+    show = ('' if not crowd else
+            '<span class="mm-hz-show" role="group" aria-label="Vendors shown">Show '
+            f'<button type="button" aria-pressed="true" data-show="top">Top {_HORIZON_TOP}</button>'
+            f'<button type="button" aria-pressed="false" data-show="all">All {len(rated)}</button></span>')
+    return (f'<div class="mm-hz{" mm-top" if crowd else ""}">'
+            '<div class="mm-hz-switch" role="tablist" aria-label="Map layout">'
+            '<button type="button" role="tab" aria-selected="true" data-view="arc">Arc</button>'
+            '<button type="button" role="tab" aria-selected="false" data-view="grid">Grid</button>'
+            '<span class="mm-hz-chips">Highlight '
+            + "".join(f'<button type="button" aria-pressed="false" data-hl="{k}" style="--mm-hl:{c}">'
+                      f'{_MARKER_LABELS.get(k, k)} <b>{sum(1 for r in rated if r.get(k))}</b></button>'
+                      for k, c in _MARKER_COLOURS)
+            + '</span>' + show + '</div>'
+            '<div class="mm-hz-view" data-view="arc">'
+            + _horizon_svg(rated, names_allowed, cfg.get("tiers") or {}, **draw)
+            + '</div><div class="mm-hz-view" data-view="grid" hidden>'
+            + _horizon_grid_svg(rated, names_allowed, cfg.get("tiers") or {}, **draw)
+            + '</div><div class="mm-hz-tip" hidden></div></div>'
+            + _segment_key(horizon))
+
+
+def _incumbent_switch(horizon: Dict[str, Any], block) -> str:
+    """The map without large incumbents, and when the stored map carries the
+    other version, a switch to the map with them placed. Without is the
+    default (user, 22 Oct 2026): their size would rank every startup
+    against a giant. ``block`` draws one version."""
+    alt = horizon.get("with_incumbents")
+    if not alt:
+        return block(horizon)
+    with_inc = {**horizon, **alt}
+    n = sum(1 for r in alt.get("rated") or [] if r.get("segment") == "incumbent")
+    return ('<div class="mm-hz-inc">'
+            '<p class="mm-hz-incsw" role="group" aria-label="Large incumbents">Large incumbents '
+            '<button type="button" aria-pressed="true" data-inc="off">Hidden</button>'
+            f'<button type="button" aria-pressed="false" data-inc="on">Shown ({n})</button></p>'
+            f'<div data-inc-view="off">{block(horizon)}</div>'
+            f'<div data-inc-view="on" hidden>{block(with_inc)}</div></div>')
 
 
 def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
@@ -1655,29 +1713,9 @@ def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
     # Two shapes of the same map. The semicircle reads as a life cycle; the
     # grid puts scale on one axis and momentum on the other. The reader
     # picks; the arc is the one shown first.
-    draw = dict(tiers=horizon.get("tiers") or {}, bands=horizon.get("bands") or {},
-                with_inputs=full_view, segments=_segment_map(horizon))
-    crowd = len(rated) > _HORIZON_TOP
-    show = ('' if not crowd else
-            '<span class="mm-hz-show" role="group" aria-label="Vendors shown">Show '
-            f'<button type="button" aria-pressed="true" data-show="top">Top {_HORIZON_TOP}</button>'
-            f'<button type="button" aria-pressed="false" data-show="all">All {len(rated)}</button></span>')
-    out.append(f'<div class="mm-hz{" mm-top" if crowd else ""}">'
-               '<div class="mm-hz-switch" role="tablist" aria-label="Map layout">'
-               '<button type="button" role="tab" aria-selected="true" data-view="arc">Arc</button>'
-               '<button type="button" role="tab" aria-selected="false" data-view="grid">Grid</button>'
-               '<span class="mm-hz-chips">Highlight '
-               + "".join(f'<button type="button" aria-pressed="false" data-hl="{k}" style="--mm-hl:{c}">'
-                         f'{_MARKER_LABELS.get(k, k)} <b>{sum(1 for r in rated if r.get(k))}</b></button>'
-                         for k, c in _MARKER_COLOURS)
-               + '</span>' + show + '</div>'
-               '<div class="mm-hz-view" data-view="arc">'
-               + _horizon_svg(rated, names_allowed, cfg.get("tiers") or {}, **draw)
-               + '</div><div class="mm-hz-view" data-view="grid" hidden>'
-               + _horizon_grid_svg(rated, names_allowed, cfg.get("tiers") or {}, **draw)
-               + '</div><div class="mm-hz-tip" hidden></div></div>'
-               + _segment_key(horizon)
-               + f'<script>{_HORIZON_JS}</script>')
+    out.append(_incumbent_switch(
+        horizon, lambda h: _horizon_block(h, names_allowed, cfg, full_view)))
+    out.append(f'<script>{_HORIZON_JS}</script>')
     # The stored list holds every vendor listed-not-placed; pivoted ones get
     # their own line, since "bought" and "left for another market" are
     # different facts about a name that has gone from the map.
@@ -5129,13 +5167,17 @@ def _v2_horizon(horizon: Dict[str, Any], full_href: str) -> str:
     cfg = horizon.get("config") or {}
     rated = horizon.get("rated") or []
     counts = horizon.get("counts") or {}
-    svg = _horizon_svg(rated, None, cfg.get("tiers") or {},
-                       tiers=horizon.get("tiers") or {}, bands=horizon.get("bands") or {},
-                       with_inputs=False, labels=_V2_HORIZON_NAMES, label_scale=2.0,
-                       segments=_segment_map(horizon))
     crowd = len(rated) > _HORIZON_TOP
-    return (f'<div class="mm-hz v2-hz{" mm-top" if crowd else ""}">' + svg + '<div class="mm-hz-tip" hidden></div></div>'
-            + _segment_key(horizon) +
+
+    def block(h: Dict[str, Any]) -> str:
+        svg = _horizon_svg(h.get("rated") or [], None, cfg.get("tiers") or {},
+                           tiers=h.get("tiers") or {}, bands=h.get("bands") or {},
+                           with_inputs=False, labels=_V2_HORIZON_NAMES, label_scale=2.0,
+                           segments=_segment_map(h))
+        top = len(h.get("rated") or []) > _HORIZON_TOP
+        return (f'<div class="mm-hz v2-hz{" mm-top" if top else ""}">' + svg
+                + '<div class="mm-hz-tip" hidden></div></div>' + _segment_key(h))
+    return (_incumbent_switch(horizon, block) +
             f'<p class="n-note">{counts.get("rated", len(rated))} of '
             f'{counts.get("eligible", "")} vendors mapped by scale and momentum'
             + (f'; the {_HORIZON_TOP} largest and fastest shown here' if crowd else '') + '. '

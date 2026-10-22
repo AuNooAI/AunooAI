@@ -514,9 +514,9 @@ def market_map_options(conn, market_id: int) -> Dict[str, Any]:
 
     ``map_segments``: a list of {key, label, colour}; the first is the
     default for a vendor with no segment set. Empty means one colour per
-    stage, as before. ``map_place_incumbents``: place large incumbents on
-    the map and rank them with everyone else, instead of listing them
-    beside it."""
+    stage, as before. ``map_place_incumbents``: also compute the map with
+    large incumbents placed and ranked with everyone else, for the reader's
+    switch; by default they are listed beside it."""
     row = conn.execute(text("SELECT config FROM bw_markets WHERE id = :m"),
                        {"m": market_id}).scalar()
     cfg = row if isinstance(row, dict) else (json.loads(row) if row else {})
@@ -630,13 +630,29 @@ def _band(momentum: float, cuts: Dict[str, Any]) -> str:
     return "holding"
 
 
+# The parts of a map that change when incumbents are placed on it.
+INCUMBENT_VIEW_KEYS = ("rated", "tiers", "bands", "segments", "counts", "innovating")
+
+
 def compute(conn, market: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None
             ) -> Dict[str, Any]:
+    """The map. Large incumbents are listed beside it, not placed. When the
+    market sets ``map_place_incumbents``, the same map with them placed and
+    ranked with everyone else rides along as ``with_incumbents``, for the
+    reader's switch; the default view stays the one without them."""
     cfg = cfg or load_config()
+    options = market_map_options(conn, int(market["id"]))
+    result = _compute(conn, market, cfg, options, place_incumbents=False)
+    if options["place_incumbents"]:
+        alt = _compute(conn, market, cfg, options, place_incumbents=True)
+        result["with_incumbents"] = {k: alt[k] for k in INCUMBENT_VIEW_KEYS}
+    return result
+
+
+def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
+             options: Dict[str, Any], *, place_incumbents: bool) -> Dict[str, Any]:
     inputs_cfg: Dict[str, Dict[str, Any]] = cfg["inputs"]
     required = [k for k, spec in inputs_cfg.items() if not spec.get("optional")]
-    options = market_map_options(conn, int(market["id"]))
-    place_incumbents = options["place_incumbents"]
     eligible, values, missing = gather_inputs(conn, market, cfg,
                                               keep_incumbents=place_incumbents)
     controls = load_controls(conn, int(market["id"]))
