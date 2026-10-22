@@ -2647,6 +2647,16 @@ export interface MarketAudience {
   sources: AudienceCount[];
   pages: AudienceCount[];
   clicks: AudienceCount[];
+  /** Visitors from the nginx log, the weekly visitor note's test. A day the
+   *  logs did not cover has null. Absent on sites whose backend predates it. */
+  log?: {
+    first_day: string | null;
+    days_with_data: number;
+    totals: { visitors: number; page_views: number };
+    daily: { day: string; visitors: number | null; page_views: number | null }[];
+    sources: AudienceCount[];
+    pages: AudienceCount[];
+  };
 }
 
 export async function getAudience(marketId: number, days: number): Promise<MarketAudience> {

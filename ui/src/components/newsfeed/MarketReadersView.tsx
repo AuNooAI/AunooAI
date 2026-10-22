@@ -75,32 +75,36 @@ export function MarketReadersView({ marketId, days, isPublic }: { marketId: numb
   if (!data) {
     return <div className="mt-6 flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading readers…</div>;
   }
-  if (!isPublic && !data.counting_since) {
+  if (!isPublic && !data.counting_since && !data.log?.first_day) {
     return <p className="mt-6 text-sm text-slate-500 dark:text-gray-400">This market has no public site. Readers are counted on a market’s public pages only.</p>;
   }
   const t = data.totals;
-  const since = data.counting_since
-    ? new Date(data.counting_since).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-    : null;
+  const log = data.log;
+  const lt = log?.totals;
+  const logDays = (log?.daily ?? []).filter((d) => d.visitors !== null);
+  const chartDays = logDays.length ? logDays : data.daily;
+  const fmt = (iso: string | null | undefined) =>
+    iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
+  const since = fmt(data.counting_since);
+  const logFrom = fmt(log?.first_day);
   return (
     <div className="mt-4 space-y-4">
       <p className="text-xs text-slate-500 dark:text-gray-400">
-        People reading the public site, last {data.days} days. A view counts only when the page is open in front of someone who has moved the mouse, typed or touched the screen, for at least 1.5 seconds, so crawlers and scanners are left out. Each visitor counts once a day, so a period's visitors are the sum of the daily counts. No cookies, IP addresses or browser details are stored.
-        {since ? ` Counting started ${since}.` : ' Nothing has been counted yet.'}{' '}
-        <a className="text-sky-700 underline dark:text-sky-400" href={audienceCsvUrl(marketId, days)}>Daily figures (CSV)</a>
+        Visitors to the public site, last {data.days} days, read from the server log{logFrom ? ` (first visitor ${logFrom})` : ''}. A visitor is one address and browser on one day that opened a page in an ordinary browser and also opened a second page, came from another site, or loaded the site icon; crawlers, scripts and our own server are left out.{' '}
+        <a className="text-sky-700 underline dark:text-sky-400" href={audienceCsvUrl(marketId, data.days)}>Daily figures (CSV)</a>
       </p>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Tile label="Visitors" value={t.visitors.toLocaleString()} meta="counted once a day" />
-        <Tile label="Page views" value={t.page_views.toLocaleString()} />
+        <Tile label="Visitors" value={lt ? lt.visitors.toLocaleString() : '—'} meta={log ? `server log, ${log.days_with_data} days` : 'server log not read yet'} />
+        <Tile label="Page views" value={lt ? lt.page_views.toLocaleString() : '—'} meta="server log" />
+        <Tile label="Confirmed readers" value={t.visitors.toLocaleString()} meta={since ? `page script, since ${since}` : 'page script, nothing yet'} />
         <Tile label="Engaged reads" value={t.engaged.toLocaleString()}
-              meta={t.engaged_share !== null ? `${Math.round(t.engaged_share * 100)}% of views: 20 seconds or half the page` : '20 seconds or half the page'} />
-        <Tile label="Median read time" value={seconds(t.median_read_seconds)} meta={`${t.clicks.toLocaleString()} clicks on outside links`} />
+              meta={`20 seconds or half the page · ${t.clicks.toLocaleString()} outside-link clicks · median read ${seconds(t.median_read_seconds)}`} />
       </div>
       <div className="rounded-lg border bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
-        <h3 className="mb-2 text-sm font-medium text-slate-900 dark:text-gray-100">By day</h3>
+        <h3 className="mb-2 text-sm font-medium text-slate-900 dark:text-gray-100">By day <span className="font-normal text-slate-500">(server log)</span></h3>
         <div style={{ width: '100%', height: 240 }}>
           <ResponsiveContainer>
-            <LineChart data={data.daily.map((d) => ({ ...d, label: d.day.slice(5) }))}>
+            <LineChart data={chartDays.map((d) => ({ ...d, label: d.day.slice(5) }))}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
               <XAxis dataKey="label" tick={{ fontSize: 11 }} />
               <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
@@ -113,11 +117,11 @@ export function MarketReadersView({ marketId, days, isPublic }: { marketId: numb
         </div>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
-        <CountPanel title="Where readers came from" header="Source" rows={data.sources}
-                    note="The link's tag (utm_source) when it has one, else the referring site. Clicks between our own pages are left out." />
-        <CountPanel title="Pages read" header="Page" rows={data.pages} note="Views by page." />
+        <CountPanel title="Where visitors came from" header="Source" rows={log?.sources ?? []}
+                    note="Server log: the referring site, once per visitor per day. No referrer means email, a chat app or a typed address." />
+        <CountPanel title="Pages opened" header="Page" rows={log?.pages ?? []} note="Server log: visitors who opened each page." />
         <CountPanel title="Outside links clicked" header="Link" rows={data.clicks}
-                    note="Clicks from our pages to other sites, for example a vendor's or a sponsor's." />
+                    note="Page script: clicks from our pages to other sites, for example a vendor's or a sponsor's." />
       </div>
     </div>
   );

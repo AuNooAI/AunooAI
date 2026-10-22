@@ -19,6 +19,7 @@ daily counts.
 
 from __future__ import annotations
 
+import collections
 import csv
 import hashlib
 import io
@@ -218,6 +219,7 @@ def stats(conn, market_id: int, days: int = 30) -> Dict[str, Any]:
         "SELECT MIN(created_at) FROM bw_market_page_events WHERE market_id = :m"),
         {"m": market_id}).scalar()
     return {
+        "log": _log_stats(conn, market_id, since, days),
         "days": days, "since": since.isoformat(),
         "counting_since": first.isoformat() if first else None,
         "totals": {**totals,
@@ -231,13 +233,54 @@ def stats(conn, market_id: int, days: int = 30) -> Dict[str, Any]:
     }
 
 
+def _log_stats(conn, market_id: int, since, days: int) -> Dict[str, Any]:
+    """Visitors from the nginx log (bw_market_log_visitors, written hourly by
+    scripts/market_log_visitors.py with the weekly visitor note's test). This
+    is the headline figure: it covers every day the logs held, not only the
+    days since the page script went in."""
+    rows = conn.execute(text(
+        "SELECT day, visitors, page_views, sources, pages FROM bw_market_log_visitors"
+        " WHERE market_id = :m AND day >= :since ORDER BY day"),
+        {"m": market_id, "since": since}).mappings().all()
+    by_day = {r["day"]: r for r in rows}
+    series, sources, pages = [], collections.Counter(), collections.Counter()
+    for i in range(days):
+        d = since + timedelta(days=i)
+        r = by_day.get(d)
+        series.append({"day": d.isoformat(),
+                       "visitors": int(r["visitors"]) if r else None,
+                       "page_views": int(r["page_views"]) if r else None})
+        if r:
+            sources.update({k: int(v) for k, v in (r["sources"] or {}).items()})
+            pages.update({k: int(v) for k, v in (r["pages"] or {}).items()})
+    first = conn.execute(text(
+        "SELECT MIN(day) FROM bw_market_log_visitors WHERE market_id = :m AND visitors > 0"),
+        {"m": market_id}).scalar()
+    have = [s for s in series if s["visitors"] is not None]
+    return {
+        "first_day": first.isoformat() if first else None,
+        "days_with_data": len(have),
+        "totals": {"visitors": sum(s["visitors"] for s in have),
+                   "page_views": sum(s["page_views"] for s in have)},
+        "daily": series,
+        "sources": [{"name": k, "count": v} for k, v in sources.most_common()],
+        "pages": [{"name": k, "count": v} for k, v in pages.most_common()],
+    }
+
+
 def stats_csv(result: Dict[str, Any]) -> str:
-    """The daily figures as a CSV a sponsor can open."""
+    """The daily figures as a CSV a sponsor can open. Visitors and page views
+    come from the server log; the confirmed columns from the page script."""
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["day", "visitors", "page_views", "engaged_reads", "outside_link_clicks"])
+    w.writerow(["day", "visitors", "page_views", "confirmed_readers", "confirmed_views",
+                "engaged_reads", "outside_link_clicks"])
+    log = {s["day"]: s for s in (result.get("log") or {}).get("daily", [])}
     for s in result["daily"]:
-        w.writerow([s["day"], s["visitors"], s["page_views"], s["engaged"], s["clicks"]])
+        lg = log.get(s["day"]) or {}
+        w.writerow([s["day"], "" if lg.get("visitors") is None else lg["visitors"],
+                    "" if lg.get("page_views") is None else lg["page_views"],
+                    s["visitors"], s["page_views"], s["engaged"], s["clicks"]])
     return buf.getvalue()
 
 

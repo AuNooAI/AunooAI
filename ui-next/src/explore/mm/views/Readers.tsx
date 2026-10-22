@@ -56,32 +56,38 @@ export function Readers(ctx: MmContext) {
 
   if (error) return <Banner tone="error" title="Readers didn’t load" description={error} />;
   if (!data) return <Skeleton variant="block" size="card" />;
-  if (!market.is_public && !data.counting_since) {
+  if (!market.is_public && !data.counting_since && !data.log?.first_day) {
     return <EmptyState icon="Users" title="This market has no public site">Readers are counted on a market’s public pages only.</EmptyState>;
   }
   const t = data.totals;
-  const v = data.daily.map((d) => d.visitors);
-  const pv = data.daily.map((d) => d.page_views);
+  const log = data.log;
+  const lt = log?.totals;
+  const logDays = (log?.daily ?? []).filter((d) => d.visitors !== null);
+  const days = logDays.length ? logDays : data.daily;
+  const v = days.map((d) => d.visitors ?? 0);
+  const pv = days.map((d) => d.page_views ?? 0);
   const { domain, ticks } = scale([...v, ...pv]);
-  const since = data.counting_since ? new Date(data.counting_since).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
+  const fmt = (iso: string | null | undefined) =>
+    iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
+  const since = fmt(data.counting_since);
+  const logFrom = fmt(log?.first_day);
   return (
     <Stack gap="lg">
       <Text variant="caption">
-        People reading the public site, last {data.days} days. A view counts only when the page is open in front of someone who has moved the mouse, typed or touched the screen, for at least 1.5 seconds, so crawlers and scanners are left out. Each visitor counts once a day, so a period's visitors are the sum of the daily counts. No cookies, IP addresses or browser details are stored.
-        {since ? ` Counting started ${since}.` : ' Nothing has been counted yet.'}{' '}
+        Visitors to the public site, last {data.days} days, read from the server log{logFrom ? ` (first visitor ${logFrom})` : ''}. A visitor is one address and browser on one day that opened a page in an ordinary browser and also opened a second page, came from another site, or loaded the site icon; crawlers, scripts and our own server are left out. This is the same count as the Monday visitor email.{' '}
         <TextLink href={audienceCsvUrl(marketId, periodDays)}>Daily figures (CSV)</TextLink>
       </Text>
       <Grid columns={4}>
-        <Stat label="Visitors" value={t.visitors.toLocaleString()} meta="counted once a day" />
-        <Stat label="Page views" value={t.page_views.toLocaleString()} />
-        <Stat label="Engaged reads" value={t.engaged.toLocaleString()} meta={t.engaged_share !== null ? `${Math.round(t.engaged_share * 100)}% of views: 20 seconds or half the page` : '20 seconds or half the page'} />
-        <Stat label="Median read time" value={seconds(t.median_read_seconds)} meta={`${t.clicks.toLocaleString()} clicks on outside links`} />
+        <Stat label="Visitors" value={lt ? lt.visitors.toLocaleString() : '—'} meta={log ? `server log, ${log.days_with_data} days` : 'server log not read yet'} />
+        <Stat label="Page views" value={lt ? lt.page_views.toLocaleString() : '—'} meta="server log" />
+        <Stat label="Confirmed readers" value={t.visitors.toLocaleString()} meta={since ? `page script, since ${since}` : 'page script, nothing yet'} />
+        <Stat label="Engaged reads" value={t.engaged.toLocaleString()} meta={`20 seconds or half the page · ${t.clicks.toLocaleString()} outside-link clicks · median read ${seconds(t.median_read_seconds)}`} />
       </Grid>
-      <Panel title="By day">
+      <Panel title="By day" description="From the server log.">
         <LineChart
           title="Visitors and page views by day"
-          categories={data.daily.map((d) => d.day.slice(5))}
-          categoryLabels={data.daily.map((d) => d.day)}
+          categories={days.map((d) => d.day.slice(5))}
+          categoryLabels={days.map((d) => d.day)}
           yDomain={domain}
           yTicks={ticks}
           series={[
@@ -91,13 +97,13 @@ export function Readers(ctx: MmContext) {
         />
       </Panel>
       <Grid columns={3}>
-        <Panel title="Where readers came from" description="The link's tag (utm_source) when it has one, else the referring site. Clicks between our own pages are left out.">
-          <CountTable caption="Views by source" header="Source" rows={data.sources} />
+        <Panel title="Where visitors came from" description="Server log: the referring site, once per visitor per day. No referrer means email, a chat app or a typed address.">
+          <CountTable caption="Visitors by source" header="Source" rows={log?.sources ?? []} />
         </Panel>
-        <Panel title="Pages read" description="Views by page.">
-          <CountTable caption="Views by page" header="Page" rows={data.pages} />
+        <Panel title="Pages opened" description="Server log: visitors who opened each page.">
+          <CountTable caption="Visitors by page" header="Page" rows={log?.pages ?? []} />
         </Panel>
-        <Panel title="Outside links clicked" description="Clicks from our pages to other sites, for example a vendor's or a sponsor's.">
+        <Panel title="Outside links clicked" description="Page script: clicks from our pages to other sites, for example a vendor's or a sponsor's.">
           <CountTable caption="Clicks by link" header="Link" rows={data.clicks} />
         </Panel>
       </Grid>

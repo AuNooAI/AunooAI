@@ -174,6 +174,17 @@ Oliver needs reader numbers to show sponsors. Server logs overstate readers, bec
 - **aisecwire.com (market 1), added the same evening at Oliver's request.** We applied the report-route hunk to aisecwire's own `market_monitor_routes.py`, copied `market_audience.py`, `market_audience_routes.py` and mm_039, and migrated the `aisecurity` database to mm_039. nginx for aisecwire.com has the same beacon rule (backup `/etc/nginx/aisecwire.com.bak-beacon-20261022`). aisecwire runs the older React app, not ui-next, so we wrote **`ui/src/components/newsfeed/MarketReadersView.tsx`** and added a Readers tab to `MarketMonitorTab.tsx` (`'readers'` view, shares the Period picker).
 - aisecwire's `ui/src` did not match its live bundle. On 14 Oct someone built it with the incidents UI files from `0e0ce9eb` (`HighlightsSection.tsx`, `useNarrativeExplorer.ts`, `NewsFeedPage.tsx`, `narrativeExplorerApi.ts`) and never copied them into its source. A scratch build of aisecwire's source plus those four files reproduced all 67 live assets by name. We built the Readers tab on top of that base in scratch. Only the MarketMonitorTab bundle changed in content; the other renamed bundles are identical with file names masked. aisecwire's `ui/src` now matches what it serves. Backups: `/var/tmp/aisecurity_backup_20261022_fixes/{ui-static,ui-src,templates}`.
 
+### Fix: the Readers tab now leads with the nginx log, the same count as the Monday visitor email
+
+The first Readers tab showed only the page script, which started counting at 20:16 on 22 Oct, so it read 0 while the server log showed 72 visitors that day. Oliver asked why we were not using the nginx logs. We already had a tested log count in **`scripts/aisocnews_weekly_visitors.py`** (8bf0a519, the Monday email), and we should have built on it from the start.
+
+- **`scripts/aisocnews_weekly_visitors.py`**: `scan_logs` takes `host` and `market_id`, defaulting to aisocnews.com and market 2, so the weekly email is unchanged (dry run for the week to 18 Oct: 517 visitors, as before).
+- **`alembic/versions/mm_040_market_log_visitors.py`** adds `bw_market_log_visitors` (market, day, visitors, page views, sources, pages). Applied to `test` and `aisecurity`.
+- **`scripts/market_log_visitors.py`** applies the weekly email's visitor test to both public sites and writes one row per day. Root's crontab runs it hourly at :07 (the logs are root-only), rewriting today and yesterday; `--all` rewrites every day the logs hold. We backfilled 9 to 22 Oct: aisocnews.com 1,188 visitors and 3,245 page views, aisecwire.com 500 visitors since its launch on 12 Oct.
+- **`app/services/market_audience.py`**: `stats()` returns a `log` block, and the CSV leads with the log's visitors and page views, followed by the page script's confirmed readers, engaged reads and clicks.
+- Both Readers views (ui-next `Readers.tsx` on bugfixing, `MarketReadersView.tsx` in the older app on aisecwire) now show visitors and page views from the log, the daily chart, sources and pages from the log, and the page script's confirmed readers and engaged reads next to them.
+- The logs keep about 14 days, so history older than that is lost, and stored rows are the only lasting record.
+
 ### Ops: today's map and Top 40 fixes deployed to aisecwire.com
 
 Oliver asked to deploy the fixes to aisecwire.com (the `aisecurity` site, market 1) and to switch incumbents on there too. Its tree has drifted from bugfixing (no Advisory page changes, no `tied_count`), so we did not copy whole files where they differ:
