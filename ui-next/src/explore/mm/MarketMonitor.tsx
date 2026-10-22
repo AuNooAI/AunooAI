@@ -19,6 +19,7 @@ import { Findings } from './views/Findings';
 import { Horizon } from './views/Horizon';
 import { Vendors } from './views/Vendors';
 import { Voices } from './views/Voices';
+import { Readers } from './views/Readers';
 import { VendorPage } from './vendor/VendorPage';
 
 /*
@@ -37,6 +38,7 @@ const VIEWS: { id: MmView; label: string }[] = [
   { id: 'collection', label: 'Collection' },
   { id: 'briefings', label: 'Reports' },
   { id: 'vendors', label: 'Vendors' },
+  { id: 'readers', label: 'Readers' },
 ];
 
 /** What each vendor list behind a figure is, in words */
@@ -346,6 +348,7 @@ export function MarketMonitor({ notify, askConfirm }: Props) {
                     {view === 'collection' && <Collection ctx={ctx} sub={sub} onSub={setSub} />}
                     {view === 'briefings' && <Briefings {...ctx} />}
                     {view === 'vendors' && <Vendors {...ctx} />}
+                    {view === 'readers' && <Readers {...ctx} />}
                   </Stack>
                 )}
               </TabPanel>

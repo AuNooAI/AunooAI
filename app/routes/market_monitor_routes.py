@@ -1572,6 +1572,18 @@ async def market_report(
             conn.close()
 
     html = await asyncio.to_thread(_work)
+    # The reader counter goes on the shared, public view only: an operator
+    # signed in to the app is not a reader, and a subscriber's own copy is
+    # not the public site.
+    if not session and not key:
+        from app.services import market_audience as _aud
+        tag = _aud.beacon_tag(market_id)
+        if isinstance(html, bytes) and b"</body>" in html:
+            head, _, tail = html.rpartition(b"</body>")
+            html = head + tag.encode("utf-8") + b"</body>" + tail
+        elif isinstance(html, str) and "</body>" in html:
+            head, _, tail = html.rpartition("</body>")
+            html = head + tag + "</body>" + tail
     return Response(content=html, media_type="text/html; charset=utf-8",
                     headers={"Cache-Control": "private, max-age=300"})
 
@@ -4462,3 +4474,6 @@ router.include_router(_inquiry_router, prefix="")
 from app.routes.market_subscription_routes import router as _subscription_router  # noqa: E402
 
 router.include_router(_subscription_router, prefix="")
+from app.routes.market_audience_routes import router as _audience_router  # noqa: E402
+
+router.include_router(_audience_router, prefix="")

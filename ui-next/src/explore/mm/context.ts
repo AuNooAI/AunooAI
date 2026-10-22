@@ -6,7 +6,7 @@ import type { VendorColours } from './shared/colours';
 import type { DrilldownSpec } from './shared/Records';
 
 /** The seven views, as on the old tab (ui/src/components/newsfeed/MarketMonitorTab.tsx). */
-export type MmView = 'findings' | 'analysis' | 'voices' | 'horizon' | 'collection' | 'briefings' | 'vendors';
+export type MmView = 'findings' | 'analysis' | 'voices' | 'horizon' | 'collection' | 'briefings' | 'vendors' | 'readers';
 export type CollectionSub = 'overview' | 'health' | 'coverage' | 'wire' | 'data' | 'sourcemap';
 export type SettingsPanel = 'collection' | 'sources' | 'health' | 'scope';
 
@@ -50,4 +50,4 @@ export const PERIOD_OPTIONS = [
 
 /** Views the shared period applies to (founding years and funding are always all-time) */
 export const usesPeriod = (view: MmView, sub: CollectionSub) =>
-  view === 'findings' || view === 'analysis' || view === 'voices' || (view === 'collection' && (sub === 'coverage' || sub === 'wire'));
+  view === 'findings' || view === 'analysis' || view === 'voices' || view === 'readers' || (view === 'collection' && (sub === 'coverage' || sub === 'wire'));

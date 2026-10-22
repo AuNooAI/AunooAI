@@ -2630,3 +2630,30 @@ export async function putAnalystFeeds(
     body: JSON.stringify({ feeds }),
   }), 'Could not save the analyst feeds');
 }
+
+// ============================================================================
+// Readers of the public site (app/services/market_audience.py)
+// ============================================================================
+
+export interface AudienceDay { day: string; visitors: number; page_views: number; engaged: number; clicks: number }
+export interface AudienceCount { name: string; count: number }
+export interface MarketAudience {
+  days: number;
+  since: string;
+  /** When the first event was stored; null when nothing has been counted yet */
+  counting_since: string | null;
+  totals: { visitors: number; page_views: number; engaged: number; clicks: number; engaged_share: number | null; median_read_seconds: number | null };
+  daily: AudienceDay[];
+  sources: AudienceCount[];
+  pages: AudienceCount[];
+  clicks: AudienceCount[];
+}
+
+export async function getAudience(marketId: number, days: number): Promise<MarketAudience> {
+  return jsonOrThrow(await fetch(`${BASE}/markets/${marketId}/audience?days=${days}`,
+    { credentials: 'include' }), 'Failed to load readers');
+}
+
+export function audienceCsvUrl(marketId: number, days: number): string {
+  return `${BASE}/markets/${marketId}/audience?days=${days}&fmt=csv`;
+}
