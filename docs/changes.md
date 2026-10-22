@@ -1,3 +1,92 @@
+## 2026-10-22 — AI in the SOC market: incumbents behind a reader switch on the map and Top 40 (start-ups keep their order), segment colours, real open-role counts, and recovery from an expired Bright Data key (bugfixing)
+
+### Goal
+
+Oliver asked to start tracking the large incumbents on aisocnews.com without letting them crowd out the start-ups. He also wanted the map to show which vendors are AI MDR and which are AI SOC, and he reported that open roles for the incumbents read close to zero. Later in the day "Most active vendors" emptied, because Bright Data's key had expired the day before.
+
+### Feature: segment colours on the Maturity Map (`cc985a86`)
+
+The map now colours each dot by the vendor's segment. Migration **`alembic/versions/mm_037_vendor_segment.py`** adds `segment` to `bw_market_vendor_controls`, where NULL means the market's default segment. Each market lists its segments in `bw_markets.config.map_segments` as `{key, label, colour}`, with the first one as the default. Market 2 uses AI SOC `#0d9488` and AI MDR `#7c3aed`. When an incumbent is placed on the map, **`app/services/market_horizon.py`** gives it the segment `incumbent` (`#64748b`). Nine vendors are AI MDR: TENEX.AI, Daylight, Tier4ai, HoundBytes, BEYON, Eventus, VigilBase, WiseBee and Camelot Secure.
+
+### Feature: incumbents hidden by default, with a reader switch (`558cd91a`, `bccf51bc`)
+
+`market_horizon.compute()` now builds the start-up-only map as before. When `config.map_place_incumbents` is true, it also stores a `with_incumbents` view, so incumbents are placed on the same scale as everyone else. `gather_inputs(..., keep_incumbents=True)` and `market_benchmark.metric_values(..., keep_incumbents=True)` keep incumbents in the inputs for that view only. We kept one formula for everyone. Oliver asked why CrowdStrike scores as less active than Exaforce, and he decided the result is fair.
+
+The weekly Top 40 now freezes two charts. Migration **`mm_038_chart_variant.py`** adds `variant` (`default` or `incumbents`) to `bw_market_vendor_chart` and adds it to the unique key. In **`app/services/market_chart.py`**, `refresh` freezes both charts. The LinkedIn weekly post still uses the default chart.
+
+**`app/services/market_report_html.py`** adds the switch to the map and the front-page Top 40 card. Its labels are "Start-ups only" and "Including incumbents (N)". The first version said "Hidden" and "Shown", which told a reader nothing, so we renamed them in `bb0d1334`. Swimlane and Sekoia were added as incumbents today, bringing the total to 19.
+
+### Fix: the incumbents Top 40 shipped without incumbent labels (`0dbaf0e8`)
+
+The first incumbents chart had three problems:
+- Nothing marked a row as an incumbent.
+- Palo Alto showed "raised Series C, Oct 2026", taken from Crunchbase's round type for a listed company.
+- All 40 rows read "New", because only one week had been frozen.
+
+Rows whose map segment is `incumbent` now start with "Large incumbent", and that covers 9 rows this week. Incumbents no longer show a funding line. On a chart's first frozen week, the movement column is blank, because `chart()` now returns `weeks_stored`.
+
+### Fix: switching incumbents on reordered the start-ups (`923d3c1c`)
+
+On the incumbents chart, 7AI fell from 1st to 8th and Exaforce rose to 1st, and few incumbents showed near the top. The map scores each input as a percentile rank among the rated vendors. The incumbents view added all 19 incumbents to that group, so every start-up was re-scored. Start-ups that lead on raw volume (posts, roles, mentions) dropped the most.
+
+In **`app/services/market_horizon.py`**, the group every percentile is read against (`ruler_ids`) is now the rated start-ups only. A placed incumbent is scored against that group but never joins it. Each start-up keeps exactly the same score and order in both views, and the incumbents slot in between. The Innovating marker and the Hiring bar are also set by the start-ups only. The formula itself is unchanged. A dry run of the new code found 0 start-ups whose score differs between the two views. We stored map 131.
+
+We rebuilt the stored incumbents chart for the week of 12 Oct with a one-off script (`rebuild_inc_week.py` in the session scratchpad). The start-ups come from map 113, the run that closed that week and that the default chart uses. The incumbents come from map 126, scored against map 113's start-ups with the same inputs and weights. The two runs are four days apart, because map 126 is the first run with incumbent readings. 7AI is now 1st in both charts. Eight incumbents are in the 40: Google SecOps is 10th, Palo Alto 20th, CrowdStrike 26th, Arctic Wolf 30th, Exabeam 32nd, Splunk 38th, Torq 39th and Fortinet 40th.
+
+### Fix: the incumbents chart's rows had no stage, drivers or trend (`47c2807f`)
+
+On the incumbents chart, start-up rows had no stage, band or "what moved it" line, and every row's trend covered one week. `chart()` in **`app/services/market_chart.py`** read each row from the incumbents view of its map run. Map 113 predates that view, so the start-ups found nothing. Each row now reads the run it was taken from, and falls back to the start-up map, whose scores are the same in both views. The new `_incumbent_trends()` draws start-ups' lines over the start-up chart's weeks, and incumbents' lines from the incumbents chart's own rows. The live page now reads "Trend, 7 wks" on both charts. "Last week" stays blank until the week of 19 Oct is frozen, because no earlier incumbents week exists.
+
+### Fix: open roles for incumbents and for start-ups with their own careers pages (`bb0d1334`, `033b829d`)
+
+Incumbents read close to zero open roles for two reasons:
+- The job list filtered out incumbents.
+- LinkedIn returns at most 20 jobs per company.
+
+New **`app/collectors/careers_count.py`** reads one total from a careers site. It takes a `careers_count` identifier of the form `system:arg` and supports Workday, Greenhouse, SmartRecruiters, Oracle, Eightfold, Google, IBM, Rippling, Jobvite, Teamtailor RSS, WordPress, a regex page counter, Breezy, Comeet, BambooHR and JSON-list lengths. A failed read raises an error instead of storing zero, and an HTTP 429 gets one retry after 30 seconds.
+
+`_read_careers_counts` in **`app/tasks/market_monitor.py`** runs inside the daily careers-board read and stores a `job_count` snapshot. In `market_benchmark._job_values`, the newest total from the last 14 days replaces the listing count. `market_lists.jobs(..., include_incumbents=)` stops filtering out incumbents. **`app/collectors/ats_collector.py`** gains Workday listings, paged SmartRecruiters and Workday detection.
+
+Each count covers the same organisation as the vendor's headcount. Splunk uses Cisco's Workday searched for "Splunk", and Mandiant uses Google careers searched for "Mandiant". Market 2 now has 20 `ats_board` and 42 `careers_count` identifiers. 44 of 100 start-ups now show open roles, up from 25 of 119. On the incumbents, CrowdStrike reads 365 roles, which is 3.05 per 100 staff.
+
+### Ops/config: vendor data fixes
+
+- **Sekoia (brand 96957):** we added it from a submission (request 54) and marked it an incumbent. Its Crunchbase link is now `organization/sekoia-2` (identifier 87643), which David Greenwood at Sekoia confirmed by email. Run 11340 read the right company, a Series B. We closed two earlier wrong links: `sekoia-io` is a dead page, and `sekoia` is a Danish care-software firm.
+- **Trellix:** its LinkedIn link pointed at a different firm. It now points to `/company/trellixsecurity` (3,754 staff). We retired the wrong Crunchbase link, rejected its readings and deleted their snapshots.
+- **Elastic:** its Crunchbase link pointed at a sales-as-a-service firm. It now points to `/organization/elasticsearch`, and we checked the read.
+- **Other incumbents:** we checked the LinkedIn pages of the other 18, and all of them were correct.
+
+### Incident: an expired Bright Data key emptied "Most active vendors"
+
+On 21 Oct every Bright Data read failed with "HTTP 401 Token expired". The Activity Index only scores a vendor when its posts, jobs and mentions channels are all healthy. That left 116 vendors with failed post reads and 117 with failed job reads. By the morning of 22 Oct, only Sekoia, which we had read by hand, still had a score. The new key, the same one jabra uses, was already in `.env`, and every read on 22 Oct succeeded.
+
+Queuing market-wide runs by hand did not help, because `entity_scheduler.claim_due` still makes a vendor in failure backoff wait until its `next_due_at`. Run 11393 sent nobody, and run 11394 sent 1 vendor. To recover, we:
+1. Set `next_due_at = NOW()` on the 233 policies whose `last_error` was the 401.
+2. Ran LinkedIn jobs for 118 vendors (run 11421).
+3. Ran LinkedIn posts for 100 vendors (run 11423), which is the batch cap.
+4. Queued the 16 vendors left over, Torq among them, one by one (runs 11436–11451).
+
+All 16 succeeded. 118 of 119 vendors are now scored. Torq ranks 13th on 74, just outside the top 10 the report shows.
+
+### Verification
+
+- The live aisocnews.com "Including incumbents" Top 40 first showed 9 "Large incumbent" rows (Torq 34th), with no "raised Series C" line. After `923d3c1c` it shows 8, and Torq is 39th. 7AI is 1st on both charts, and both read "Trend, 7 wks".
+- `bw_market_vendor_chart`, market 2, week of 12 Oct: 40 rows in the `incumbents` chart; the default chart is unchanged.
+- The careers-count read on 22 Oct read 42 of 42 counts.
+- `build_overview(conn, market 2)` at 18:28: 118 of 119 vendors scored.
+- No automated tests were added for `careers_count.py` or the chart variant. Both were checked against the live database only.
+
+### Propagation
+
+All of this is a feature for bugfixing (aisocnews.com), so it stays on bugfixing. The commits are on `fix/ingest-pipeline-spec`, not pushed. We applied migrations mm_037 and mm_038 to the `test` database. bugfixing restarted at 17:01, after 18:00, and again after each of `923d3c1c` and `47c2807f`. We did not wait for ingest any of those times, at Oliver's request.
+
+### Lessons
+
+- An expired provider key can silently empty a public ranking. Nothing alerted us; Oliver noticed it on the page. An alert when most vendors drop out of the Activity Index would catch it sooner. This is not built yet.
+- A run queued by hand still respects each vendor's retry delay. After a provider outage, reset `next_due_at` for the failed policies before queuing runs.
+- Name a reader switch by what the reader will see, never by the switch's state.
+- When a second view adds vendors, score them against the first view's group, never add them to it. Otherwise a reader who flips the switch sees every existing row move.
+
 ## 2026-10-20 — Jabra PoV: new site, evidence pack in Explore and over MCP, research rounds, scheduled collection
 
 ### Goal
