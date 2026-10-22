@@ -233,26 +233,39 @@ def stats(conn, market_id: int, days: int = 30) -> Dict[str, Any]:
     }
 
 
+# Names scripts/aisocnews_weekly_visitors.py gives a visitor who came from an
+# AI assistant (its AI_SOURCES values).
+AI_SOURCE_NAMES = {"ChatGPT", "Perplexity", "Claude", "Gemini", "Copilot", "You.com", "Mistral",
+                   "Grok", "DeepSeek"}
+
+
 def _log_stats(conn, market_id: int, since, days: int) -> Dict[str, Any]:
     """Visitors from the nginx log (bw_market_log_visitors, written hourly by
     scripts/market_log_visitors.py with the weekly visitor note's test). This
     is the headline figure: it covers every day the logs held, not only the
     days since the page script went in."""
     rows = conn.execute(text(
-        "SELECT day, visitors, page_views, sources, pages FROM bw_market_log_visitors"
+        "SELECT day, visitors, page_views, sources, pages, ai_reads, ai_index FROM bw_market_log_visitors"
         " WHERE market_id = :m AND day >= :since ORDER BY day"),
         {"m": market_id, "since": since}).mappings().all()
     by_day = {r["day"]: r for r in rows}
     series, sources, pages = [], collections.Counter(), collections.Counter()
+    ai_reads, ai_index = collections.Counter(), collections.Counter()
     for i in range(days):
         d = since + timedelta(days=i)
         r = by_day.get(d)
+        reads = {k: int(v) for k, v in ((r["ai_reads"] if r else None) or {}).items()}
+        refs = {k: int(v) for k, v in ((r["sources"] if r else None) or {}).items() if k in AI_SOURCE_NAMES}
         series.append({"day": d.isoformat(),
                        "visitors": int(r["visitors"]) if r else None,
-                       "page_views": int(r["page_views"]) if r else None})
+                       "page_views": int(r["page_views"]) if r else None,
+                       "ai_reads": sum(reads.values()) if r else None,
+                       "ai_referrals": sum(refs.values()) if r else None})
         if r:
             sources.update({k: int(v) for k, v in (r["sources"] or {}).items()})
             pages.update({k: int(v) for k, v in (r["pages"] or {}).items()})
+            ai_reads.update(reads)
+            ai_index.update({k: int(v) for k, v in (r["ai_index"] or {}).items()})
     first = conn.execute(text(
         "SELECT MIN(day) FROM bw_market_log_visitors WHERE market_id = :m AND visitors > 0"),
         {"m": market_id}).scalar()
@@ -263,8 +276,19 @@ def _log_stats(conn, market_id: int, since, days: int) -> Dict[str, Any]:
         "totals": {"visitors": sum(s["visitors"] for s in have),
                    "page_views": sum(s["page_views"] for s in have)},
         "daily": series,
-        "sources": [{"name": k, "count": v} for k, v in sources.most_common()],
+        "sources": [{"name": k, "count": v, "ai": k in AI_SOURCE_NAMES} for k, v in sources.most_common()],
         "pages": [{"name": k, "count": v} for k, v in pages.most_common()],
+        # AI traffic. referrals: people who clicked through from an AI
+        # assistant. reads: pages an assistant fetched because a person asked
+        # it something. index: pages AI search engines fetched for their index.
+        "ai": {
+            "referrals": sum(v for k, v in sources.items() if k in AI_SOURCE_NAMES),
+            "referrals_by": [{"name": k, "count": v} for k, v in sources.most_common() if k in AI_SOURCE_NAMES],
+            "reads": sum(ai_reads.values()),
+            "reads_by": [{"name": k, "count": v} for k, v in ai_reads.most_common()],
+            "index": sum(ai_index.values()),
+            "index_by": [{"name": k, "count": v} for k, v in ai_index.most_common()],
+        },
     }
 
 
@@ -273,13 +297,15 @@ def stats_csv(result: Dict[str, Any]) -> str:
     come from the server log; the confirmed columns from the page script."""
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["day", "visitors", "page_views", "confirmed_readers", "confirmed_views",
-                "engaged_reads", "outside_link_clicks"])
+    w.writerow(["day", "visitors", "page_views", "visitors_from_ai", "ai_assistant_reads",
+                "confirmed_readers", "confirmed_views", "engaged_reads", "outside_link_clicks"])
     log = {s["day"]: s for s in (result.get("log") or {}).get("daily", [])}
     for s in result["daily"]:
         lg = log.get(s["day"]) or {}
         w.writerow([s["day"], "" if lg.get("visitors") is None else lg["visitors"],
                     "" if lg.get("page_views") is None else lg["page_views"],
+                    "" if lg.get("ai_referrals") is None else lg["ai_referrals"],
+                    "" if lg.get("ai_reads") is None else lg["ai_reads"],
                     s["visitors"], s["page_views"], s["engaged"], s["clicks"]])
     return buf.getvalue()
 

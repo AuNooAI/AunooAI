@@ -96,9 +96,25 @@ export function Readers(ctx: MmContext) {
           ]}
         />
       </Panel>
+      {log?.ai && (
+        <Panel title="AI" description="From the server log. People who clicked through from an AI assistant; pages an assistant read because someone asked it a question; and pages AI search engines read for their index. Claude Code reads may include our own work.">
+          <Stack gap="md">
+            <Grid columns={3}>
+              <Stat label="Visitors from AI" value={log.ai.referrals.toLocaleString()} meta="clicked through from ChatGPT, Claude, Perplexity and others" />
+              <Stat label="AI assistant reads" value={log.ai.reads.toLocaleString()} meta="an assistant read a page because a person asked" />
+              <Stat label="AI search indexing" value={log.ai.index.toLocaleString()} meta="pages read for an AI search index" />
+            </Grid>
+            <Grid columns={3}>
+              <CountTable caption="Visitors from AI by assistant" header="Clicked through from" rows={log.ai.referrals_by} />
+              <CountTable caption="AI assistant reads" header="Read by" rows={log.ai.reads_by} />
+              <CountTable caption="AI search indexing" header="Indexed by" rows={log.ai.index_by} />
+            </Grid>
+          </Stack>
+        </Panel>
+      )}
       <Grid columns={3}>
         <Panel title="Where visitors came from" description="Server log: the referring site, once per visitor per day. No referrer means email, a chat app or a typed address.">
-          <CountTable caption="Visitors by source" header="Source" rows={log?.sources ?? []} />
+          <CountTable caption="Visitors by source" header="Source" rows={(log?.sources ?? []).map((r) => (r.ai ? { ...r, name: `${r.name} (AI)` } : r))} />
         </Panel>
         <Panel title="Pages opened" description="Server log: visitors who opened each page.">
           <CountTable caption="Visitors by page" header="Page" rows={log?.pages ?? []} />

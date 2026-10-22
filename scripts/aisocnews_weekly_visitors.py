@@ -28,7 +28,7 @@ import statistics
 import sys
 import urllib.request
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "aisocnews.com"
@@ -53,7 +53,30 @@ def read_env():
     return env
 
 
+# AI assistants a person clicked through from: the referrer host, or the
+# utm_source tag ChatGPT adds to its links (chatgpt.com, openai).
+AI_SOURCES = {
+    "chatgpt.com": "ChatGPT", "chat.openai.com": "ChatGPT", "openai.com": "ChatGPT", "openai": "ChatGPT",
+    "perplexity.ai": "Perplexity", "perplexity": "Perplexity",
+    "claude.ai": "Claude", "claude": "Claude",
+    "gemini.google.com": "Gemini", "gemini": "Gemini",
+    "copilot.microsoft.com": "Copilot", "copilot": "Copilot",
+    "you.com": "You.com", "chat.mistral.ai": "Mistral", "grok.com": "Grok", "chat.deepseek.com": "DeepSeek",
+}
+
+
+def ai_source(hosts):
+    for h in hosts:
+        h = re.sub(r"^(www|l|lm|m)\.", "", (h or "").lower())
+        if h in AI_SOURCES:
+            return AI_SOURCES[h]
+    return None
+
+
 def source_of(hosts):
+    ai = ai_source(hosts)
+    if ai:
+        return ai
     hs = {re.sub(r"^(www|l|lm|m)\.", "", h) for h in hosts}
     if any("linkedin" in h or "lnkd" in h for h in hs):
         return "LinkedIn"
@@ -119,6 +142,12 @@ def scan_logs(first, last, host=HOST, market_id=MARKET_ID):
                     if ref and ref != "-" and host not in ref:
                         r["ext"] = True
                         r["refs"].add(urlparse(ref).hostname or ref)
+                    tag = parse_qs(urlparse(path).query).get("utm_source", [""])[0].lower()
+                    if tag:
+                        r["ext"] = True
+                        r["refs"].add(tag)
+                    if " Claude/" in ua:   # the Claude desktop app's own browser
+                        r["refs"].add("claude.ai")
     people = {d: {k: r for k, r in recs.items()
                   if r["views"] and (r["views"] >= 2 or r["ext"] or r["fav"])}
               for d, recs in days.items()}

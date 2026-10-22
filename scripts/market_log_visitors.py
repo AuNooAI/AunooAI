@@ -9,7 +9,9 @@ loaded the site icon. Crawlers, scripts and our own server are left out.
 
 The log is readable by root only, so this runs from root's crontab, hourly.
 By default it rewrites today and yesterday; --all rewrites every day the
-logs still hold (about 14).
+logs still hold (about 14). It also counts AI traffic: pages AI assistants
+fetched because a person asked (ai_reads), pages AI search engines indexed
+(ai_index), and people who clicked through from an AI (in sources).
 
     .venv/bin/python scripts/market_log_visitors.py [--all] [--dry-run]
 """
@@ -17,9 +19,12 @@ logs still hold (about 14).
 import argparse
 import collections
 import datetime as dt
+import glob
+import gzip
 import json
 import re
 import sys
+from urllib.parse import urlparse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,6 +37,55 @@ SITES = {
 }
 
 
+# AI agents by user agent. A "read" is a fetch a person caused by asking the
+# assistant something; "index" is an AI search engine filling its index.
+# Training crawlers (GPTBot, ClaudeBot) are in neither.
+AI_READERS = [("claude-code", "Claude Code"), ("Claude-User", "Claude"), ("ChatGPT-User", "ChatGPT"),
+              ("Perplexity-User", "Perplexity"), ("MistralAI-User", "Mistral"),
+              ("DuckAssistBot", "DuckDuckGo AI"), ("Gemini-User", "Gemini")]
+AI_INDEXERS = [("OAI-SearchBot", "ChatGPT search"), ("PerplexityBot", "Perplexity"),
+               ("Claude-SearchBot", "Claude search"), ("YouBot", "You.com")]
+
+
+def _agent(ua, table):
+    for needle, name in table:
+        if needle in ua:
+            return name
+    return None
+
+
+def scan_ai(first, last, host, market_id):
+    """{day: {"reads": Counter, "index": Counter}} of page fetches by AI agents."""
+    out = collections.defaultdict(lambda: {"reads": collections.Counter(),
+                                           "index": collections.Counter()})
+    for f in sorted(glob.glob("/var/log/nginx/access.log*")):
+        opener = gzip.open if f.endswith(".gz") else open
+        with opener(f, "rt", errors="replace") as fh:
+            for line in fh:
+                if host not in line:
+                    continue
+                m = weekly.LINE.match(line.strip())
+                if not m:
+                    continue
+                ip, ts, meth, path, status, ref, ua, vhost = m.groups()
+                if vhost != host or meth != "GET" or not status.startswith("2"):
+                    continue
+                p = urlparse(path).path
+                if not (p == "/" or p.startswith(f"/api/market-monitor/markets/{market_id}/")):
+                    continue
+                day = dt.datetime.strptime(ts.split()[0], "%d/%b/%Y:%H:%M:%S").date()
+                if day < first or day > last:
+                    continue
+                name = _agent(ua, AI_READERS)
+                if name:
+                    out[day]["reads"][name] += 1
+                    continue
+                name = _agent(ua, AI_INDEXERS)
+                if name:
+                    out[day]["index"][name] += 1
+    return out
+
+
 def read_env(tree):
     env = {}
     for line in (Path(tree) / ".env").read_text(errors="replace").splitlines():
@@ -41,7 +95,8 @@ def read_env(tree):
     return env
 
 
-def daily_rows(people, first, last):
+def daily_rows(people, first, last, ai=None):
+    ai = ai or {}
     rows = []
     d = first
     while d <= last:
@@ -52,7 +107,9 @@ def daily_rows(people, first, last):
             pages.update(r["pages"])
         rows.append({"day": d, "visitors": len(recs),
                      "page_views": sum(r["views"] for r in recs.values()),
-                     "sources": dict(sources), "pages": dict(pages)})
+                     "sources": dict(sources), "pages": dict(pages),
+                     "ai_reads": dict(ai.get(d, {}).get("reads", {})),
+                     "ai_index": dict(ai.get(d, {}).get("index", {}))})
         d += dt.timedelta(days=1)
     return rows
 
@@ -65,13 +122,16 @@ def store(tree, market_id, rows):
     with conn, conn.cursor() as cur:
         for r in rows:
             cur.execute(
-                "INSERT INTO bw_market_log_visitors (market_id, day, visitors, page_views, sources, pages, updated_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, NOW())"
+                "INSERT INTO bw_market_log_visitors (market_id, day, visitors, page_views, sources, pages,"
+                " ai_reads, ai_index, updated_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())"
                 " ON CONFLICT (market_id, day) DO UPDATE SET visitors = EXCLUDED.visitors,"
                 " page_views = EXCLUDED.page_views, sources = EXCLUDED.sources,"
-                " pages = EXCLUDED.pages, updated_at = NOW()",
+                " pages = EXCLUDED.pages, ai_reads = EXCLUDED.ai_reads,"
+                " ai_index = EXCLUDED.ai_index, updated_at = NOW()",
                 (market_id, r["day"], r["visitors"], r["page_views"],
-                 json.dumps(r["sources"]), json.dumps(r["pages"])))
+                 json.dumps(r["sources"]), json.dumps(r["pages"]),
+                 json.dumps(r["ai_reads"]), json.dumps(r["ai_index"])))
     conn.close()
 
 
@@ -86,8 +146,14 @@ def main():
         people, earliest = weekly.scan_logs(first, today, host=host, market_id=market_id)
         # A day only partly in the logs would read low; start at the first whole day.
         start = max(first, earliest + dt.timedelta(days=1)) if earliest else today
-        rows = daily_rows(people, start, today)
+        ai = scan_ai(start, today, host, market_id)
+        rows = daily_rows(people, start, today, ai)
         print(host, ", ".join(f"{r['day']:%d %b} {r['visitors']}" for r in rows))
+        tot = lambda k: sum((collections.Counter(r[k]) for r in rows), collections.Counter())
+        refs = sum((collections.Counter({k: v for k, v in r["sources"].items()
+                                         if k in set(weekly.AI_SOURCES.values())}) for r in rows),
+                   collections.Counter())
+        print(f"  AI reads {dict(tot('ai_reads'))}; AI index {dict(tot('ai_index'))}; AI referrals {dict(refs)}")
         if not a.dry_run:
             store(tree, market_id, rows)
     return 0

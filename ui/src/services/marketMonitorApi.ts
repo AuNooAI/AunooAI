@@ -2636,7 +2636,7 @@ export async function putAnalystFeeds(
 // ============================================================================
 
 export interface AudienceDay { day: string; visitors: number; page_views: number; engaged: number; clicks: number }
-export interface AudienceCount { name: string; count: number }
+export interface AudienceCount { name: string; count: number; ai?: boolean }
 export interface MarketAudience {
   days: number;
   since: string;
@@ -2653,9 +2653,17 @@ export interface MarketAudience {
     first_day: string | null;
     days_with_data: number;
     totals: { visitors: number; page_views: number };
-    daily: { day: string; visitors: number | null; page_views: number | null }[];
+    daily: { day: string; visitors: number | null; page_views: number | null; ai_reads?: number | null; ai_referrals?: number | null }[];
     sources: AudienceCount[];
     pages: AudienceCount[];
+    /** referrals: people who clicked through from an AI assistant. reads:
+     *  pages an assistant fetched because a person asked it something.
+     *  index: pages AI search engines fetched for their index. */
+    ai?: {
+      referrals: number; referrals_by: AudienceCount[];
+      reads: number; reads_by: AudienceCount[];
+      index: number; index_by: AudienceCount[];
+    };
   };
 }
 

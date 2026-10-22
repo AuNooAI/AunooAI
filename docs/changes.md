@@ -185,6 +185,17 @@ The first Readers tab showed only the page script, which started counting at 20:
 - Both Readers views (ui-next `Readers.tsx` on bugfixing, `MarketReadersView.tsx` in the older app on aisecwire) now show visitors and page views from the log, the daily chart, sources and pages from the log, and the page script's confirmed readers and engaged reads next to them.
 - The logs keep about 14 days, so history older than that is lost, and stored rows are the only lasting record.
 
+### Feature: AI traffic flagged on the Readers tab
+
+Oliver asked to flag traffic from AI, especially OpenAI, Anthropic and Perplexity. The bot filter had dropped all of it. The Readers tab now has an AI panel with three counts from the nginx log, for both sites:
+- **Visitors from AI:** people who clicked through from an assistant. `scripts/aisocnews_weekly_visitors.py` now names the source from the referrer host or the `utm_source` tag ChatGPT adds (`chatgpt.com`, `openai`), and treats the Claude desktop app's browser as Claude. A `utm_source` tag now also counts as "came from another site" in the visitor test, so a few days rose by one or two (14 Oct 80 to 82). These sources show "(AI)" in the sources table, and the Monday email lists them by name.
+- **AI assistant reads:** pages fetched by ChatGPT-User, Claude-User, Perplexity-User and similar agents, which fetch because a person asked a question. Claude Code is counted separately, because some of it may be our own work.
+- **AI search indexing:** pages fetched by OAI-SearchBot, PerplexityBot, Claude-SearchBot and YouBot for their indexes. Training crawlers (GPTBot, ClaudeBot) are in neither count.
+
+**`alembic/versions/mm_041_market_log_ai.py`** adds `ai_reads` and `ai_index` to `bw_market_log_visitors` (applied to `test` and `aisecurity`). `scripts/market_log_visitors.py` fills them; `market_audience.stats()` returns a `log.ai` block; the CSV gains `visitors_from_ai` and `ai_assistant_reads`. Over 9 to 22 Oct, aisocnews.com had 8 visitors from ChatGPT, 579 assistant reads (ChatGPT 281, Claude 205, Claude Code 87, DuckDuckGo AI 6) and 732 indexing fetches (Perplexity 459, ChatGPT search 255, You.com 18). aisecwire.com had 69 assistant reads and 68 indexing fetches.
+
+Not fixed: `/robots.txt` answers with a 302 on both sites, so AI crawlers cannot read it.
+
 ### Ops: today's map and Top 40 fixes deployed to aisecwire.com
 
 Oliver asked to deploy the fixes to aisecwire.com (the `aisecurity` site, market 1) and to switch incumbents on there too. Its tree has drifted from bugfixing (no Advisory page changes, no `tied_count`), so we did not copy whole files where they differ:

@@ -116,8 +116,22 @@ export function MarketReadersView({ marketId, days, isPublic }: { marketId: numb
           </ResponsiveContainer>
         </div>
       </div>
+      {log?.ai && (
+        <div className="rounded-lg border bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
+          <h3 className="text-sm font-medium text-slate-900 dark:text-gray-100">AI</h3>
+          <p className="mb-3 text-xs text-slate-500 dark:text-gray-400">From the server log. People who clicked through from an AI assistant; pages an assistant read because someone asked it a question; and pages AI search engines read for their index. Claude Code reads may include our own work.</p>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <Tile label="Visitors from AI" value={log.ai.referrals.toLocaleString()} meta="clicked through from ChatGPT, Claude, Perplexity and others" />
+            <Tile label="AI assistant reads" value={log.ai.reads.toLocaleString()} meta="an assistant read a page because a person asked" />
+            <Tile label="AI search indexing" value={log.ai.index.toLocaleString()} meta="pages read for an AI search index" />
+            <CountPanel title="Clicked through from" header="Assistant" rows={log.ai.referrals_by} note="Visitors per assistant." />
+            <CountPanel title="Read by" header="Assistant" rows={log.ai.reads_by} note="Pages read per assistant." />
+            <CountPanel title="Indexed by" header="Search engine" rows={log.ai.index_by} note="Pages read per AI search engine." />
+          </div>
+        </div>
+      )}
       <div className="grid gap-3 md:grid-cols-3">
-        <CountPanel title="Where visitors came from" header="Source" rows={log?.sources ?? []}
+        <CountPanel title="Where visitors came from" header="Source" rows={(log?.sources ?? []).map((r) => (r.ai ? { ...r, name: `${r.name} (AI)` } : r))}
                     note="Server log: the referring site, once per visitor per day. No referrer means email, a chat app or a typed address." />
         <CountPanel title="Pages opened" header="Page" rows={log?.pages ?? []} note="Server log: visitors who opened each page." />
         <CountPanel title="Outside links clicked" header="Link" rows={data.clicks}
