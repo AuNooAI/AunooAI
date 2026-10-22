@@ -106,7 +106,16 @@ _BOARD_URLS: Dict[str, Any] = {
     "smartrecruiters": lambda t: f"https://careers.smartrecruiters.com/{t}",
     "teamtailor": lambda t: f"https://{t}.teamtailor.com/jobs",
     "recruitee": lambda t: f"https://{t}.recruitee.com/",
+    # Token "tenant.wdN/site", e.g. "crowdstrike.wd5/crowdstrikecareers".
+    "workday": lambda t: _workday_parts(t) and
+        "https://{0}.{1}.myworkdayjobs.com/{2}".format(*_workday_parts(t)),
 }
+
+
+def _workday_parts(token: str) -> Optional[tuple]:
+    """(tenant, wdN, site) from a stored Workday token, or None."""
+    m = re.fullmatch(r"([A-Za-z0-9_-]+)\.(wd\d+)/([A-Za-z0-9_-]+)", token or "")
+    return m.groups() if m else None
 
 SUPPORTED_SYSTEMS = tuple(_BOARD_URLS)
 
@@ -131,6 +140,12 @@ def detect(html: str) -> Optional[AtsBoard]:
     """
     if not html:
         return None
+    # Workday needs three parts (tenant, data centre, site), so it has its
+    # own pattern rather than a one-group entry in _DETECTORS.
+    for m in re.finditer(r"([A-Za-z0-9_-]+)\.(wd\d+)\.myworkdayjobs\.com/"
+                         r"(?:[a-z]{2}-[A-Z]{2}/)?([A-Za-z0-9_-]+)", html):
+        if m.group(3).lower() not in ("wday", "en-us"):
+            return AtsBoard("workday", f"{m.group(1).lower()}.{m.group(2)}/{m.group(3)}")
     for system, pattern in _DETECTORS:
         for match in re.finditer(pattern, html, re.I):
             token = match.group(1)
@@ -410,6 +425,80 @@ def _recruitee(board: AtsBoard, payload: Any) -> List[Dict[str, Any]]:
     return out
 
 
+def _workday(board: AtsBoard, payload: Any) -> List[Dict[str, Any]]:
+    """One page of a Workday board's search results."""
+    tenant, wd, site = _workday_parts(board.token)
+    out = []
+    for job in (payload or {}).get("jobPostings", []) or []:
+        path = job.get("externalPath") or ""
+        # The requisition id when the board shows it; else the path, which is
+        # unique per listing and stable between runs.
+        req = next((b for b in (job.get("bulletFields") or []) if b), None)
+        out.append(_posting(
+            board, item_id=str(req or path), title=job.get("title") or "",
+            location=job.get("locationsText"), department=None,
+            employment_type=None,
+            url=f"https://{tenant}.{wd}.myworkdayjobs.com/{site}{path}" if path else None,
+            # Workday says "Posted 30+ Days Ago", not a date.
+            posted=None))
+    return out
+
+
+# Boards that page their results. Each read walks every page, so a large
+# company's count is its whole board rather than the first page.
+_PAGE_SIZE = {"workday": 20, "smartrecruiters": 100}
+#: A stop for a board that never ends: 250 pages of 20 is 5,000 listings.
+_MAX_PAGES = 250
+
+
+async def _fetch_paged(client: httpx.AsyncClient, board: AtsBoard) -> List[Dict[str, Any]]:
+    size = _PAGE_SIZE[board.system]
+    out: List[Dict[str, Any]] = []
+    total: Optional[int] = None
+    for page in range(_MAX_PAGES):
+        offset = page * size
+        if board.system == "workday":
+            tenant, wd, site = _workday_parts(board.token)
+            url = f"https://{tenant}.{wd}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs"
+            request = client.post(url, json={"appliedFacets": {}, "limit": size,
+                                             "offset": offset, "searchText": ""})
+            parse = _workday
+        else:
+            url = (f"https://api.smartrecruiters.com/v1/companies/{board.token}"
+                   f"/postings?limit={size}&offset={offset}")
+            request = client.get(url)
+            parse = _smartrecruiters
+        try:
+            response = await request
+        except httpx.HTTPError as exc:
+            raise AtsError(f"{board.system} unreachable: {exc}", code="unreachable") from exc
+        if response.status_code in (404, 422) and page == 0:
+            raise AtsError(f"{board.key} does not exist", retryable=False,
+                           code="board_not_found")
+        if response.status_code == 429:
+            raise AtsError(f"{board.system} rate limited", code="rate_limited")
+        if response.status_code >= 400:
+            raise AtsError(f"{board.system} returned {response.status_code}",
+                           code=f"http_{response.status_code}")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise AtsError(f"{board.system} returned non-JSON", code="bad_payload") from exc
+        # Workday gives the total on the first page only; later pages say 0.
+        if total is None:
+            total = int((payload or {}).get("total") or (payload or {}).get("totalFound") or 0)
+        batch = parse(board, payload)
+        out += batch
+        if not batch or len(out) >= total:
+            break
+    else:
+        # Stopped at the page limit with more to read: a partial board would
+        # read as closures, so fail the run instead.
+        raise AtsError(f"{board.key} has more than {_MAX_PAGES} pages",
+                       retryable=False, code="board_too_large")
+    return out
+
+
 class _Adapter(NamedTuple):
     url: Any                       # token -> request URL
     parse: Any                     # (board, payload) -> postings
@@ -438,6 +527,8 @@ ADAPTERS: Dict[str, _Adapter] = {
     "recruitee": _Adapter(
         lambda t: f"https://{t}.recruitee.com/api/offers/",
         _recruitee),
+    # Read page by page in _fetch_paged; the url here is the board's first page.
+    "workday": _Adapter(lambda t: _BOARD_URLS["workday"](t), _workday),
 }
 
 
@@ -570,6 +661,11 @@ async def fetch_jobs(board: AtsBoard) -> List[Dict[str, Any]]:
                        code="unsupported_system")
 
     async with _client() as client:
+        if board.system in _PAGE_SIZE:
+            postings = await _fetch_paged(client, board)
+            return [p for p in postings
+                    if p.get("posting_id") and p.get("title")
+                    and not p["posting_id"].endswith(":None")]
         try:
             response = await client.get(adapter.url(board.token))
         except httpx.HTTPError as exc:

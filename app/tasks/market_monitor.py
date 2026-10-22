@@ -1547,6 +1547,41 @@ async def _discover_ats(conn, market: Dict[str, Any], vendors: List[dict],
     return 1
 
 
+async def _read_careers_counts(conn, market: Dict[str, Any], run_id: int) -> int:
+    """Each ``careers_count`` vendor's open-role total, stored as one
+    ``job_count`` snapshot. The same total re-read only bumps last_seen_at;
+    a failed read stores nothing, so it never reads as zero."""
+    from app.collectors import careers_count as cc
+
+    specs = [dict(r) for r in conn.execute(text("""
+        SELECT mb.brand_id, b.display_name, i.normalized_value AS spec
+        FROM bw_market_brands mb
+        JOIN bw_brands b ON b.id = mb.brand_id
+        JOIN bw_vendor_identifiers i ON i.brand_id = mb.brand_id
+             AND i.kind = :k AND i.valid_to IS NULL
+        WHERE mb.market_id = :m AND mb.role <> 'excluded'
+    """), {"m": market["id"], "k": cc.IDENTIFIER_KIND}).mappings().all()]
+    conn.commit()  # no transaction open across the HTTP reads
+    stored = 0
+    for row in specs:
+        try:
+            n = await cc.count_open_roles(row["spec"])
+        except cc.CountError as exc:
+            logger.info("careers count: %s (%s) — %s", row["display_name"], row["spec"], exc)
+            continue
+        mc.store_snapshot(
+            conn, market_id=market["id"], brand_id=row["brand_id"],
+            source=SOURCE_ATS_JOBS, snapshot_type=cc.SNAPSHOT_TYPE,
+            provider_item_id=f"job_count:{row['brand_id']}",
+            data={"open_roles": n, "spec": row["spec"]}, run_id=run_id)
+        conn.commit()
+        stored += 1
+    if specs:
+        logger.info("market %s: careers counts — %d of %d read",
+                    market["id"], stored, len(specs))
+    return stored
+
+
 async def _poll_ats_jobs(conn, market: Dict[str, Any], now: datetime,
                          forced_run_id: Optional[int] = None) -> int:
     """Job listings from each vendor's own hiring system."""
@@ -1572,6 +1607,9 @@ async def _poll_ats_jobs(conn, market: Dict[str, Any], now: datetime,
           AND mb.role <> 'excluded'
         ORDER BY mb.sort_order
     """), {"m": market["id"], "k": ats.IDENTIFIER_KIND}).mappings().all()]
+
+    # Large incumbents: one open-role total each, not every listing.
+    await _read_careers_counts(conn, market, run_id)
 
     # Recorded on the run so the read path can tell which vendors this run
     # covered — that is what makes "absent from the last two runs" a claim

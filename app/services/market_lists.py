@@ -439,7 +439,8 @@ def jobs(conn, market_id: int, *, brand_id: Optional[int] = None,
          status: Optional[str] = None, source: Optional[str] = None,
          page: int = 1, page_size: int = DEFAULT_PAGE_SIZE,
          sort: str = "vendor:asc",
-         include_all: bool = False) -> Dict[str, Any]:
+         include_all: bool = False,
+         include_incumbents: bool = False) -> Dict[str, Any]:
     """Job listings we can currently see, and what changed since last time.
 
     Deliberately not called hiring. First observation is not an opening date and
@@ -456,9 +457,10 @@ def jobs(conn, market_id: int, *, brand_id: Optional[int] = None,
     if brand_id is not None:
         where.append("s.brand_id = :b")
         params["b"] = brand_id
-    else:
+    elif not include_incumbents:
         # The market-wide list matches the hiring count, which leaves large
-        # incumbents out (market_analysis._NOT_INCUMBENT_MB).
+        # incumbents out (market_analysis._NOT_INCUMBENT_MB). The map asks for
+        # them when it places incumbents, or every one of them reads as zero.
         from app.services.market_analysis import _NOT_INCUMBENT_MB
         where.append(_NOT_INCUMBENT_MB)
     # `source` is deliberately *not* filtered here — see the dedup below.

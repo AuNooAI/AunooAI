@@ -1684,13 +1684,14 @@ def _incumbent_switch(horizon: Dict[str, Any], block) -> str:
 
 
 def _inc_switch_html(off_html: str, on_html: str, n: Optional[int] = None) -> str:
-    """Two versions of one card with a "Large incumbents: Hidden / Shown"
-    switch above them; hidden is shown first. Needs ``_INC_SWITCH_JS``."""
+    """Two versions of one card with a "Start-ups only / Including
+    incumbents" switch above them; start-ups only is shown first. Needs ``_INC_SWITCH_JS``."""
     count = f" ({n})" if n else ""
+    # The buttons name what the reader sees, not the switch's state.
     return ('<div class="mm-hz-inc">'
-            '<p class="mm-hz-incsw" role="group" aria-label="Large incumbents">Large incumbents '
-            '<button type="button" aria-pressed="true" data-inc="off">Hidden</button>'
-            f'<button type="button" aria-pressed="false" data-inc="on">Shown{count}</button></p>'
+            '<p class="mm-hz-incsw" role="group" aria-label="Which vendors to show">'
+            '<button type="button" aria-pressed="true" data-inc="off">Start-ups only</button>'
+            f'<button type="button" aria-pressed="false" data-inc="on">Including incumbents{count}</button></p>'
             f'<div data-inc-view="off">{off_html}</div>'
             f'<div data-inc-view="on" hidden>{on_html}</div></div>')
 

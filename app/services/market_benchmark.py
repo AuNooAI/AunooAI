@@ -330,7 +330,8 @@ def _post_values(conn, market_id: int, days: int, *, kind: str
     """), {"m": market_id, "d": days}).fetchall()}
 
 
-def _job_values(conn, market_id: int, *, new_only: bool
+def _job_values(conn, market_id: int, *, new_only: bool,
+                include_incumbents: bool = False
                 ) -> Tuple[Dict[int, float], Optional[str]]:
     """Job counts from the same function the hiring drill-down uses.
 
@@ -338,7 +339,8 @@ def _job_values(conn, market_id: int, *, new_only: bool
     every listing ever observed, including ones the vendor has taken down, and
     it disagreed with the drill-down by 60 listings on this market.
     """
-    listing = mlists.jobs(conn, market_id, page_size=1, include_all=True)
+    listing = mlists.jobs(conn, market_id, page_size=1, include_all=True,
+                          include_incumbents=include_incumbents)
     wanted = ({"newly_observed"} if new_only
               else {"currently_observed", "newly_observed"})
     counts: Dict[int, float] = {}
@@ -346,6 +348,25 @@ def _job_values(conn, market_id: int, *, new_only: bool
         if row["status"] in wanted:
             bid = int(row["brand_id"])
             counts[bid] = counts.get(bid, 0.0) + 1
+    if not new_only:
+        # Some vendors' open roles come as one total from their careers site
+        # (careers_count): large incumbents, whose boards run to thousands
+        # while LinkedIn returns at most 20 listings a company, and start-ups
+        # that list roles on their own site rather than on a job board. The
+        # newest total seen in the last 14 days replaces the listing count;
+        # an older one is too stale to stand in for today. Incumbents' totals
+        # only matter when include_incumbents, as size metrics drop them
+        # otherwise.
+        for bid, n in conn.execute(text("""
+            SELECT DISTINCT ON (brand_id) brand_id, (data->>'open_roles')::int
+              FROM bw_vendor_snapshots
+             WHERE market_id = :m AND snapshot_type = 'job_count'
+               AND GREATEST(observed_at, COALESCE(last_seen_at, observed_at))
+                   > NOW() - INTERVAL '14 days'
+             ORDER BY brand_id, GREATEST(observed_at, COALESCE(last_seen_at, observed_at)) DESC
+        """), {"m": market_id}).fetchall():
+            if n is not None:
+                counts[int(bid)] = float(n)
     # The envelope carries freshness at the top when one source feeds the
     # metric and per source when two do (LinkedIn and the careers boards).
     # This read the key "collection", which the envelope never had, so the
@@ -436,7 +457,8 @@ def metric_values(conn, market: Dict[str, Any], metric_key: str, days: int,
         values = _post_values(conn, market_id, days, kind=metric_key)
     elif metric_key in ("jobs_open", "jobs_new"):
         values, as_of = _job_values(conn, market_id,
-                                    new_only=metric_key == "jobs_new")
+                                    new_only=metric_key == "jobs_new",
+                                    include_incumbents=keep_incumbents)
     elif metric_key == "funding":
         values, unmeasured = _funding_values(conn, market_id)
     elif metric_key == "activity_index":
