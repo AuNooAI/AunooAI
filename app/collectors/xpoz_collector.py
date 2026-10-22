@@ -203,7 +203,7 @@ def _is_start_failure(exc: BaseException) -> bool:
             and "failed to start" in str(exc).lower())
 
 
-def _term_match_mode() -> str:
+def _term_match_mode(topic: Optional[str] = None) -> str:
     """How many of a multi-word query's tokens a post must contain (XPOZ_TERM_MATCH).
 
     The brand root (first) token is ALWAYS required so a post lands in the right
@@ -213,7 +213,18 @@ def _term_match_mode() -> str:
                      filter to suppress the extra noise). Default.
     - ``majority`` : brand root + a majority of the product tokens.
     - ``all``      : every query token must appear (original, highest precision).
+
+    ``XPOZ_TERM_MATCH_TOPICS`` overrides the mode for named topics, as
+    ``Topic A=all;Topic B=majority``. A brand whose bare name is mostly other
+    things (Sunstar: a Philippine newspaper, a Mega Man boss, a lens flare)
+    needs its product terms enforced while the theme groups on the same site
+    keep the wide default.
     """
+    if topic:
+        for entry in os.getenv("XPOZ_TERM_MATCH_TOPICS", "").split(";"):
+            name, sep, mode = entry.rpartition("=")
+            if sep and name.strip().lower() == topic.strip().lower():
+                return mode.strip().lower()
     return os.getenv("XPOZ_TERM_MATCH", "root").strip().lower()
 
 
@@ -256,7 +267,7 @@ def _tok_present(tok: str, hay: str) -> bool:
     return any(re.search(r"(?<![a-z0-9])" + re.escape(v), hay) for v in variants)
 
 
-def _post_matches_terms(row: Dict, tokens: List[str]) -> bool:
+def _post_matches_terms(row: Dict, tokens: List[str], topic: Optional[str] = None) -> bool:
     """True when the post matches the query per the configured match mode.
 
     Xpoz keyword search is loose: a multi-word query like "Wiley eBooks"
@@ -279,7 +290,7 @@ def _post_matches_terms(row: Dict, tokens: List[str]) -> bool:
     if not rest:
         return True
 
-    mode = _term_match_mode()
+    mode = _term_match_mode(topic)
     if mode == "root":
         return True
     matched = sum(1 for t in rest if _tok_present(t, hay))
@@ -462,7 +473,7 @@ class XpozCollector(ArticleCollector):
                         if not row:
                             outcome.counts.invalid += 1
                             continue
-                        if tokens and not _post_matches_terms(row, tokens):
+                        if tokens and not _post_matches_terms(row, tokens, topic):
                             dropped += 1
                             continue
                         outcome.items.append(row)
