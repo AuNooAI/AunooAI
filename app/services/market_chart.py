@@ -33,6 +33,20 @@ BACKFILL_WEEKS = 8
 
 _TZ = ZoneInfo("Europe/Berlin")
 
+# The Top 40s a market can freeze each week. "default" ranks the map's
+# default view, the start-ups; "incumbents" ranks the map's with_incumbents
+# view, for a market that tracks large incumbents (map_place_incumbents).
+VARIANTS = ("default", "incumbents")
+
+
+def _rated_of(result: Dict[str, Any], variant: str) -> List[Dict[str, Any]]:
+    """The rated vendors of one stored map run for this variant; empty when
+    the run has no such view (runs before 22 Oct 2026 have no incumbents)."""
+    result = result or {}
+    if variant == "incumbents":
+        return (result.get("with_incumbents") or {}).get("rated") or []
+    return result.get("rated") or []
+
 
 DEFAULT_TITLE = "Top {n} Movers"
 
@@ -83,7 +97,7 @@ def rank_rated(rated: List[Dict[str, Any]], skip: set = frozenset(),
 
 
 def compute_week(conn, market_id: int, week_start: date,
-                 size: int = CHART_SIZE) -> List[Dict[str, Any]]:
+                 size: int = CHART_SIZE, variant: str = "default") -> List[Dict[str, Any]]:
     """Rank the vendors on the newest map run inside the week. Empty when
     the map stored no run that week."""
     start, end = _week_bounds(week_start)
@@ -100,24 +114,24 @@ def compute_week(conn, market_id: int, week_start: date,
         SELECT brand_id FROM bw_market_brands
         WHERE market_id = :m AND role = 'excluded'
     """), {"m": market_id}).fetchall()}
-    rows = rank_rated((row["result"] or {}).get("rated") or [],
+    rows = rank_rated(_rated_of(row["result"], variant),
                       skip=set(acquired_ids(conn, market_id)) | excluded, size=size)
     return [dict(r, horizon_id=row["id"]) for r in rows]
 
 
 def store_week(conn, market_id: int, week_start: date,
-               rows: List[Dict[str, Any]]) -> int:
+               rows: List[Dict[str, Any]], variant: str = "default") -> int:
     conn.execute(text("""
         DELETE FROM bw_market_vendor_chart
-        WHERE market_id = :m AND week_start = :w
-    """), {"m": market_id, "w": week_start})
+        WHERE market_id = :m AND week_start = :w AND variant = :v
+    """), {"m": market_id, "w": week_start, "v": variant})
     for r in rows:
         conn.execute(text("""
             INSERT INTO bw_market_vendor_chart
                 (market_id, week_start, brand_id, rank, momentum, scale, band,
-                 horizon_id)
-            VALUES (:m, :w, :b, :rank, :momentum, :scale, :band, :h)
-        """), {"m": market_id, "w": week_start, "b": r["brand_id"],
+                 horizon_id, variant)
+            VALUES (:m, :w, :b, :rank, :momentum, :scale, :band, :h, :v)
+        """), {"m": market_id, "w": week_start, "b": r["brand_id"], "v": variant,
                "rank": r["rank"], "momentum": r["momentum"],
                "scale": r.get("scale"), "band": r.get("band"),
                "h": r.get("horizon_id")})
@@ -125,25 +139,30 @@ def store_week(conn, market_id: int, week_start: date,
     return len(rows)
 
 
-def latest_week(conn, market_id: int) -> Optional[date]:
+def latest_week(conn, market_id: int, variant: str = "default") -> Optional[date]:
     return conn.execute(text(
-        "SELECT MAX(week_start) FROM bw_market_vendor_chart WHERE market_id = :m"
-    ), {"m": market_id}).scalar()
+        "SELECT MAX(week_start) FROM bw_market_vendor_chart"
+        " WHERE market_id = :m AND variant = :v"
+    ), {"m": market_id, "v": variant}).scalar()
 
 
 def refresh(conn, market_id: int, today: Optional[date] = None) -> List[date]:
-    """Freeze every ready week newer than the newest stored one."""
+    """Freeze every ready week newer than the newest stored one, for each
+    variant. A variant with nothing in a week's map run stores nothing, so
+    the incumbents chart starts with the first week the map carries it."""
     target = last_frozen_week(today)
-    last = latest_week(conn, market_id)
-    week = (last + timedelta(days=7) if last
-            else target - timedelta(days=7 * (BACKFILL_WEEKS - 1)))
     done = []
-    while week <= target:
-        rows = compute_week(conn, market_id, week)
-        if rows:  # a week with no map run stays off the chart
-            store_week(conn, market_id, week, rows)
-            done.append(week)
-        week += timedelta(days=7)
+    for variant in VARIANTS:
+        last = latest_week(conn, market_id, variant)
+        week = (last + timedelta(days=7) if last
+                else target - timedelta(days=7 * (BACKFILL_WEEKS - 1)))
+        while week <= target:
+            rows = compute_week(conn, market_id, week, variant=variant)
+            if rows:  # a week with no map run stays off the chart
+                store_week(conn, market_id, week, rows, variant=variant)
+                if variant == "default":
+                    done.append(week)
+            week += timedelta(days=7)
     return done
 
 
@@ -232,7 +251,8 @@ def describe(rated: Dict[str, Any], week_end: date,
 TREND_WEEKS = 12
 
 
-def _trends(conn, market_id: int, weeks: List[date]) -> Dict[int, List[Optional[float]]]:
+def _trends(conn, market_id: int, weeks: List[date],
+            variant: str = "default") -> Dict[int, List[Optional[float]]]:
     """Each vendor's momentum at the close of each chart week, oldest first,
     None where the map did not rate it. Read from the map run each week was
     taken from, which rates every vendor, so a line runs on through weeks
@@ -243,16 +263,18 @@ def _trends(conn, market_id: int, weeks: List[date]) -> Dict[int, List[Optional[
         SELECT week_start, MIN(horizon_id) AS horizon_id
         FROM bw_market_vendor_chart
         WHERE market_id = :m AND week_start = ANY(:w) AND horizon_id IS NOT NULL
+          AND variant = :v
         GROUP BY 1
-    """), {"m": market_id, "w": weeks}).fetchall()
+    """), {"m": market_id, "w": weeks, "v": variant}).fetchall()
     run_week = {h: w for w, h in runs}
     if not run_week:
         return {}
     points: Dict[int, Dict[date, float]] = {}
-    for h, brand_id, momentum in conn.execute(text("""
+    path = "h.result->'with_incumbents'->'rated'" if variant == "incumbents" else "h.result->'rated'"
+    for h, brand_id, momentum in conn.execute(text(f"""
         SELECT h.id, (v->>'brand_id')::int, (v->>'momentum')::float
         FROM bw_market_horizon h,
-             jsonb_array_elements(h.result->'rated') v
+             jsonb_array_elements(COALESCE({path}, '[]'::jsonb)) v
         WHERE h.id = ANY(:ids) AND v ? 'brand_id' AND v->>'brand_id' IS NOT NULL
     """), {"ids": list(run_week)}).fetchall():
         if momentum is not None:
@@ -260,16 +282,16 @@ def _trends(conn, market_id: int, weeks: List[date]) -> Dict[int, List[Optional[
     return {b: [p.get(w) for w in weeks] for b, p in points.items()}
 
 
-def chart(conn, market_id: int) -> Dict[str, Any]:
+def chart(conn, market_id: int, variant: str = "default") -> Dict[str, Any]:
     """The newest stored week, ready for the front page card."""
     rows = conn.execute(text("""
         SELECT c.week_start, c.brand_id, c.rank, c.momentum, c.band,
                c.horizon_id, b.display_name AS vendor
         FROM bw_market_vendor_chart c
         JOIN bw_brands b ON b.id = c.brand_id
-        WHERE c.market_id = :m
+        WHERE c.market_id = :m AND c.variant = :v
         ORDER BY c.week_start, c.rank
-    """), {"m": market_id}).mappings().all()
+    """), {"m": market_id, "v": variant}).mappings().all()
     if not rows:
         return {"week_start": None, "rows": []}
     history: Dict[date, Dict[int, int]] = {}
@@ -286,10 +308,10 @@ def chart(conn, market_id: int) -> Dict[str, Any]:
         for (result,) in conn.execute(text(
                 "SELECT result FROM bw_market_horizon WHERE id = ANY(:ids)"),
                 {"ids": list(horizon_ids)}).fetchall():
-            for v in (result or {}).get("rated") or []:
+            for v in _rated_of(result, variant):
                 if v.get("brand_id") is not None:
                     rated[int(v["brand_id"])] = v
-    trends = _trends(conn, market_id, sorted(history)[-TREND_WEEKS:])
+    trends = _trends(conn, market_id, sorted(history)[-TREND_WEEKS:], variant)
     out = []
     for d in derive(history):
         r = info[d["brand_id"]]

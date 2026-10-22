@@ -1595,13 +1595,19 @@ _HORIZON_SLOT = "<!--mm-horizon-slot-->"
 #: all of them. Eighty dots on one arc is a crowd; forty reads.
 _HORIZON_TOP = 40
 
-_HORIZON_JS = """
-(function(){
-[].forEach.call(document.querySelectorAll('.mm-hz-inc'),function(w){
+# The "Large incumbents: Hidden / Shown" switch, on the map and on the
+# weekly chart. Each wrapper is bound once, as both scripts may run.
+_INC_SWITCH_JS = """
+(function(){[].forEach.call(document.querySelectorAll('.mm-hz-inc'),function(w){
+if(w.getAttribute('data-bound'))return;w.setAttribute('data-bound','1');
 [].forEach.call(w.querySelectorAll('.mm-hz-incsw button'),function(b){b.addEventListener('click',function(){
 var v=b.getAttribute('data-inc');
 [].forEach.call(w.querySelectorAll('.mm-hz-incsw button'),function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});
-[].forEach.call(w.querySelectorAll('[data-inc-view]'),function(p){p.hidden=p.getAttribute('data-inc-view')!==v;});});});});
+[].forEach.call(w.querySelectorAll('[data-inc-view]'),function(p){p.hidden=p.getAttribute('data-inc-view')!==v;});});});});})();
+"""
+
+_HORIZON_JS = _INC_SWITCH_JS + """
+(function(){
 [].forEach.call(document.querySelectorAll('.mm-hz'),function(box){
 var tip=box.querySelector('.mm-hz-tip');var held=null;
 function show(g,e){tip.innerHTML=g.getAttribute('data-tip');tip.hidden=false;move(e);}
@@ -1674,12 +1680,19 @@ def _incumbent_switch(horizon: Dict[str, Any], block) -> str:
         return block(horizon)
     with_inc = {**horizon, **alt}
     n = sum(1 for r in alt.get("rated") or [] if r.get("segment") == "incumbent")
+    return _inc_switch_html(block(horizon), block(with_inc), n)
+
+
+def _inc_switch_html(off_html: str, on_html: str, n: Optional[int] = None) -> str:
+    """Two versions of one card with a "Large incumbents: Hidden / Shown"
+    switch above them; hidden is shown first. Needs ``_INC_SWITCH_JS``."""
+    count = f" ({n})" if n else ""
     return ('<div class="mm-hz-inc">'
             '<p class="mm-hz-incsw" role="group" aria-label="Large incumbents">Large incumbents '
             '<button type="button" aria-pressed="true" data-inc="off">Hidden</button>'
-            f'<button type="button" aria-pressed="false" data-inc="on">Shown ({n})</button></p>'
-            f'<div data-inc-view="off">{block(horizon)}</div>'
-            f'<div data-inc-view="on" hidden>{block(with_inc)}</div></div>')
+            f'<button type="button" aria-pressed="false" data-inc="on">Shown{count}</button></p>'
+            f'<div data-inc-view="off">{off_html}</div>'
+            f'<div data-inc-view="on" hidden>{on_html}</div></div>')
 
 
 def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
@@ -5652,12 +5665,29 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
             conn.rollback()
             logger.warning("front page vendor chart failed: %s", exc)
             chart = {}
-        if teaser and chart.get("rows"):
-            chart = dict(chart, rows=ent.filter_rows(
-                chart["rows"], allowed_brand_ids, allowed_names))
-        chart_card = _v2_chart(chart, logos, "?" + _relink(
-            link_params, days=days, view="report") + "#mm-horizon",
-            title=mch.title(market, len(chart.get("rows") or [])))
+        # The Top 40 with large incumbents ranked in, when the market
+        # tracks them; the reader switches to it, start-ups first.
+        try:
+            chart_inc = mch.chart(conn, market["id"], variant="incumbents")
+        except Exception as exc:                                  # noqa: BLE001
+            conn.rollback()
+            logger.warning("front page incumbents chart failed: %s", exc)
+            chart_inc = {}
+        if teaser:
+            if chart.get("rows"):
+                chart = dict(chart, rows=ent.filter_rows(
+                    chart["rows"], allowed_brand_ids, allowed_names))
+            if chart_inc.get("rows"):
+                chart_inc = dict(chart_inc, rows=ent.filter_rows(
+                    chart_inc["rows"], allowed_brand_ids, allowed_names))
+        map_href = "?" + _relink(link_params, days=days, view="report") + "#mm-horizon"
+        chart_card = _v2_chart(chart, logos, map_href,
+                               title=mch.title(market, len(chart.get("rows") or [])))
+        inc_card = _v2_chart(chart_inc, logos, map_href,
+                             title=mch.title(market, len(chart_inc.get("rows") or [])))
+        if chart_card and inc_card:
+            chart_card = (_inc_switch_html(chart_card, inc_card)
+                          + f"<script>{_INC_SWITCH_JS}</script>")
         if chart_card:
             body.append('<section class="v2-card v2-wide v2-chart-card" id="v2-chart">'
                         + chart_card + '</section>')
