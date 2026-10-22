@@ -258,8 +258,8 @@ def _customer_weight(reading: Optional[Dict[str, Any]]) -> int:
     return 3 if reading.get("speaker") == "customer" else 2
 
 
-def gather_inputs(conn, market: Dict[str, Any], cfg: Dict[str, Any]
-                  ) -> Tuple[Dict[int, str], Dict[int, Dict[str, float]],
+def gather_inputs(conn, market: Dict[str, Any], cfg: Dict[str, Any],
+                  keep_incumbents: bool = False) -> Tuple[Dict[int, str], Dict[int, Dict[str, float]],
                              Dict[int, Dict[str, str]]]:
     """Every eligible vendor's value for every input, and why any is missing.
 
@@ -276,7 +276,7 @@ def gather_inputs(conn, market: Dict[str, Any], cfg: Dict[str, Any]
     def gap(bid: int, key: str, why: str) -> None:
         missing.setdefault(bid, {})[key] = why
 
-    metrics = {k: mb.metric_values(conn, market, k, days)
+    metrics = {k: mb.metric_values(conn, market, k, days, keep_incumbents=keep_incumbents)
                for k in ("headcount", "headcount_pct", "posts", "mentions",
                          "jobs_open", "funding")}
     eligible = metrics["headcount"]["eligible"]
@@ -487,8 +487,7 @@ def load_controls(conn, market_id: int) -> Dict[int, Dict[str, Any]]:
     """Analyst controls per vendor: multipliers, note, status."""
     out: Dict[int, Dict[str, Any]] = {}
     for r in conn.execute(text("""
-        SELECT brand_id, multipliers, note, status, acquired_by, status_date,
-               updated_by, updated_at
+        SELECT *
           FROM bw_market_vendor_controls WHERE market_id = :m
     """), {"m": market_id}).mappings().all():
         out[int(r["brand_id"])] = {
@@ -499,8 +498,31 @@ def load_controls(conn, market_id: int) -> Dict[int, Dict[str, Any]]:
             "status_date": r["status_date"].isoformat() if r["status_date"] else None,
             "updated_by": r["updated_by"],
             "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
+            # mm_037; absent on a site that has not applied it.
+            "segment": r.get("segment"),
         }
     return out
+
+
+# The colour an incumbent's dot takes when the market places incumbents
+# and colours its dots by segment.
+INCUMBENT_SEGMENT = {"key": "incumbent", "label": "Incumbent", "colour": "#64748b"}
+
+
+def market_map_options(conn, market_id: int) -> Dict[str, Any]:
+    """The market's own map settings from bw_markets.config.
+
+    ``map_segments``: a list of {key, label, colour}; the first is the
+    default for a vendor with no segment set. Empty means one colour per
+    stage, as before. ``map_place_incumbents``: place large incumbents on
+    the map and rank them with everyone else, instead of listing them
+    beside it."""
+    row = conn.execute(text("SELECT config FROM bw_markets WHERE id = :m"),
+                       {"m": market_id}).scalar()
+    cfg = row if isinstance(row, dict) else (json.loads(row) if row else {})
+    segs = [s for s in (cfg.get("map_segments") or [])
+            if isinstance(s, dict) and s.get("key") and s.get("colour")]
+    return {"segments": segs, "place_incumbents": bool(cfg.get("map_place_incumbents"))}
 
 
 def save_controls(conn, market_id: int, brand_id: int, *, multipliers: Dict[str, float],
@@ -613,8 +635,13 @@ def compute(conn, market: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None
     cfg = cfg or load_config()
     inputs_cfg: Dict[str, Dict[str, Any]] = cfg["inputs"]
     required = [k for k, spec in inputs_cfg.items() if not spec.get("optional")]
-    eligible, values, missing = gather_inputs(conn, market, cfg)
+    options = market_map_options(conn, int(market["id"]))
+    place_incumbents = options["place_incumbents"]
+    eligible, values, missing = gather_inputs(conn, market, cfg,
+                                              keep_incumbents=place_incumbents)
     controls = load_controls(conn, int(market["id"]))
+    listed_statuses = tuple(s for s in LISTED_STATUSES
+                            if not (place_incumbents and s == "incumbent"))
 
     # An acquired, closed, pivoted or incumbent vendor is listed, not placed,
     # and leaves the cohort every percentile is ranked in.
@@ -627,7 +654,7 @@ def compute(conn, market: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None
     """), {"m": int(market["id"])}).fetchall()}
     acquired = []
     for bid, ctl in controls.items():
-        if bid in names and ctl.get("status") in LISTED_STATUSES:
+        if bid in names and ctl.get("status") in listed_statuses:
             acquired.append({"brand_id": bid, "vendor": names[bid],
                              "status": ctl["status"], "acquired_by": ctl.get("acquired_by"),
                              "status_date": ctl.get("status_date"),
@@ -656,6 +683,19 @@ def compute(conn, market: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None
     inno_cohort: Dict[str, Dict[int, float]] = {
         key: {bid: values[bid][key] for bid in rated_ids if key in values.get(bid, {})}
         for key in innovation_cfg}
+
+    # Each dot's segment, when the market colours its dots by one. An
+    # incumbent placed on the map is its own segment, whatever else it is.
+    segments = list(options["segments"])
+    if segments and place_incumbents:
+        segments.append(INCUMBENT_SEGMENT)
+    seg_keys = {s["key"] for s in segments}
+
+    def seg_of(bid: int) -> str:
+        ctl = controls.get(bid) or {}
+        if place_incumbents and ctl.get("status") == "incumbent":
+            return "incumbent"
+        return ctl.get("segment") if ctl.get("segment") in seg_keys else segments[0]["key"]
 
     rated = []
     for bid in rated_ids:
@@ -703,7 +743,8 @@ def compute(conn, market: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None
                       "innovating": False,
                       "hiring": False, "hiring_detail": None, "funded": None,
                       "analyst_note": ctl.get("note"),
-                      "multipliers": mult or None})
+                      "multipliers": mult or None,
+                      **({"segment": seg_of(bid)} if segments else {})})
     # The Innovating marker: the top third by innovation score, and only
     # vendors that shipped something — a high rank among zeros is not a rank.
     top_fraction = float((cfg.get("innovation") or {}).get("top_fraction") or 0.34)
@@ -777,6 +818,9 @@ def compute(conn, market: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None
         "bands": {b: {**info, "count": sum(1 for r in rated if r["band"] == b)}
                   for b, info in band_info(cfg["tiers"]).items()},
         "rated": rated,
+        "segments": [{**s, "count": sum(1 for r in rated if r.get("segment") == s["key"])}
+                     for s in segments],
+        "incumbents_placed": place_incumbents,
         "not_rated": not_rated,
         "acquired": acquired,
         "innovating": [r["vendor"] for r in rated if r["innovating"]],

@@ -417,9 +417,12 @@ def retains_last_good(collection: Dict[str, Any]) -> bool:
     return bool((collection.get("freshness") or {}).get("last_success_at"))
 
 
-def metric_values(conn, market: Dict[str, Any], metric_key: str, days: int
-                  ) -> Dict[str, Any]:
-    """Every eligible vendor's value for one metric, plus who is missing and why."""
+def metric_values(conn, market: Dict[str, Any], metric_key: str, days: int,
+                  keep_incumbents: bool = False) -> Dict[str, Any]:
+    """Every eligible vendor's value for one metric, plus who is missing and why.
+
+    ``keep_incumbents`` keeps large incumbents' size readings; only the map
+    asks for it, and only when its market places incumbents."""
     market_id = int(market["id"])
     eligible = _eligible(conn, market_id)
     spec = METRICS[metric_key]
@@ -488,7 +491,7 @@ def metric_values(conn, market: Dict[str, Any], metric_key: str, days: int
     if degraded:
         as_of = last_success
 
-    if metric_key in SIZE_METRICS:
+    if metric_key in SIZE_METRICS and not keep_incumbents:
         # A large incumbent's size is a whole company's; ranked among startups
         # it would set every percentile and move every median.
         incumbents = _incumbents(conn, market_id)

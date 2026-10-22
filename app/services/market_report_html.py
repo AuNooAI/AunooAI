@@ -428,6 +428,8 @@ tr.mm-teaser-row td { filter: blur(5px); user-select: none; pointer-events: none
 .mm-hz-chips { display: inline-flex; gap: 4px; align-items: center; margin-left: 14px; font-size: 11px; color: #64748b; }
 .mm-hz-chips button b { font-weight: 600; }
 .mm-hz-chips button[aria-pressed="true"] { background: var(--mm-hl); border-color: var(--mm-hl); color: #fff; }
+.mm-hz-seg { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 8px; font-size: 12px; color: #334155; }
+.mm-hz-seg-item { display: inline-flex; align-items: center; gap: 5px; }
 .mm-hz-pt.mm-dim { opacity: .3; }
 .mm-hz-show { display: inline-flex; gap: 4px; align-items: center; margin-left: 14px; font-size: 11px; color: #64748b; }
 .mm-hz-show button[aria-pressed="true"] { background: #334155; border-color: #334155; color: #fff; }
@@ -863,12 +865,37 @@ _TIER_COLOUR = {"emerging": "#94a3b8", "established": "#64748b",
                 "innovators": "#475569", "executors": "#1e293b"}
 
 
-def _horizon_tip(r: Dict[str, Any], tiers: Dict[str, Any], *, with_inputs: bool) -> str:
+def _segment_map(horizon: Dict[str, Any]) -> Optional[Dict[str, Dict[str, Any]]]:
+    """Segment key to {label, colour, count} when the market colours its
+    dots by segment (AI SOC, AI MDR, incumbent), else None and the dots keep
+    one slate tone per stage."""
+    segs = horizon.get("segments") or []
+    return {s["key"]: s for s in segs} or None
+
+
+def _segment_key(horizon: Dict[str, Any]) -> str:
+    """The colour key under the map: one dot and name per segment, with how
+    many vendors of each are on the map."""
+    segs = horizon.get("segments") or []
+    if not segs:
+        return ""
+    items = "".join(
+        f'<span class="mm-hz-seg-item"><svg width="12" height="12" aria-hidden="true">'
+        f'<circle cx="6" cy="6" r="5" fill="{esc(s["colour"])}"/></svg>'
+        f'{esc(s["label"])} <span class="mm-src">{int(s.get("count") or 0)}</span></span>'
+        for s in segs)
+    return f'<p class="mm-hz-seg">{items}</p>'
+
+
+def _horizon_tip(r: Dict[str, Any], tiers: Dict[str, Any], *, with_inputs: bool,
+                 segments: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """The hover panel for one dot: name, position, tier, markers, movement,
     and in the full view every reading behind it."""
     tier = (tiers.get(r.get("tier")) or {}).get("label") or (r.get("tier") or "").capitalize()
     band = f' · {esc(str(r["band"]))}' if r.get("band") else ""
-    out = [f'<strong>{esc(r["vendor"])}</strong>',
+    seg = (segments or {}).get(r.get("segment") or "")
+    seg_txt = f' · {esc(seg["label"])}' if seg else ""
+    out = [f'<strong>{esc(r["vendor"])}</strong>{seg_txt}',
            f'<div class="mm-src">scale {r["scale"]:g} · momentum {r["momentum"]:g} · {esc(tier)}{band}</div>']
     marks = []
     if r.get("innovating"):
@@ -902,7 +929,8 @@ def _horizon_tip(r: Dict[str, Any], tiers: Dict[str, Any], *, with_inputs: bool)
 def _horizon_svg(rated: List[Dict[str, Any]], allowed: Optional[set],
                  cuts: Dict[str, Any], *, tiers: Optional[Dict[str, Any]] = None,
                  bands: Optional[Dict[str, Any]] = None, with_inputs: bool = False,
-                 labels: Any = True, label_scale: float = 1.0) -> str:
+                 labels: Any = True, label_scale: float = 1.0,
+                 segments: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """Vendors on a semicircle. The angle is the stage, by scale: the
     smallest vendors on the left, the largest on the right, so a vendor's
     life runs left to right. The distance from the base is momentum: the
@@ -1000,7 +1028,8 @@ def _horizon_svg(rated: List[Dict[str, Any]], allowed: Optional[set],
     trails, dots_svg = _horizon_dot_layer(rated, allowed, order, spread, place,
                                           obstacles=band_marks + captions, width=w, max_y=cy + 26,
                                           tiers=tiers, with_inputs=with_inputs, arrow="mm-hz-arrow",
-                                          labels=labels, label_scale=label_scale)
+                                          labels=labels, label_scale=label_scale,
+                                          segments=segments)
     parts += ['<g class="mm-hz-legend">'] + _horizon_legend(cx - 268, cy + 44, bool(trails)) + ['</g>']
     parts += trails + dots_svg + band_text
     parts.append("</svg>")
@@ -1074,7 +1103,8 @@ def _horizon_dot_layer(rated: List[Dict[str, Any]], allowed: Optional[set],
                        order: List[Dict[str, Any]], spread: Dict[int, tuple], place,
                        *, obstacles: List[tuple], width: float, max_y: float,
                        tiers: Optional[Dict[str, Any]], with_inputs: bool,
-                       arrow: str, labels: Any = True, label_scale: float = 1.0) -> tuple:
+                       arrow: str, labels: Any = True, label_scale: float = 1.0,
+                       segments: Optional[Dict[str, Dict[str, Any]]] = None) -> tuple:
     """The trails, dots, marker rings and vendor labels, the same on either
     map shape. ``place`` puts a vendor (or its previous scores) on the
     canvas; ``spread`` is the nudged position per brand id. Returns the
@@ -1150,9 +1180,12 @@ def _horizon_dot_layer(rated: List[Dict[str, Any]], allowed: Optional[set],
 
     parts = []
     for i, ((r, x, y), is_shown) in enumerate(zip(dots, shown)):
-        colour = _TIER_COLOUR.get(r.get("tier") or "", "#475569")
+        # A market with segments colours each dot by its segment; the stage
+        # is already plain from where the dot sits.
+        seg = (segments or {}).get(r.get("segment") or "")
+        colour = seg["colour"] if seg else _TIER_COLOUR.get(r.get("tier") or "", "#475569")
         # The hover panel names the vendor, so it is withheld with the label.
-        tip = (f' data-tip="{esc(_horizon_tip(r, tiers or {}, with_inputs=with_inputs))}"'
+        tip = (f' data-tip="{esc(_horizon_tip(r, tiers or {}, with_inputs=with_inputs, segments=segments))}"'
                if is_shown else '')
         marks = " ".join(k for k, _ in _MARKER_COLOURS if r.get(k))
         parts.append(f'<g class="mm-hz-pt{" mm-hz-dot" if is_shown else ""}" data-m="{marks}" '
@@ -1167,7 +1200,8 @@ def _horizon_dot_layer(rated: List[Dict[str, Any]], allowed: Optional[set],
         if r.get("funded"):
             parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="10.5" fill="none" '
                          'stroke="#1d4ed8" stroke-width="1"/>')
-        parts.append(f'<circle class="mm-core" cx="{x:.1f}" cy="{y:.1f}" r="5" fill="{colour}" fill-opacity=".85"/>')
+        parts.append(f'<circle class="mm-core" cx="{x:.1f}" cy="{y:.1f}" r="5" fill="{colour}" '
+                     f'fill-opacity="{".95" if seg else ".85"}"/>')
         parts.append(layers(i, r, label))
         parts.append('</g>')
     return trails, parts
@@ -1183,7 +1217,8 @@ def _momentum_floor(rated: List[Dict[str, Any]]) -> float:
 
 def _horizon_grid_svg(rated: List[Dict[str, Any]], allowed: Optional[set],
                       cuts: Dict[str, Any], *, tiers: Optional[Dict[str, Any]] = None,
-                      bands: Optional[Dict[str, Any]] = None, with_inputs: bool = False) -> str:
+                      bands: Optional[Dict[str, Any]] = None, with_inputs: bool = False,
+                      segments: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """The same vendors on plain axes: scale left to right, momentum bottom
     to top, both 0 to 100. The stage cuts are vertical lines and the band
     cuts horizontal ones, so each is plainly a cut on one score. The
@@ -1265,7 +1300,7 @@ def _horizon_grid_svg(rated: List[Dict[str, Any]], allowed: Optional[set],
     trails, dots_svg = _horizon_dot_layer(rated, allowed, order, spread, place,
                                           obstacles=band_marks + gutters, width=x1 + 2, max_y=y1 + 2,
                                           tiers=tiers, with_inputs=with_inputs,
-                                          arrow="mm-hz-arrow-grid")
+                                          arrow="mm-hz-arrow-grid", segments=segments)
     parts += _horizon_legend(x0 + 20, y1 + 54, bool(trails))
     parts += trails + dots_svg + band_text
     parts.append("</svg>")
@@ -1621,7 +1656,7 @@ def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
     # grid puts scale on one axis and momentum on the other. The reader
     # picks; the arc is the one shown first.
     draw = dict(tiers=horizon.get("tiers") or {}, bands=horizon.get("bands") or {},
-                with_inputs=full_view)
+                with_inputs=full_view, segments=_segment_map(horizon))
     crowd = len(rated) > _HORIZON_TOP
     show = ('' if not crowd else
             '<span class="mm-hz-show" role="group" aria-label="Vendors shown">Show '
@@ -1641,6 +1676,7 @@ def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
                + '</div><div class="mm-hz-view" data-view="grid" hidden>'
                + _horizon_grid_svg(rated, names_allowed, cfg.get("tiers") or {}, **draw)
                + '</div><div class="mm-hz-tip" hidden></div></div>'
+               + _segment_key(horizon)
                + f'<script>{_HORIZON_JS}</script>')
     # The stored list holds every vendor listed-not-placed; pivoted ones get
     # their own line, since "bought" and "left for another market" are
@@ -5095,9 +5131,11 @@ def _v2_horizon(horizon: Dict[str, Any], full_href: str) -> str:
     counts = horizon.get("counts") or {}
     svg = _horizon_svg(rated, None, cfg.get("tiers") or {},
                        tiers=horizon.get("tiers") or {}, bands=horizon.get("bands") or {},
-                       with_inputs=False, labels=_V2_HORIZON_NAMES, label_scale=2.0)
+                       with_inputs=False, labels=_V2_HORIZON_NAMES, label_scale=2.0,
+                       segments=_segment_map(horizon))
     crowd = len(rated) > _HORIZON_TOP
     return (f'<div class="mm-hz v2-hz{" mm-top" if crowd else ""}">' + svg + '<div class="mm-hz-tip" hidden></div></div>'
+            + _segment_key(horizon) +
             f'<p class="n-note">{counts.get("rated", len(rated))} of '
             f'{counts.get("eligible", "")} vendors mapped by scale and momentum'
             + (f'; the {_HORIZON_TOP} largest and fastest shown here' if crowd else '') + '. '
