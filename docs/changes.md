@@ -1,3 +1,91 @@
+## 2026-10-22 — Brand Watcher observer agents: Oviva's agents read the right topics again, app-store reviews keep their relevance, and Sunstar's social search is narrowed to product terms
+
+### Goal
+
+Oliver asked whether Oviva's observer agents were running. They were, on schedule, and every run since 14 October had produced zero alerts. He asked whether the Resend email quota was the cause. It was not: an agent counts its alerts before it sends anything, and the counts were zero at that step. The real cause was two filters that hid the articles the agents exist to read. The second half of the session widened Sunstar's adverse-media window and narrowed its social search, which needed a per-topic switch on the Xpoz term gate and the same gate on the Bluesky collector.
+
+### Fix: observer agents on a dedicated Brand Watcher site only read one of a brand's two topics (`a5d0b222`)
+
+A brand's coverage lives under two topics. Press and social posts go to "Brand Monitoring X". App-store reviews, LinkedIn posts and official sources go to "X - Brand Watch", a topic written by `bw_official_sources.py`, `market_collect.py` and `brand_watcher_routes.py`. On a site with `BW_DEDICATED_MODE=1` the signal runner filtered `topic = 'Brand Monitoring X'`, so Oviva's Adverse Media Monitor judged 15 items a day: six of Oviva's own blog posts, five of its own Instagram posts, and tweets from a Japanese gamer whose handle is OVIVA. A one-star Google Play review of 16 October ("Worse than useless. I only joined for prescribed weight…") sat in the other topic for a week. The Competitor Monitoring agent was pinned to Oviva's own topic too, so it never saw a competitor article: 6 candidates in 7 days, no alert since 11 September.
+
+**`app/routes/vector_routes.py`** gains `_dedicated_bw_topic_filter(topic, watches_other_brands)` and uses it at all three runner sites (the interactive run, the background run, and the scheduler's `_run_signal_instruction_internal`). A brand agent now reads `topic IN ('Brand Monitoring X', 'X - Brand Watch')`. An agent whose config has `entities_to_monitor` reads every brand's pair. That field is the editor's "Entities to Monitor" box, which survives a save; a custom config key would not, because `AddAgentModal.tsx` rebuilds the config from its form fields. The non-dedicated branch is unchanged.
+
+### Fix: app-store reviews were scored as "not about the brand" and hidden from every reader (`a5d0b222`)
+
+Reviews are inserted with `topic_alignment_score = 1.0`, but `evaluate_mentions_for_group` in **`app/services/social_eval_service.py`** then asked the model whether the review text was about Oviva. "Easy to navigate" scored 0, and the dual-write put that onto the article row. The site-wide readable filter (`alignment >= 0.4`) then hid 194 of 211 Google Play reviews and 32 of 44 App Store reviews from every reader, including the agent above once the topic fix let it look. A review of the brand's own app is about the brand by construction. Both evaluator paths now pin relevance to 1.0 for `APP_REVIEW_SOURCES = ("Google Play", "App Store")` and keep the model's sentiment and author role. `audience_voices.py` had already exempted those sources by hand, which was the hint.
+
+On oviva we restored the score on the 242 review rows below 1.0 and the matching 242 `bw_entity_mentions` rows. Backups: `/tmp/oviva_app_reviews_alignment_before_20261022.csv` and `/tmp/oviva_app_review_mentions_before_20261022.csv`.
+
+### Ops/config: Oviva's Competitor Monitoring agent now names the competitors
+
+`signal_instructions` id 3 on oviva has `entities_to_monitor` set to Noom, WeightWatchers, Second Nature, Voy, Numan, Juniper, HelloBetter and Zanadio, so the runner reads every brand topic for it. Its instruction text already said "see Entities to Monitor" against an empty field.
+
+### Ops/config: Sunstar's adverse-media agent looks back seven days
+
+`signal_instructions` id 4 on sunstar had `days_back: 2`, which gave it one candidate article today. It is now 7. We asked about app-store reviews for Sunstar as well; Sunstar's apps are toothbrush companions (G·U·M PLAY, GUM Playbrush), so Oliver chose not to add them.
+
+### Feature: Xpoz term gate takes a per-topic match mode (`fc96630a`)
+
+Sunstar's rejected brand articles were name collisions, not misses: SunStar the Philippine newspaper, Sunstar the Mega Man boss, "sunstars" the lens flare, and Sunstar Stationery's character goods. Over 60 days the bare term "Sunstar" kept 3 of 245 X posts, 2 of 99 Bluesky posts and 0 of 32 Reddit posts, where "kept" means `topic_alignment_score >= 0.4`. Qualified terms could not help because **`app/collectors/xpoz_collector.py`** runs its gate in `XPOZ_TERM_MATCH=root` mode, where "Sunstar GUM" only requires "Sunstar". Flipping the site-wide mode would have hit the theme groups that rely on it ("mouth taping teeth" 222 kept / 1,042 rejected, "oral microbiome" 251 / 434, "Colgate Optic White" 753 / 431).
+
+`_term_match_mode(topic)` now reads `XPOZ_TERM_MATCH_TOPICS`, as `Topic A=all;Topic B=majority`, before the site default. `_post_matches_terms(row, tokens, topic)` and its call site pass the topic through. Sunstar's `.env` sets `XPOZ_TERM_MATCH_TOPICS=Brand Monitoring Sunstar=all` (backup `.env.bak-xpozterms-20261022`).
+
+### Ops/config: Sunstar's social collection moved to its own group with product terms
+
+Keyword groups share one term list across news and social providers, so narrowing social meant a split. New `keyword_groups` row 23 "Sunstar - Social" (providers xpoz and bluesky, 12-hour interval, `min_relevance_threshold 0`, so it takes the light social pipeline) carries six terms: Sunstar GUM, Sunstar toothbrush, Sunstar toothpaste, Sunstar oral care, GUM toothbrush, Ora2. Group 1 "Sunstar - Brand Watch" keeps the bare "Sunstar" term for newsfirehose and thenewsapi, because the Nikkei and DIME stories carry nothing else, and no longer runs xpoz or bluesky. The Japanese group 13 (サンスター, オーラツー) was the productive X feed (19 of 135 and 12 of 26 kept over 60 days) and is untouched. Six terms replace five, so the Xpoz search count barely moves.
+
+### Feature: the Bluesky collector runs the same term gate (`2ff62759`)
+
+The first narrowed run showed Bluesky's own search is loose too: "GUM toothbrush" returned chewing-gum jokes and toothbrush chatter, and the collector passed all of it to the relevance eval. **`app/collectors/bluesky_collector.py`** now runs each post through the Xpoz gate functions (`_term_tokens`, `_post_matches_terms`) with the same per-topic mode. In canonical's paginated collector a dropped post counts as `filtered` and adds to a `missing_query_terms` diagnostic. The older collector that the tenant trees carry logs "Bluesky kept N of M posts for 'term' (K dropped: missing query terms)".
+
+### Verification
+
+Oviva, both agents re-run by setting `next_run_at = now()` and letting the scheduler pick them up:
+
+| Agent | Before the fix | After |
+|---|---|---|
+| Competitor Monitoring | 0 alerts from 6 articles | 14 alerts from 86 (HelloBetter DiGA breach, Numan and Juniper referral discounts) |
+| Adverse Media Monitor, topic fix only | 0 alerts from 15 | 1 alert from 17 (the 16 Oct one-star review) |
+| Adverse Media Monitor, with review scores restored | | 3 alerts from 42 (plus an App Store review calling Oviva "an absolute disgrace") |
+
+Both emails went through Resend (ids 01a16440 and 01a16443). `signal_alerts` on oviva since 17:30 today: 14 rows for agent 3, 4 for agent 2. All 211 Google Play and 44 App Store review rows on oviva now read 1.0.
+
+wbm's one agent, Negative Social Sentinel — Wiley, re-run on the new code: 0 alerts from 200 articles.
+
+Sunstar's adverse-media agent on the seven-day window: 0 alerts from 7 articles, up from 1 article. The seven are the only items in the topic that pass the relevance gate in a week, none critical.
+
+Sunstar group 23, first run 18:56 (gate on Xpoz only): Bluesky returned 132 posts, 70 kept by the eval; X returned 25 per term and dropped all 25 each time. A raw root-mode search for "Sunstar GUM" on X returned Sunstar mall in Laguna, the Mega Man boss and a stationery sticker, so the X zero is genuine. Reddit mostly hit the 25-second platform timeout. Instagram and TikTok had already spent their daily credit allowance before the run, so they are untested until tomorrow.
+
+Second run 19:39 (Bluesky gate on): kept 32 of 49 for "GUM toothbrush", 45 of 49 for "Ora2", 12 of 18 for "Sunstar GUM", 14 of 20 for "Sunstar oral care", 3 of 4 for "Sunstar toothpaste". 34 of 141 posts no longer reach the eval. `keyword_article_matches` for group 23: 136 rows, 70 at or above 0.4.
+
+Gate unit checks in each venv: a Mega Man post fails "Sunstar GUM" on the Sunstar topic, a real "SUNSTAR GUM toothbrush" post passes, and a theme-topic post keeps the root-mode result.
+
+### Propagation
+
+Canonical (bugfixing, branch `fix/ingest-pipeline-spec`): `a5d0b222`, `fc96630a`, `2ff62759`. Restarted at 17:46 after its ingest finished, no tracebacks. Bugfixing is not a dedicated Brand Watcher site and holds no app reviews, so its behaviour does not change today.
+
+The tenant trees are deploy copies and are not committed. The same replacements went in by script, with backups beside each file:
+- **oviva**: `vector_routes.py` and `social_eval_service.py` (`*.bak-bwtopics-20261022`, `*.bak-appreviews-20261022`), `xpoz_collector.py` (`*.bak-topicmode-20261022`), `bluesky_collector.py` (`*.bak-termgate-20261022`). Restarted 17:33, 17:45 (quiet-restart script, once a viewer on the Brand Watcher tab left) and 19:40. oviva already ran `XPOZ_TERM_MATCH=all` site-wide, so Bluesky now matches Xpoz there.
+- **wbm** (the other `BW_DEDICATED_MODE=1` site): the same four files. Restarted 17:43 and 19:40. No app-review rows, so no backfill. wbm runs root mode, so its Bluesky gate only enforces the brand root.
+- **sunstar**: `xpoz_collector.py`, `bluesky_collector.py`, `.env`. Restarted 18:56 and 19:38.
+- **jabra, dalet, peri**: nothing applied. None is dedicated mode, none has observer agents, none has app reviews, and their "- Brand Watch" topics hold only LinkedIn posts, which carry no sentiment and so never reach an agent. They pick the code up on their next sync from canonical.
+- **wiley, wileytest, panaya**: not dedicated mode and no app reviews, so only the evaluator half would apply, and there is nothing for it to act on. Not applied.
+
+The vendor code in the tenant trees sits on older collector layouts than canonical, so a future sync from canonical replaces these edits wholesale. That is fine: canonical carries the same behaviour.
+
+### Resend quota notice
+
+Resend reported 100 of 100 daily emails used for the team. The journals on this host account for 29 sends in the last 24 hours (saas-worker 15, wileytest 7, wbm 2, sunstar 2, oviva, bugfixing and aisecurity 1 each). Every tenant and the saas worker share one send-only key, which cannot list sent mail, so the other sends are only visible in the Resend dashboard. Both Oviva alert emails sent at 17:34 and 17:38 went through. Not investigated further.
+
+### Lessons
+
+- When an agent reports zero alerts, reproduce its candidate query per topic before reading the prompt. On Oviva the model was right every day for a week: nothing adverse was in its input.
+- A "- Brand Watch" topic exists next to every "Brand Monitoring X" topic. Any reader that filters by topic name must take both. `brand_coverage.py` pairs them; the observer runner did not.
+- A relevance score written by a later stage can silently undo a score set at insert. Check `topic_alignment_score` on the rows a reader expects before blaming the reader.
+- Measure kept and rejected per search term with `keyword_article_matches.keyword_ids` (comma text, one entry per term that found the post) before changing any site's terms. On Sunstar that turned "drop X" into "narrow X", and showed the Japanese terms were the ones worth keeping.
+- The Xpoz gate's root mode makes every multi-word term equal to its first word. Qualified terms do nothing until the topic is in `all` mode.
+- Adding a search term adds searches on every platform, each costing Xpoz credits. Swap terms, do not append.
+
 ## 2026-10-22 — AI in the SOC market: incumbents behind a reader switch on the map and Top 40 (start-ups keep their order), segment colours, real open-role counts, and recovery from an expired Bright Data key (bugfixing)
 
 ### Goal
@@ -86,6 +174,84 @@ All of this is a feature for bugfixing (aisocnews.com), so it stays on bugfixing
 - A run queued by hand still respects each vendor's retry delay. After a provider outage, reset `next_due_at` for the failed policies before queuing runs.
 - Name a reader switch by what the reader will see, never by the switch's state.
 - When a second view adds vendors, score them against the first view's group, never add them to it. Otherwise a reader who flips the switch sees every existing row move.
+
+## 2026-10-21 — Jabra PoV: cleaner collection, a client-ready pack, vendor evidence; Japanese false matches stop before the AI steps (jabra, sunstar)
+
+### Goal
+
+Get jabra.aunoo.ai ready for the internal review (21 Oct) and the customer demo (28 Oct). Oliver asked why so many articles were rejected, why internal notes showed in client views, what "unresolved" means, why switched-off groups were listed, and why the vendor monitoring did not feed the pack. Each question led to a change below.
+
+### Ops: the Monday jobs run now, not next Monday
+
+We ran the Monday document watch and the Monday tracker-and-pack job by hand instead of waiting for 26 October. The document watch found nothing new. The tracker read 1,396 articles, and the pack email went out (Resend `01a15d7b`).
+
+### Fix: four search terms that pulled in thousands of unrelated stories
+
+The collection held 13,564 rejected articles against 1,425 approved. The news search treats a multi-word term as "all these words anywhere", so four generic terms caused 8,701 of the rejects, among them "IT budget 2027" with 5,027 rejected against 40 kept. The relevance check rejected them correctly, so nothing wrong reached the pack, but each one cost a scoring call. We renamed the four keywords in place (ids 50, 25, 23 and 51) to narrower terms and added three new ones (57, 58 and 60), then ran G3 and G4 by hand. A fourth new term, "bank opens office hub" (id 59), had all 186 of its first articles rejected, so we deleted it. The spec records both changes (`4eb80851`, `6e0380cd`).
+
+### Fix: internal notes in client views (`5abcedd7`)
+
+The source register, the pack, the Explore tab and the connector showed working notes that name internal tools and other customers' sites, plus a row (S30) for an import that was never built. **`data/jabra_pov/sources.json`** now uses client wording: S30 is dropped (32 → 31 sources), and S27–S29 name AuNoo as publisher. **`app/services/jabra_pov_pack.py`** returns provider display names and keeps only the five workstream labels. **`app/services/jabra_pov_html.py`** no longer names a script in the tracker note. Backups: `/var/tmp/jabra_sources.bak-20261021`, `/var/tmp/jabra_evidence.bak-20261021`.
+
+### Feature: what the verdicts mean, and a How it works page (`5602b02b`)
+
+"Unresolved" had no definition anywhere. The code does not compute the driver and hypothesis verdicts: people set them by hand in research passes. `VERDICT_HELP` in **`jabra_pov_pack.py`** now explains the three verdicts and the four reasons a driver stays unresolved. `HOW_IT_WORKS` describes collection, the relevance check, labels, evidence records, verdicts and the schedule, and we checked each statement against the scripts and settings that do the work. Both appear in the HTML pack, as an Explore sub-tab and in the driver panel.
+
+### Fix: switched-off groups listed, and raw collector errors shown (`883ca3f2`, `5e44786f`)
+
+The pack, the Explore tab and the connector listed the two AI keyword groups and the OpenAI feed, all switched off, and the Japanese group showed the raw text "Partial: 5 article(s) failed in processing". The group and feed queries in **`jabra_pov_pack.py`** now filter on `is_active`. `_group_status()` turns the stored error into a short status such as "Last run: 5 articles could not be saved.", and a feed with an error shows "Last read failed.". We cleared group 4's stale `last_error`. Source S27's name no longer says "(G1 and G2 off)" (`5e44786f`). The client setup document (`/var/tmp/jabra_setup_doc.py`) now lists only active groups and feeds, with no Status column and without S21, and we re-sent it (Resend `01a15e55`).
+
+### Fix: a dropped false match still went on to relevance and the AI analysis step (`92e50575`, canonical)
+
+For Japanese, Chinese and Korean groups searched through TheNewsAPI, `_save_articles_batch` in **`app/tasks/keyword_monitor.py`** drops a result whose page lacks the search term, because TheNewsAPI returns such results. On jabra it dropped 213 of them on 21 Oct. The caller still passed the full list to `auto_ingest_pipeline`, so dropped results were scored and analysed. Five passed both, and then the save failed with 0 rows updated, which is where the five "failed" Japanese articles came from. Nothing was lost. `_save_articles_batch` now also returns the dropped URLs, and the caller removes them before the relevance check. New test: `test_a_dropped_phantom_never_reaches_ingest` in `tests/test_keyword_monitor_rounds.py`, which fails on the old code.
+
+Sunstar runs an older, drifted copy of the file with the same flaw, and it runs Japanese searches. We patched it by hand: the batch function returns `(saved_count, phantom_dropped)`, and the caller filters the same way. Backup: `/var/tmp/keyword_monitor.py.sunstar.bak-20261021`.
+
+### Ops/config: jabra's relevance model
+
+The usage log showed that the relevance check's AI step on jabra ran on Nova Lite (12,712 calls, $2.62), not Haiku. Haiku had run 14 times, for $0.02, during setup on 20 Oct. We still set `RELEVANCE_MODEL` from `claude-haiku-4-5` to `bedrock-kimi-k2-5`, the code default. `RELEVANCE_FALLBACK_MODEL` stays on Haiku as the outage fallback.
+
+### Ops/config: the vendor market had no collection topic
+
+The "Professional Audio" market page warned "No collection configured", because `bw_markets.config` had no `collection` key. Two jobs need that key and skipped silently without it: the vendor-post check (`market_post_relevance.assess`) and the new-company scan. G4 already searches the vendor and headset terms, so we set `config.collection.topic_name` to the Jabra topic, as peri's market does. Backup: `/var/tmp/jabra_market1_config.bak-20261021.json`. We then ran the vendor-post check by hand: 9 posts, 5 kept, 4 turned away (a SteelSeries gaming post, GN's theatre-hearing post, and two Logitech room-booking posts).
+
+### Feature: vendor evidence and a vendor activity section (`282a8e43`)
+
+The market had collected 23 vendor events and 672 matched articles since 20 Oct, but **`jabra_pov_pack.py`** read none of them. Our evidence pass added E149–E161, each with a verbatim passage and an assessment. They cover:
+- Jabra's WorkLife 2026 survey, which had been approved in the collection on 13 Oct but never used;
+- Jabra Plus service plans;
+- the EPOS IMPACT 400 Wireless;
+- HP Poly Focus 6 pricing;
+- Jabra Perform 55;
+- Evolve3 in India, and Yealink's India release;
+- Logitech's battery-repair programme;
+- Logitech on energy-driven remote-work policy.
+
+They are linked into D1, D2, D4, D6, D13, D14 and D15 and into H1, H2, H4, H5 and H6, and no classification changed. Script: `/var/tmp/jabra_vendor_evidence_20261021.py`. Backups: `/var/tmp/jabra_*.bak-20261021-vendor`.
+
+`select_vendor_events()` is a pure function that decides which events the pack shows. It reuses the market's own `context_patterns()` and `exclude_patterns()` from `market_corpus`, so it filters with the same terms as the market page. It drops an event when all of its posts were rejected by the vendor-post check. It takes each event's links to drivers and hypotheses from the evidence records that cite the event's source, never from the event's text. `_vendor_activity()` reads the market whose collection topic is the Jabra topic. The section appears in the HTML pack, in an Explore sub-tab (`VendorActivityPanel`, bundle `explore-DuY1_pBi.js`) and as connector section `vendor_activity`. Today it shows 11 events and leaves out 12: 7 off-topic, 3 on excluded terms (gaming headset, esports) and 2 rejected posts. We re-sent the pack (Resend `01a15e98`).
+
+### Verification
+
+- `scripts/jabra_pov_validate.py`: 0 problems; 161 evidence records, 161 assessments.
+- `pytest tests/test_jabra_pov_vendor_activity.py tests/test_mcp_jabra_pov_tools.py` (jabra venv): 16 passed.
+- Canonical keyword monitor: the new test fails on the old code; 89 keyword-monitor and ingest tests pass.
+- ui-next `tsc --noEmit`: clean; `deploy.sh` built in `/home/orochford/scratch-jabra-ui`.
+- Live connector (`/var/tmp/jabra_mcp_test.py`): 37 of 37 checks pass, including `vendor_activity` with 11 events and no gaming items. Test key 6 was minted for one day and then revoked.
+- The rendered pack contains no internal tool or other-customer names (grep count 0).
+- Not verified: the Explore sub-tab has not been viewed in a browser; sunstar's patch was compile-checked only, because its venv has no pytest.
+
+### Propagation
+
+- **jabra:** everything above is live. It was restarted at 12:54, at 12:59 (the queued quiet restart) and at 14:36. Work is committed on `feature/jabra-pov` through a temporary index (`5abcedd7` … `282a8e43`); none of it is pushed. Built assets and templates were copied into jabra but not committed, as before.
+- **Keyword monitor fix:** committed in canonical on `fix/ingest-pipeline-spec`. Copied to jabra (live), aisecurity and peri (not restarted, and neither runs Japanese, Chinese or Korean searches), and patched by hand into sunstar (restarted 13:55). Other sites still have the flaw if they run CJK groups through TheNewsAPI.
+- **Database and config changes on jabra only:** keyword renames, additions and deletion; group 4 `last_error`; market 1 `config.collection`; the `.env` model setting.
+- **Local leftovers:** `/tmp/jabra_idx_client_view_20261021`, the temporary git index, can be deleted.
+
+### Lessons
+
+- A market without `config.collection.topic_name` skips the vendor-post check and the new-company scan without logging anything visible. Set it whenever a market reads another topic's collection.
+- When a filter drops items during a save step, the drop must also reach every later step that reads the same list.
 
 ## 2026-10-20 — Jabra PoV: new site, evidence pack in Explore and over MCP, research rounds, scheduled collection
 
@@ -230,6 +396,274 @@ afterwards. The scheduled jobs use the site's `noreply@aunoo.ai` address.
   paraphrase through fetch summaries, guess dates and occasionally cite text they did not read.
 - NEVER use `~/bin/restart_tenant_services.sh` for a check; it ignores arguments.
 - After dropping a record from a staging file, re-read the merged ids before writing prose that cites them.
+
+## 2026-10-18 (afternoon) — Auspex: sending a message crashed the panel in current Chrome; the new pages now report crashes and contain them
+
+### Goal
+On bugfixing, Auspex crashed the moment an answer started to arrive. The steps were: open
+Auspex on `/explore/next/market-monitor`, pick "Market Monitoring SOC Automation", send a
+message. The console showed `Uncaught TypeError: l is not a function` in `shell-*.js`. The
+answer itself was generated and saved; only the page broke.
+
+### Fix: the panel's scroll effect returned a Promise (`80ed5ce2`)
+**`ui-next/src/shell/auspex/AuspexPanel.tsx`** scrolled to the newest message with
+`useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [messages])`. Without braces,
+the effect returns whatever `scrollIntoView` returns. Older Chrome returns `undefined`. The
+user's Chrome 155 returns a Promise from scroll methods. React stores an effect's return value
+as its cleanup, so it kept the Promise. On the next update, when the first chunk of the answer
+arrived, it called the Promise and threw. The effect body now has braces and returns nothing.
+
+This was the only effect in `ui-next` that returned the result of a DOM scroll or focus call.
+We checked with a TypeScript-checker scan of all 356 effects, and a scan of the built bundles
+for expression-bodied effects.
+
+### Feature: crash reports with the component trail, and error boundaries (`855b822c`)
+We could not reproduce the crash, so we made the page report it.
+- **`ui-next/src/shell/ErrorBoundary.tsx`** (new) exports `rootOptions`. Every page's
+  `createRoot` now takes it (`ui-next/src/*/main.tsx`, six entries). Uncaught errors and errors
+  caught by a boundary are logged with React's component trail: `[aunoo] uncaught error:` or
+  `[aunoo] error caught by a boundary:`, then `Component trail:`.
+- **`ui-next/src/shell/AppShell.tsx`** wraps the page content and the Auspex panel in
+  `ErrorBoundary`. A crash there now shows an error card with a Reload button for that part
+  only, instead of blanking the page.
+
+The first report from the user's browser named component `X` at `AuspexPanel-C-TugQXg.js:2:9429`.
+We decoded that with source maps from a scratch build of the same commit, made with
+`vite build --sourcemap hidden` into the scratchpad. Its chunks were byte-identical to the
+deployed ones. The location mapped to `AuspexPanel.tsx:150`, the panel component itself.
+
+### Why it took a long detour
+Every test before the report ran in headless Chromium 1223, whose `scrollIntoView` still returns
+`undefined`. That covered replaying the saved answer on a local copy of the app, two real Sonnet
+answers on the live site through nginx, a sweep of every Explore tab, and a fake React DevTools
+hook that inspected about 380,000 effects. All of them passed, so I wrongly pointed at the user's
+browser extensions. The user's own log had the decisive clue earlier: a full stylesheet reload on
+send. That was the user's browser re-rendering after the crash, not an extension.
+
+### Verification
+- In the test browser, `Element.prototype.scrollIntoView` was patched to return a Promise, as
+  Chrome 155 does. The pre-fix development build then failed with React's warning
+  "useEffect must not return anything besides a function … returned a Promise" and
+  `destroy is not a function` in `<AuspexPanel>`. The deployed fix ran the same replay with no error.
+- `npx tsc --noEmit -p .` was clean; `ui-next/deploy.sh` built and published both changes.
+- The deployed `AuspexPanel-Bl647mRV.js` contains `useEffect)(()=>{J.current?.scrollIntoView({block:\`end\`})}`, which returns nothing.
+- Test conversations 390, 392 and 393, which we created on bugfixing, were deleted. 388, 389 and
+  391 are the user's own.
+
+### Propagation
+- **bugfixing:** live since 15:27 CEST via `deploy.sh`. Front end only, so no restart was needed.
+- **Commits:** `855b822c` and `80ed5ce2` on `feat/aunoo-design-reskin`.
+- **Other sites:** none. They do not serve the new pages (`AUNOO_UI_NEXT` is set only on
+  bugfixing), and the old Auspex is plain JavaScript, not React.
+
+### Lessons
+- ALWAYS give a `useEffect` arrow a block body unless it returns a cleanup. `() => f()`
+  returns `f()`'s value, and browser APIs can start returning Promises: scroll methods already do.
+- Our headless Chromium lags real Chrome. When a crash reproduces only in the user's browser,
+  check what changed in their Chrome version before blaming extensions.
+- Ship crash reporting with the component trail early. It found this bug on the first report,
+  after hours of failed reproduction.
+
+## 2026-10-18 — Incident: the host ran out of memory and stalled; two reboots; caps, alerts and the first database backups added
+
+### Goal
+Every site on the shared host went unresponsive from about 09:40 and stayed that way until a
+reboot at 10:55. It stalled again soon after the reboot, and a second reboot followed at about
+11:12. We restored service, found the cause, and added guards so one service can no longer starve
+the host. During that work we found there were no Postgres backups at all.
+
+### Incident: memory thrash, no OOM kill (09:40–11:15)
+The host has 62 GB of RAM. The apps' own memory, not counting file cache, climbed from 67% of RAM
+on 16 Oct to 91% at 09:40 on 18 Oct. That left about 3 GB of file cache. The kernel then kept
+evicting program code and database pages and reading them straight back. Nothing was killed, so
+nothing failed outright, and the host slowed to a crawl instead. sysstat (`/var/log/sysstat/sa18`):
+
+| Time | Load | CPU in kernel | Disk reads |
+|---|---|---|---|
+| 09:30 | 2 | 2% | 0.26 GB/s |
+| 10:10 | 364 | 97% | 9.2 GB/s |
+| 10:20 | 130 | 87% | 10.6 GB/s |
+
+nginx workers hung on writes from 10:42 (kernel `blocked for more than 122 seconds`). Smaller
+stalls had already happened on 17 Oct at 20:40–22:10, and on 18 Oct at 04:00 and 07:00. sysstat
+keeps 9 days, and across all of them the host ran at 71–81% memory use, so headroom was always
+thin. The biggest users at 10:27:
+- LiteLLM proxy (laouad's, unused since 8 Sep): 9.4 GB
+- saas.aunoo.ai, 4 workers: 5.8 GB
+- saasmvp web and worker, back since 17 Oct for testing: about 5 GB
+- the tenant apps, each 2–4 GB and growing with uptime
+
+`vllm-qwen` and `vllm-phi3` both bind port 8765, so qwen crash-looped and reloaded an 8B model
+each time. Swap (`md0`) is mirrored onto a 16 GB USB stick, so swapping ran at USB speed.
+
+Right after the reboot, all services together used 20 GB of their own memory, against 59–60 GB
+before the outage. The growth comes with uptime. No per-process history existed, so we could not
+name the single process that tipped it over.
+
+### Incident: a kill loop also SIGKILLed Postgres (11:13)
+A `pgrep -f "…|litellm|…"` loop meant to kill and disable the model servers also matched the
+Postgres backends of the DB user `litellm`. Their unit is `postgresql@16-main`, so the loop
+SIGKILLed Postgres and disabled it. Postgres recovered cleanly from its log at 11:14:38 and was
+re-enabled. The kill step failed with `Invalid argument` on the units it was aimed at, so those
+kept running until a later `systemctl stop` by unit name.
+
+### Incident: we caused a second slowdown (12:15)
+I started the first database backup and a Phi-3 load together. Both read heavily from disk: the
+backup reads each database, and Phi-3 reads about 7.6 GB of model weights as it loads. Meanwhile
+`saas-worker-restart.timer` started saas-worker on its own, even though the unit was disabled. I/O wait reached 31% and
+1.4 GB went to swap. Stopping all three cleared it within minutes.
+
+### Ops: memory caps on the services that grew
+New `MemoryHigh`/`MemoryMax` drop-ins in `/etc/systemd/system/<unit>.service.d/memory.conf`.
+`MemoryHigh` makes the service reclaim its own memory, and `MemoryMax` restarts it.
+- `saas.aunoo.ai`: 4G/5G. `workers.conf` cut from `--workers 4` to `2`; the old copy is
+  `workers.conf.bak-2026-10-18`. The cap covers the master process plus both workers, about
+  3.3 GB normally.
+- `saas-skills-worker`: 768M/1G. **Raised to 2G/3G on 19 Oct at 12:34.** With the reranker
+  (cross-encoder) loaded, the worker sat at about 860 MB. The kernel throttled it 100,676 times,
+  and validation jobs 327 and 330, plus newsletter 329 running alongside, stalled for 16 to 20
+  minutes with no log output. Newsletters on their own stayed under 768M. The old file is
+  `memory.conf.bak-2026-10-19`. **Raised again to 3G/4G at 12:45.** On its own, validation job 332
+  peaked at 2,050 MB (988 MB program, 923 MB file cache) and was throttled 705 times at 2G.
+  Newsletter job 331 peaked at 410 MB. 3G covers both running at once. Host at the time: 58%
+  memory used, 22.5 GB available.
+- `saas-worker`: 5G/6G. It started at 3G/4G and was throttled 312,459 times while catching up on
+  938 articles, so we raised it. `saas-worker-restart.timer` (every 4 h) is on again.
+- `vllm-phi3`: 9G/10G. It stalled at 4G, because loading the model reads its weights through file
+  cache that counts against the cap.
+
+### Ops: services left off and disabled
+- LiteLLM proxy: no tenant, saas config, cron job, unit or container uses port 4000. The proxy's
+  own spend log has no request after 8 Sep.
+- `vllm-qwen`: no user found, and it clashes with `vllm-phi3` on port 8765.
+- saasmvp web and worker: they were test services.
+- pearson: it was down before today.
+
+`vllm-phi3` is back and needed. saas summaries (`summarize.py`) and entity extraction
+(`extract_ner.py`) use it. When it's down, they fall back to the `article_analysis` model, which
+is Bedrock Claude Haiku 4.5.
+
+### Ops: Postgres
+- `idle_in_transaction_session_timeout = '5min'` set cluster-wide with `ALTER SYSTEM`.
+- `wiley_user` and `wileytest_user` are exempt (set to `0`), so a bundle build that holds a
+  transaction during an LLM call isn't cut off.
+
+### Ops: the first database backups
+None existed. The 04:00 pull from 138.201.60.247 uses `rrsync -ro /home/orochford/tenants/`, which
+copies code and `.env` files but not `/var/lib/postgresql`.
+- **`/home/orochford/bin/pg_backup.sh`**, run from root cron at 01:30, does the following:
+  - dumps one database at a time with `nice -n 19 ionice -c3 pg_dump -Fc`, paying tenants first
+  - runs `pg_dumpall --globals-only` for the roles and passwords
+  - dumps the `aunooscraper_pg` Docker instance on port 5431
+- Output goes to `/home/orochford/tenants/_pgdumps/<date>/`, inside the folder the 04:00 pull
+  copies. Each dump is written to `.partial`, checked with `pg_restore --list`, then renamed.
+  Dated folders older than 7 days are pruned, but only after a run where every dump succeeded.
+- **The first full run (01:30–05:10 on 19 Oct) ended with `done fail=0`**: 49 dumps, 111 GB.
+  newsdb, in the Docker instance, was 40 GB and took 75 minutes, which pushed the run past the
+  04:00 pull. That dump also set off the `newsdb_read_growth` alert at 05:30, and the run set off
+  `memory_pressure` at 01:31.
+- **On 19 Oct we moved newsdb to a weekly run.** `pg_backup.sh weekly` dumps only newsdb into
+  `_pgdumps/weekly/<date>/` and keeps the 2 newest copies. Root cron runs it at 21:00 on Sundays
+  (`0 21 * * 0`). The nightly run skips the databases listed in `WEEKLY_DOCKER_DBS`. We moved the
+  19 Oct newsdb dump into `weekly/2026-10-19/`, so a copy exists before the first weekly run.
+  Script backup: `pg_backup.sh.bak-2026-10-19`; crontab backup: `/root/crontab.bak-2026-10-19`.
+  We checked the syntax and the database routing, but have not run the weekly mode end to end.
+
+### Ops: alerting and metrics
+- **Prometheus** was down after both reboots. It is now `restart: always` in
+  `/opt/monitoring/docker-compose.yml` and on the container.
+- **New rules** in `/opt/monitoring/prometheus/rules/alerts.yml`, both based on `MemAvailable` so
+  file cache counts as free:
+  - `MemoryUsageHigh`: above 85% for 30 minutes
+  - `MemoryUsageCritical`: above 92% for 5 minutes
+- **`/opt/monitoring/update-worker-metrics.sh`** now also writes
+  `custom_systemd_unit_memory_bytes` for every running service, once a minute.
+
+### Ops: evening alert cleanup (20:00–21:50)
+- **The LiteLLM probe kept firing `ServiceProbeFailing`** for port 4000 after we turned the proxy
+  off. We commented the probe out of `/opt/monitoring/prometheus/prometheus.yml` (backup
+  `prometheus.yml.bak-litellm-off-20261018`). A HUP reload did not pick the edit up, because the
+  file is bind-mounted into the container on its own and `sed -i` gives it a new inode. A
+  `docker restart prometheus` did. Alertmanager had no active alerts from 20:27:16.
+- **The `Nginx 5xx error spike` alert (Grafana, 278 errors in 5 minutes) was mostly a bot.** One
+  address, 34.35.30.148, sent about 277 probes for `/.env`, `/phpinfo.php` and similar paths to
+  n8n.aunoo.ai, and each got a 502. Nothing was listening on :5678. The rest came from the
+  off-site server's uptime check on saasmvp (138.201.60.247, one 502 every few minutes, because
+  saasmvp is off), two hits on the disabled bwtemplate site, and a 16-second gap on agentic.
+- **We removed n8n.aunoo.ai from nginx.** We deleted the link `/etc/nginx/sites-enabled/n8n`; the
+  file stays in `sites-available`. Requests for that name now go to `00-default-catchall`, which
+  refuses the TLS handshake. Before removing it, we checked that n8n is unused: no container,
+  unit or pm2 process; the `n8n_data` volume holds 3 workflows, all inactive, last edited
+  13 Nov 2025, with 0 executions; no site folder, cron job or `/home/orochford/bin` script
+  references `n8n.aunoo.ai` or port 5678. We left the volume and the image in place.
+- **We deleted the n8n.aunoo.ai certificate** with `certbot delete --cert-name n8n.aunoo.ai`, so
+  its renewal no longer fails. If n8n comes back, issue a new certificate first, because the
+  `sites-available/n8n` file still names the deleted certificate files.
+- **Another session restarted saas.aunoo.ai twice** (21:07:52 and 21:39:54, `systemctl restart
+  saas.aunoo.ai.service saas-skills-worker.service`). Each restart left agentic, badaura and saas
+  returning 502 for about 15 seconds. That stays under the 5xx alert's 20-error threshold.
+
+### Ops: cron and kernel
+- `brand_retry.py` on six sites went from every 30 minutes, all at :00 and :30, to every 4 hours
+  at staggered minutes (`:02`–`:27`). Across the six logs since 6 Oct, about 3,400 runs found work
+  17 times and saved nothing.
+- `vm.swappiness=10` in `/etc/sysctl.d/60-swappiness.conf`.
+- A one-off `at` job at 00:30 on 19 Oct runs `swapoff -a && swapon -a`, only if free memory
+  exceeds swap use plus 8 GB.
+
+### Verification
+- **Disks:** both NVMe drives have 0 media errors, 0% wear and no critical warning
+  (`nvme smart-log`). `md2` is idle with no resync; it has been running on 2 of its 3 members
+  since setup.
+- **Sites:** all 9 tenant sites and badaura returned 200 on `/login` in 5–85 ms after recovery.
+  After Postgres restarted, the site logs showed no connection errors.
+- **Alerts:** a test alert sent through the Alertmanager API arrived on Discord and by email.
+  `promtool check rules`: 9 rules. Prometheus reports 41 per-service memory series.
+- **Phi-3:** the saas worker logged `vLLM available for summarization` at 13:28. Phi-3 had handled
+  121 requests by 13:29.
+- **Backup:** the first run dumped globals plus wiley (2.7 GB), oviva (17 MB), sunstar (126 MB) and
+  panaya (19 MB), each passing `pg_restore --list`. We stopped it during wbm at 12:17 to relieve
+  the host. The full run first happens at 01:30 on 19 Oct. **We have not yet tested a restore
+  into a scratch database.**
+- **Stability:** from 12:40 to 14:47, available memory stayed at 32–35 GB, I/O wait at 0–1% and
+  load at 1–15.
+
+### Customer impact
+- nginx logs between 09:40 and 11:15 show no customer browser sessions. The browser traffic came
+  from two IPs that also hit bugfixing, saas and sunstar, which only we use.
+- From 11:13 until 11:33, badaura, saas and agentic (the claude.ai connector) were down, because
+  saas.aunoo.ai was stopped.
+- Keyword collection runs every 12–24 hours per group. No group on wiley or oviva was due in the
+  window, and none was overdue afterwards. Groups that ran 10:56–11:15 on bugfixing, abm and
+  wileytest may have partial results.
+
+### Propagation
+Nothing here is in git. Every file lives on this host only:
+- `/etc/systemd/system/*.service.d/memory.conf` and the saas `workers.conf`
+- `/opt/monitoring/{update-worker-metrics.sh,prometheus/rules/alerts.yml,docker-compose.yml}`
+- `/home/orochford/bin/pg_backup.sh`
+- root crontab (backup copy at `/root/crontab.bak-2026-10-18`)
+- `/etc/sysctl.d/60-swappiness.conf`
+- the Postgres settings, in `postgresql.auto.conf` and the role settings
+- `/opt/monitoring/prometheus/prometheus.yml` (LiteLLM probe commented out)
+- the removed `/etc/nginx/sites-enabled/n8n` link and the deleted n8n.aunoo.ai certificate
+
+A rebuilt host gets none of it. This entry is the only record.
+
+### Lessons
+- NEVER kill by `pgrep -f <word>` when the word is also a DB user or database name. The
+  Postgres backends carry it in their process title. Kill by unit name.
+- `saas-worker-restart.timer` starts saas-worker even when the unit is disabled. Stop the timer
+  as well.
+- A `MemoryHigh` cap counts file cache. For anything that loads large files, such as model
+  weights, set it above what normal running needs.
+- Don't start a full backup at the same time as a model load. Each is safe alone on this host.
+- Two reboots left Prometheus down under `unless-stopped`. Check the monitoring stack after every
+  reboot.
+- After editing `prometheus.yml`, run `docker restart prometheus`. A HUP reload keeps the old
+  copy, because the file is a single-file bind mount.
+- When a service is switched off on purpose, also remove its probe and any nginx site for it.
+  A probe left behind for a stopped service turns into a false alert.
 
 ## 2026-10-17 (late evening, fourteenth review) — Wiley Q4 bundle: no silent collapse at render time; the audit export reconciles to the published counts
 
@@ -388,6 +822,38 @@ to the reviewer and the render. A build-only run on wileytest went from ten to t
 95 seconds, with the deck text-identical to the sent one. The trade: a locked bundle does not
 notice evidence edits on its own, so the runbook rule after a record change stays unlock, rerun
 the review, lock.
+
+### Verification (whole day)
+Each round was built on wileytest from the patched tree and checked before sending: reviewer
+verdict `approved_with_warnings` with zero errors, stored narrative review `clear`, deck 100
+slides with no ellipsis or overflow in the synthesis boxes, slide 87 "8 confirming events"
+against eight sourced rows on slide 89, HTML embedded data with every trend's `n_confirm` equal
+to its array length (55 confirming, 3 countering), no null `date_basis` over 222 explorer
+records, matrix cell rules on rows 2/3/4, docx letter equal to the payload letter, served cache
+md5 equal to the emailed file. The 12:16 and 15:07 decks are text-identical to the 10:51 deck
+on every slide and notes page. Emails: 11:27 (tenth), 11:50 (eleventh), 12:16 (twelfth).
+Precedence dry run: 60 events, 1056 s, 20 without results, 2 "verified" (both precursors), 9
+unverified. Fully locked re-export: 95 s against ten to twenty minutes before.
+
+### Propagation
+Commits `557f36fb`, `1d743fe8`, `073418f3`, `08885812` on bugfixing (canonical). The same hunks
+are on wileytest and wiley by patch script; the only supervisor difference left on the two
+Wiley sites is their older local severity-word helper, not today's work. All three sites
+restarted quiet on the final code at 15:09, 15:10 and 15:11. Record edits on wileytest
+(`extracted_events` 2248, 2250, 2567, 2589, 2608) and the payload restores are data, not code,
+and exist only on wileytest; their reasons are in `edited_by` and the edit history. The round
+scripts live in the session scratchpad and are not in the repo.
+
+### Lessons
+- NEVER send from a build without diffing its deck text against the last sent deck. The
+  planner is non-deterministic, the humanizer and the grounding checks are model rewrites, and
+  the review stage reworks whatever it is handed.
+- A lock on a parent path must cover its children at every check. Two exact-match checks
+  (humanizer, exec stage) each let a reviewed letter be rewritten before `_is_locked` existed.
+- Treat the window and precedence judges' outputs as proposals. The precedence judge's two
+  "verified" rows were precursors of the event; it is propose-only now.
+- The `gpt-5.4` alias on the Wiley sites is Claude Sonnet 4.5 on Bedrock
+  (`app/config/litellm_config.yaml`); the judges are that model there.
 
 ## 2026-10-17 (early afternoon, twelfth review) — Wiley Q4 bundle: matrix cells on their rows; a parent lock covers its children everywhere
 
