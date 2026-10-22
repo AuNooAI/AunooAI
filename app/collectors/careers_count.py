@@ -20,6 +20,8 @@ A vendor's spec is stored as a ``careers_count`` identifier, ``system:arg``:
     jobvite:company                    Jobvite, by counting job links
     teamtailor_rss:host                a Teamtailor site's public RSS feed
     breezy:company                     Breezy HR, company.breezy.hr/json
+    bamboohr:company                   BambooHR, company.bamboohr.com/careers/list
+    jsonlen:URL||key.path              the length of a list in a JSON reply
     comeet:uid/token                   Comeet careers API (uid and public token)
     wp:host/type[?k=v&days=N]          a WordPress post type, by its X-WP-Total;
                                        days=N counts only posts from the last
@@ -163,6 +165,24 @@ async def _breezy(c, arg):
     return len(r.json() or [])
 
 
+async def _bamboohr(c, arg):
+    r = await c.get(f"https://{arg}.bamboohr.com/careers/list")
+    r.raise_for_status()
+    return len((r.json() or {}).get("result") or [])
+
+
+async def _jsonlen(c, arg):
+    url, sep, path = arg.partition("||")
+    r = await c.get(url)
+    r.raise_for_status()
+    node = r.json()
+    for key in [k for k in path.split(".") if k]:
+        node = (node or {}).get(key) if isinstance(node, dict) else None
+    if not isinstance(node, list):
+        raise CountError(f"jsonlen: {path} is not a list")
+    return len(node)
+
+
 async def _comeet(c, arg):
     uid, _, token = arg.partition("/")
     r = await c.get(f"https://www.comeet.co/careers-api/2.0/company/{uid}/positions",
@@ -210,6 +230,7 @@ _COUNTERS = {
     "eightfold": _eightfold, "google": _google, "ibm": _ibm,
     "rippling": _rippling, "jobvite": _jobvite, "teamtailor_rss": _teamtailor_rss,
     "wp": _wp, "page": _page, "breezy": _breezy, "comeet": _comeet,
+    "bamboohr": _bamboohr, "jsonlen": _jsonlen,
 }
 
 
