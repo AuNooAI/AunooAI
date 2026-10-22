@@ -287,6 +287,31 @@ def _trends(conn, market_id: int, weeks: List[date],
     return {b: [p.get(w) for w in weeks] for b, p in points.items()}
 
 
+def _incumbent_trends(conn, market_id: int,
+                      history: Dict[date, Dict[int, int]]) -> Dict[int, List[Optional[float]]]:
+    """The momentum lines for the incumbents chart. A start-up scores the
+    same with or without incumbents, so its line runs over the start-up
+    chart's weeks, read from the same map runs. An incumbent's line starts
+    with the first week the incumbents chart was stored, from that chart's
+    own rows."""
+    default_weeks = [w for (w,) in conn.execute(text("""
+        SELECT DISTINCT week_start FROM bw_market_vendor_chart
+        WHERE market_id = :m AND variant = 'default'
+    """), {"m": market_id}).fetchall()]
+    weeks = sorted(set(default_weeks) | set(history))[-TREND_WEEKS:]
+    base = _trends(conn, market_id, [w for w in weeks if w in set(default_weeks)], "default")
+    base_weeks = [w for w in weeks if w in set(default_weeks)]
+    points: Dict[int, Dict[date, float]] = {
+        b: {w: v for w, v in zip(base_weeks, line) if v is not None}
+        for b, line in base.items()}
+    for w, b, momentum in conn.execute(text("""
+        SELECT week_start, brand_id, momentum FROM bw_market_vendor_chart
+        WHERE market_id = :m AND variant = 'incumbents' AND week_start = ANY(:w)
+    """), {"m": market_id, "w": weeks}).fetchall():
+        points.setdefault(b, {}).setdefault(w, float(momentum))
+    return {b: [p.get(w) for w in weeks] for b, p in points.items()}
+
+
 def chart(conn, market_id: int, variant: str = "default") -> Dict[str, Any]:
     """The newest stored week, ready for the front page card."""
     rows = conn.execute(text("""
@@ -308,19 +333,26 @@ def chart(conn, market_id: int, variant: str = "default") -> Dict[str, Any]:
     # The map run the newest week was taken from, for the metadata line.
     horizon_ids = {info[b]["horizon_id"] for b in history[week]
                    if info[b]["horizon_id"] is not None}
-    rated: Dict[int, Dict[str, Any]] = {}
+    # Each row reads the map run it was taken from. A run older than the
+    # incumbents view has only the start-up map, whose scores are the same
+    # as the incumbents view's (incumbents never join the ruler), so a
+    # start-up row on the incumbents chart reads it.
+    by_run: Dict[int, Dict[int, Dict[str, Any]]] = {}
     if horizon_ids:
-        for (result,) in conn.execute(text(
-                "SELECT result FROM bw_market_horizon WHERE id = ANY(:ids)"),
+        for (h, result) in conn.execute(text(
+                "SELECT id, result FROM bw_market_horizon WHERE id = ANY(:ids)"),
                 {"ids": list(horizon_ids)}).fetchall():
-            for v in _rated_of(result, variant):
-                if v.get("brand_id") is not None:
-                    rated[int(v["brand_id"])] = v
-    trends = _trends(conn, market_id, sorted(history)[-TREND_WEEKS:], variant)
+            by_run[h] = {int(v["brand_id"]): v
+                         for v in (_rated_of(result, variant) or _rated_of(result, "default"))
+                         if v.get("brand_id") is not None}
+    trends = (_incumbent_trends(conn, market_id, history)
+              if variant == "incumbents"
+              else _trends(conn, market_id, sorted(history)[-TREND_WEEKS:], variant))
     out = []
     for d in derive(history):
         r = info[d["brand_id"]]
-        meta = describe(rated.get(d["brand_id"]) or {}, week + timedelta(days=6))
+        rated_row = (by_run.get(r["horizon_id"]) or {}).get(d["brand_id"]) or {}
+        meta = describe(rated_row, week + timedelta(days=6))
         meta["trend"] = trends.get(d["brand_id"]) or []
         out.append(dict(d, **meta, vendor=r["vendor"], momentum=r["momentum"],
                         band=r["band"]))
