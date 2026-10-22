@@ -271,6 +271,11 @@ class BlueskyCollector(ArticleCollector):
             if not hasattr(self.client, 'me') or not self.client.me:
                 self._auth()
             followers_of = self.client.me.did if limit_to_followed else None
+            # Bluesky's search is loose: "GUM toothbrush" returns chewing-gum
+            # jokes and toothbrush chatter. Same term gate as the Xpoz
+            # collector, same per-topic mode (XPOZ_TERM_MATCH_TOPICS).
+            from app.collectors.xpoz_collector import _term_tokens, _post_matches_terms
+            tokens = _term_tokens(query)
             while True:
                 response = await asyncio.to_thread(
                     self.search_posts, query, limit=limit, since=since, until=until,
@@ -289,6 +294,10 @@ class BlueskyCollector(ArticleCollector):
                     when = coerce_datetime(item['published_date'])
                     if when and (oldest is None or when < oldest):
                         oldest = when
+                    if tokens and not _post_matches_terms(item, tokens, topic):
+                        res.counts.filtered += 1
+                        res.diagnostics["missing_query_terms"] = res.diagnostics.get("missing_query_terms", 0) + 1
+                        continue
                     if when is not None and not in_interval(when, res.interval_start, res.interval_end):
                         res.counts.filtered += 1
                         continue
