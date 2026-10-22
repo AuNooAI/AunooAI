@@ -4823,6 +4823,8 @@ async def run_signal_instructions(
             IMPORTANT: The "reasoning" field should explain WHY this article is relevant - what specific content,
             entities, tags, keywords, or patterns in the article triggered the match. Reference the specific Tags/Keywords that matched.
 
+            {_ONE_ALERT_PER_EVENT}
+
             Return a JSON array of all matching articles: [{{}}, {{}}, ...]
             If no articles match, return an empty array: []
             """
@@ -5682,6 +5684,42 @@ async def get_signal_run_status(
         return _signal_runs[run_id]
 
 
+# Scheduled observer runs pick articles by when AuNoo collected them, not by
+# when they were published. A publication-date window missed most of what
+# arrives late (on Jabra and PERI, two-thirds of new articles were published
+# more than a week before collection) and re-read the same days on every run.
+# The overlap covers articles collected before the last run but analysed
+# after it; already-alerted articles are excluded, so it causes no repeats.
+# Observers are for detection and alerting: one alert per event. Without
+# this, three outlets reporting the same funding round gave three alerts.
+_ONE_ALERT_PER_EVENT = (
+    "When several articles report the same event, return ONE match for it, "
+    "using the article with the most complete and authoritative account, and "
+    "mention the other sources in its reasoning. Do not return separate "
+    "matches for the same event."
+)
+_OBSERVER_OVERLAP = timedelta(days=1)
+_OBSERVER_MAX_AGE_DAYS = 14
+
+
+def _observer_window(last_run_at, now: datetime, days_back: int,
+                     max_age_days: int = _OBSERVER_MAX_AGE_DAYS):
+    """Return (collected_since, published_since) for a scheduled run.
+
+    collected_since is the previous run minus the overlap, or ``days_back``
+    days ago on a first run. published_since drops old stories that a search
+    collected late: an observer alerts on news, not on back-catalogue.
+    Both are naive local times, matching the text dates in ``articles``.
+    """
+    if last_run_at is not None:
+        if getattr(last_run_at, "tzinfo", None) is not None:
+            last_run_at = last_run_at.astimezone().replace(tzinfo=None)
+        collected_since = last_run_at - _OBSERVER_OVERLAP
+    else:
+        collected_since = now - timedelta(days=days_back)
+    return collected_since, now - timedelta(days=max_age_days)
+
+
 async def _run_signal_instruction_internal(
     instruction_id: int,
     days_back: int = 7,
@@ -5719,14 +5757,18 @@ async def _run_signal_instruction_internal(
         if not instruction.get('is_active'):
             return {"success": False, "alerts_created": 0, "error": f"Instruction {instruction_id} is not active"}
 
-        # Get articles for the specified time range
-        end_date_dt = datetime.now()
-        start_date_dt = end_date_dt - timedelta(days=days_back)
-
         # Get instruction topic
         topic = instruction.get('topic')
 
         config = instruction.get('config') or {}
+
+        # Articles collected since the last run, published in the last
+        # max_age_days. See _observer_window.
+        end_date_dt = datetime.now()
+        collected_since_dt, start_date_dt = _observer_window(
+            instruction.get('last_run_at'), end_date_dt, days_back,
+            int(config.get('max_age_days') or _OBSERVER_MAX_AGE_DAYS))
+        collected_since = collected_since_dt.strftime('%Y-%m-%d %H:%M:%S')
         max_articles = config.get('max_articles', 100)
         search_strategy = config.get('search_strategy', 'recent')
         # Honor the instruction's configured model (e.g. bedrock-kimi-k2-5);
@@ -5815,6 +5857,7 @@ async def _run_signal_instruction_internal(
                            tags, extracted_article_topics, extracted_article_keywords
                     FROM articles
                     WHERE ({entity_conditions})
+                    AND submission_date >= ?
                     AND publication_date >= ? AND publication_date <= ?
                     AND NULLIF(TRIM(sentiment), '') IS NOT NULL
                     AND (category IS NOT NULL OR (social_meta IS NOT NULL AND social_meta::text <> 'null'
@@ -5824,7 +5867,8 @@ async def _run_signal_instruction_internal(
                     AND {readable_sql()}
                     ORDER BY publication_date DESC NULLS LAST LIMIT ?
                     """
-                    entity_params.extend([start_date_dt.strftime('%Y-%m-%d'), end_date_dt.strftime('%Y-%m-%d %H:%M:%S'), max_articles])
+                    entity_params.extend([collected_since, start_date_dt.strftime('%Y-%m-%d'),
+                                          end_date_dt.strftime('%Y-%m-%d %H:%M:%S'), max_articles])
                     entity_articles = db.fetch_all(entity_query, entity_params)
 
                     added = 0
@@ -5842,15 +5886,15 @@ async def _run_signal_instruction_internal(
                 search_strategy = 'recent'  # Fall through to date query below
 
         if search_strategy != 'semantic':
-            # Standard date-range query. Already-alerted URIs are excluded in
-            # SQL so the whole remaining window is fetched — max_articles no
-            # longer caps this path (it silently dropped everything but the
-            # newest N articles when the window outgrew it).
+            # Articles collected since the last run (see _observer_window).
+            # Already-alerted URIs are excluded in SQL so the whole remaining
+            # window is fetched — max_articles does not cap this path.
             query = """
             SELECT uri, title, summary, news_source, publication_date, category, sentiment,
                    tags, extracted_article_topics, extracted_article_keywords
             FROM articles
-            WHERE publication_date >= ? AND publication_date <= ?
+            WHERE submission_date >= ?
+            AND publication_date >= ? AND publication_date <= ?
             AND NULLIF(TRIM(sentiment), '') IS NOT NULL
             AND (category IS NOT NULL OR (social_meta IS NOT NULL AND social_meta::text <> 'null'
              AND topic_alignment_score >= 0.4
@@ -5859,8 +5903,8 @@ async def _run_signal_instruction_internal(
             AND uri NOT IN (SELECT article_uri FROM signal_alerts
                             WHERE instruction_id = ? AND article_uri IS NOT NULL)
             """ + "AND " + readable_sql() + "\n"
-            params = [start_date_dt.strftime('%Y-%m-%d'), end_date_dt.strftime('%Y-%m-%d %H:%M:%S'),
-                      instruction_id]
+            params = [collected_since, start_date_dt.strftime('%Y-%m-%d'),
+                      end_date_dt.strftime('%Y-%m-%d %H:%M:%S'), instruction_id]
 
             from app.core.modules import is_dedicated_bw
             if is_dedicated_bw():
@@ -5902,10 +5946,11 @@ async def _run_signal_instruction_internal(
                 logger.warning(
                     f"{instruction['name']}: candidate fetch hit the "
                     f"{_SIGNAL_CANDIDATE_CEILING}-row safety ceiling — oldest window "
-                    f"articles are being dropped; consider reducing days_back")
+                    f"articles are being dropped; consider a lower max_age_days")
 
         if not articles:
-            logger.info(f"No articles found for instruction {instruction['name']} in last {days_back} days")
+            logger.info(f"No articles found for instruction {instruction['name']} "
+                        f"collected since {collected_since}")
             return {"success": True, "alerts_created": 0, "message": "No articles found"}
 
         # Suppress repeats: drop articles this instruction has already alerted
@@ -5977,6 +6022,8 @@ For EACH article that matches the signal, return a separate JSON object:
 
 IMPORTANT: The "reasoning" field should explain WHY this article is relevant - what specific content,
 entities, tags, keywords, or patterns in the article triggered the match. Reference the specific Tags/Keywords that matched.
+
+{_ONE_ALERT_PER_EVENT}
 
 Return a JSON array of all matching articles: [{{}}, {{}}, ...]
 If no articles match, return an empty array: []"""
