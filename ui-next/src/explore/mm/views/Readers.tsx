@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Banner, EmptyState, Grid, LineChart, Panel, Skeleton, Stack, Stat, Table, Text, TextLink } from '@aunoo/ui';
-import { audienceCsvUrl, getAudience, type AudienceCount, type MarketAudience } from '@monolith/marketMonitorApi';
+import { audienceCsvUrl, audienceHtmlUrl, getAudience, type AudienceCount, type MarketAudience } from '@monolith/marketMonitorApi';
 import { errorText } from '../../../shell';
 import type { MmContext } from '../context';
 
@@ -74,8 +74,9 @@ export function Readers(ctx: MmContext) {
   return (
     <Stack gap="lg">
       <Text variant="caption">
-        Visitors to the public site, last {data.days} days, read from the server log{logFrom ? ` (first visitor ${logFrom})` : ''}. A visitor is one address and browser on one day that opened a page in an ordinary browser and also opened a second page, came from another site, or loaded the site icon; crawlers, scripts and our own server are left out. This is the same count as the Monday visitor email.{' '}
-        <TextLink href={audienceCsvUrl(marketId, periodDays)}>Daily figures (CSV)</TextLink>
+        Visitors to the public site, last {data.days} days, read from the server log{logFrom ? ` (first visitor ${logFrom})` : ''}. A visitor is one address and browser on one day that opened a page in an ordinary browser and also opened a second page, came from another site, or loaded the site icon; crawlers, scripts and our own server are left out. This is the same count as the Monday visitor email. Download for a sponsor:{' '}
+        <TextLink href={audienceHtmlUrl(marketId, periodDays)}>report (HTML)</TextLink>{' · '}
+        <TextLink href={audienceCsvUrl(marketId, periodDays)}>daily figures (CSV)</TextLink>
       </Text>
       <Grid columns={4}>
         <Stat label="Visitors" value={lt ? lt.visitors.toLocaleString() : '—'} meta={log ? `server log, ${log.days_with_data} days` : 'server log not read yet'} />

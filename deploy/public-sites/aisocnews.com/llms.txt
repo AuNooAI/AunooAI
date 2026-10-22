@@ -1,0 +1,36 @@
+# AI in the SOC
+
+> A market news site that tracks the vendors selling AI for the security operations centre (AI SOC and AI MDR): their announcements, funding, hiring, customer stories, what practitioners say about the products, and the analyst coverage they get. Published by the Cyberfuturists, a cybersecurity advisory, and made with Aunoo, its market intelligence platform.
+
+The front page shows the last 30 days by default; add `days=7` or `days=90` to any link for another period. Every item links to its original source. Summaries, highlights, the sorting of items into sections and the Market Maturity Map are produced by AI models and can contain errors; headlines and quotes are the sources' own words. No vendor pays to appear.
+
+## Main pages
+
+- [Front page](https://aisocnews.com/?days=30&view=v2): the latest items in every section, the weekly Top 40 and the Market Maturity Map
+- [Analyst View](https://aisocnews.com/?days=30&view=report): the market in one report, with the Market Maturity Map of vendors by scale and momentum
+- [News river](https://aisocnews.com/?days=30&view=news): every collected item, newest first
+- [Consensus](https://aisocnews.com/?days=30&view=v2&page=consensus): where sources agree and disagree about the market
+- [Three horizons](https://aisocnews.com/?days=30&view=v2&page=horizons): what is happening now, what is emerging, and longer-range signals
+- [About](https://aisocnews.com/?days=30&view=v2&page=about): who makes the site, how it is made, AI disclosure and privacy
+
+## Sections
+
+- [Analysis](https://aisocnews.com/?days=30&view=v2&section=analysis): pieces written by the person named on them
+- [Market moves](https://aisocnews.com/?days=30&view=v2&section=moves): funding, acquisitions, partnerships and leadership changes
+- [Wider market](https://aisocnews.com/?days=30&view=v2&section=wider): news about the market beyond the tracked vendors
+- [Product launches](https://aisocnews.com/?days=30&view=v2&section=launches): new products and features
+- [Hiring](https://aisocnews.com/?days=30&view=v2&section=hiring): open roles and hiring trends by vendor
+- [Case studies](https://aisocnews.com/?days=30&view=v2&section=cases): customer stories
+- [Thought leadership](https://aisocnews.com/?days=30&view=v2&section=voices): what the vendors' people and practitioners say
+- [Social](https://aisocnews.com/?days=30&view=v2&section=social): posts on X, Bluesky and Reddit about the market
+- [Research firms](https://aisocnews.com/?days=30&view=v2&section=research): what the analyst firms publish in the open
+
+## Feeds
+
+- [JSON feed](https://aisocnews.com/feed.json?days=30): the same items in machine-readable form
+- [RSS feed](https://aisocnews.com/feed.xml?days=30)
+
+## Optional
+
+- [Advisory](https://aisocnews.com/inquiry): work with the Cyberfuturists' analysts on this market
+- [MCP setup guide](https://aisocnews.com/mcp-help): connect an AI assistant to the dataset over MCP

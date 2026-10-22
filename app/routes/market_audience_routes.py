@@ -60,21 +60,29 @@ async def market_beacon(market_id: int, request: Request):
 @router.get("/markets/{market_id}/audience")
 async def market_audience(market_id: int,
                           days: int = Query(30, ge=1, le=365),
-                          fmt: str = Query("json", pattern="^(json|csv)$"),
+                          fmt: str = Query("json", pattern="^(json|csv|html)$"),
                           session=Depends(verify_session_api)):
     """Readers of the public site over the period, for the Readers tab; with
-    fmt=csv, the daily figures as a file to send a sponsor."""
+    fmt=csv the daily figures, and with fmt=html a one-page report, each as a
+    file to send a sponsor."""
     def _work():
         conn = _conn()
         try:
             if not conn.execute(text("SELECT 1 FROM bw_markets WHERE id = :m"),
                                 {"m": market_id}).first():
                 raise HTTPException(status_code=404, detail="Market not found")
-            return aud.stats(conn, market_id, days)
+            result = aud.stats(conn, market_id, days)
+            name = conn.execute(text("SELECT name FROM bw_markets WHERE id = :m"),
+                                {"m": market_id}).scalar() or f"Market {market_id}"
+            return result, name
         finally:
             conn.close()
 
-    result = await asyncio.to_thread(_work)
+    result, name = await asyncio.to_thread(_work)
+    if fmt == "html":
+        return Response(content=aud.stats_html(result, name), media_type="text/html; charset=utf-8",
+                        headers={"Content-Disposition":
+                                 f'attachment; filename="readers-market-{market_id}-{days}d.html"'})
     if fmt == "csv":
         return Response(content=aud.stats_csv(result), media_type="text/csv",
                         headers={"Content-Disposition":

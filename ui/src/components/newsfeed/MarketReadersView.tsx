@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { audienceCsvUrl, getAudience, type AudienceCount, type MarketAudience } from '../../services/marketMonitorApi';
+import { audienceCsvUrl, audienceHtmlUrl, getAudience, type AudienceCount, type MarketAudience } from '../../services/marketMonitorApi';
 
 function seconds(s: number | null): string {
   if (s === null) return '—';
@@ -91,7 +91,9 @@ export function MarketReadersView({ marketId, days, isPublic }: { marketId: numb
     <div className="mt-4 space-y-4">
       <p className="text-xs text-slate-500 dark:text-gray-400">
         Visitors to the public site, last {data.days} days, read from the server log{logFrom ? ` (first visitor ${logFrom})` : ''}. A visitor is one address and browser on one day that opened a page in an ordinary browser and also opened a second page, came from another site, or loaded the site icon; crawlers, scripts and our own server are left out.{' '}
-        <a className="text-sky-700 underline dark:text-sky-400" href={audienceCsvUrl(marketId, data.days)}>Daily figures (CSV)</a>
+        Download for a sponsor:{' '}
+        <a className="text-sky-700 underline dark:text-sky-400" href={audienceHtmlUrl(marketId, data.days)}>report (HTML)</a>{' · '}
+        <a className="text-sky-700 underline dark:text-sky-400" href={audienceCsvUrl(marketId, data.days)}>daily figures (CSV)</a>
       </p>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Tile label="Visitors" value={lt ? lt.visitors.toLocaleString() : '—'} meta={log ? `server log, ${log.days_with_data} days` : 'server log not read yet'} />

@@ -2675,3 +2675,7 @@ export async function getAudience(marketId: number, days: number): Promise<Marke
 export function audienceCsvUrl(marketId: number, days: number): string {
   return `${BASE}/markets/${marketId}/audience?days=${days}&fmt=csv`;
 }
+
+export function audienceHtmlUrl(marketId: number, days: number): string {
+  return `${BASE}/markets/${marketId}/audience?days=${days}&fmt=html`;
+}

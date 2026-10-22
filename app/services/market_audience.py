@@ -269,6 +269,10 @@ def _log_stats(conn, market_id: int, since, days: int) -> Dict[str, Any]:
     first = conn.execute(text(
         "SELECT MIN(day) FROM bw_market_log_visitors WHERE market_id = :m AND visitors > 0"),
         {"m": market_id}).scalar()
+    if first:  # days before the site's first visitor are before launch, not zero
+        for s_ in series:
+            if s_["day"] < first.isoformat():
+                s_.update({"visitors": None, "page_views": None, "ai_reads": None, "ai_referrals": None})
     have = [s for s in series if s["visitors"] is not None]
     return {
         "first_day": first.isoformat() if first else None,
@@ -308,6 +312,127 @@ def stats_csv(result: Dict[str, Any]) -> str:
                     "" if lg.get("ai_reads") is None else lg["ai_reads"],
                     s["visitors"], s["page_views"], s["engaged"], s["clicks"]])
     return buf.getvalue()
+
+
+def stats_html(result: Dict[str, Any], market_name: str, site: str = "") -> str:
+    """The period as one self-contained HTML page to send a sponsor: the
+    figures, a chart that names each day's numbers on hover, and the tables.
+    No external files, so it opens offline."""
+    import html as _h
+    e = lambda x: _h.escape(str(x))
+    log = result.get("log") or {}
+    lt = log.get("totals") or {}
+    ai = log.get("ai") or {}
+    t = result["totals"]
+    days = [d for d in log.get("daily") or [] if d.get("visitors") is not None]
+    title = f"Readers: {market_name}" + (f" ({site})" if site else "")
+    nice = lambda iso: f"{date.fromisoformat(iso).day} {date.fromisoformat(iso):%B %Y}"
+    period = (f"{nice(days[0]['day'])} to {nice(days[-1]['day'])}" if days
+              else f"last {result['days']} days")
+
+    def tiles(items):
+        return '<div class="tiles">' + "".join(
+            f'<div class="tile"><div class="l">{e(l)}</div><div class="v">{e(v)}</div>'
+            f'<div class="m">{e(m)}</div></div>' for l, v, m in items) + "</div>"
+
+    def table(caption, header, rows):
+        if not rows:
+            return f'<section><h3>{e(caption)}</h3><p class="m">Nothing yet.</p></section>'
+        body = "".join(f"<tr><td>{e(r['name'])}{' <span class=ai>AI</span>' if r.get('ai') else ''}</td>"
+                       f"<td class=n>{r['count']:,}</td></tr>" for r in rows)
+        return (f'<section><h3>{e(caption)}</h3><table><thead><tr><th>{e(header)}</th>'
+                f'<th class=n>Count</th></tr></thead><tbody>{body}</tbody></table></section>')
+
+    chart = ""
+    if days:
+        W, H, P = 760, 240, 34
+        top = max(1, max(max(d["visitors"], d["page_views"]) for d in days))
+        step = (W - 2 * P) / max(1, len(days) - 1)
+        x = lambda i: P + i * step
+        y = lambda v: H - P - (H - 2 * P) * v / top
+        line = lambda k: " ".join(f"{x(i):.1f},{y(d[k]):.1f}" for i, d in enumerate(days))
+        dots = "".join(
+            f'<g class="pt"><rect x="{x(i) - step / 2:.1f}" y="{P}" width="{max(step, 8):.1f}" '
+            f'height="{H - 2 * P}" fill="transparent"/>'
+            f'<circle cx="{x(i):.1f}" cy="{y(d["visitors"]):.1f}" r="3" class="c1"/>'
+            f'<circle cx="{x(i):.1f}" cy="{y(d["page_views"]):.1f}" r="3" class="c2"/>'
+            f'<title>{e(d["day"])}: {d["visitors"]} visitors, {d["page_views"]} page views'
+            f'{", %d AI assistant reads" % d["ai_reads"] if d.get("ai_reads") else ""}</title></g>'
+            for i, d in enumerate(days))
+        labels = "".join(f'<text x="{x(i):.1f}" y="{H - 10}" text-anchor="middle">{e(d["day"][5:])}</text>'
+                         for i, d in enumerate(days) if len(days) <= 16 or i % 2 == 0)
+        chart = (f'<section><h3>By day</h3><svg viewBox="0 0 {W} {H}" role="img" '
+                 f'aria-label="Visitors and page views by day">'
+                 f'<line x1="{P}" y1="{H - P}" x2="{W - P}" y2="{H - P}" class="ax"/>'
+                 f'<text x="{P - 6}" y="{P + 4}" text-anchor="end">{top}</text>'
+                 f'<text x="{P - 6}" y="{H - P + 4}" text-anchor="end">0</text>'
+                 f'<polyline points="{line("page_views")}" class="l2"/>'
+                 f'<polyline points="{line("visitors")}" class="l1"/>{dots}{labels}</svg>'
+                 f'<p class="m"><span class="k1"></span> Visitors <span class="k2"></span> Page views. '
+                 f'Hover a day for its numbers.</p></section>')
+
+    med = t.get("median_read_seconds")
+    css = """
+:root{--bg:#fff;--fg:#0f172a;--mut:#64748b;--line:#e2e8f0;--c1:#0E7C86;--c2:#7c3aed;--card:#f8fafc}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1120;--fg:#e5e7eb;--mut:#94a3b8;--line:#334155;--card:#111827}}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;padding:24px 16px}
+main{max-width:860px;margin:0 auto}h1{font-size:1.5rem;margin:0 0 4px}h2{font-size:1.1rem;margin:28px 0 8px}
+h3{font-size:.95rem;margin:0 0 6px}.m{color:var(--mut);font-size:.82rem}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.tile .l{color:var(--mut);font-size:.8rem}.tile .v{font-size:1.6rem;font-weight:600}.tile .m{font-size:.75rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+section{margin:14px 0}table{width:100%;border-collapse:collapse;font-size:.88rem}
+th{text-align:left;color:var(--mut);font-weight:400}td,th{padding:4px 0;border-top:1px solid var(--line)}
+.n{text-align:right;font-variant-numeric:tabular-nums}.ai{font-size:.7rem;background:var(--c2);color:#fff;border-radius:4px;padding:0 4px}
+svg{width:100%;height:auto}svg text{fill:var(--mut);font-size:11px}.ax{stroke:var(--line)}
+.l1,.l2{fill:none;stroke-width:2}.l1{stroke:var(--c1)}.l2{stroke:var(--c2)}.c1{fill:var(--c1)}.c2{fill:var(--c2)}
+.pt circle{opacity:0}.pt:hover circle{opacity:1}
+.k1,.k2{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 2px 0 8px}.k1{background:var(--c1)}.k2{background:var(--c2)}
+"""
+    parts = [
+        f"<!doctype html><html lang=en><head><meta charset=utf-8>"
+        f"<meta name=viewport content='width=device-width,initial-scale=1'><title>{e(title)}</title>"
+        f"<style>{css}</style></head><body><main>",
+        f"<h1>{e(title)}</h1><p class=m>{e(period)}. Generated "
+        f"{datetime.now(_TZ):%d %B %Y, %H:%M} Berlin time.</p>",
+        "<h2>Visitors</h2>",
+        tiles([("Visitors", f"{lt.get('visitors', 0):,}", "from the server log"),
+               ("Page views", f"{lt.get('page_views', 0):,}", "from the server log"),
+               ("Confirmed readers", f"{t['visitors']:,}", "page script"),
+               ("Engaged reads", f"{t['engaged']:,}",
+                f"20 seconds or half the page; median read {seconds_text(med)}")]),
+        chart,
+        "<h2>AI</h2>",
+        tiles([("Visitors from AI", f"{ai.get('referrals', 0):,}", "clicked through from an AI assistant"),
+               ("AI assistant reads", f"{ai.get('reads', 0):,}", "an assistant read a page because a person asked"),
+               ("AI search indexing", f"{ai.get('index', 0):,}", "pages read for an AI search index")]),
+        '<div class="grid">',
+        table("Clicked through from", "Assistant", ai.get("referrals_by") or []),
+        table("Read by", "Assistant", ai.get("reads_by") or []),
+        table("Indexed by", "Search engine", ai.get("index_by") or []),
+        "</div><h2>Where visitors came from and what they read</h2><div class=grid>",
+        table("Sources", "Source", log.get("sources") or []),
+        table("Pages opened", "Page", log.get("pages") or []),
+        table("Outside links clicked", "Link", result.get("clicks") or []),
+        "</div>",
+        "<h2>How we count</h2><p class=m>A visitor is one address and browser on one day that "
+        "opened a page in an ordinary browser and also opened a second page, came from another "
+        "site, or loaded the site icon. Crawlers, scripts and our own server are left out. "
+        "Confirmed readers come from a script on the page that counts only when someone has "
+        "moved the mouse, typed or touched the screen. AI assistant reads are pages fetched by "
+        "ChatGPT, Claude, Perplexity and similar assistants because a person asked them "
+        "something. No cookies are set, and no IP address or browser string is kept in these "
+        "figures.</p>",
+        "</main></body></html>",
+    ]
+    return "".join(parts)
+
+
+def seconds_text(s) -> str:
+    if s is None:
+        return "not yet measured"
+    return f"{s}s" if s < 60 else f"{s // 60}m {s % 60}s"
 
 
 # The page script. It counts nothing until a person is plainly there: the

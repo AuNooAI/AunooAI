@@ -196,6 +196,18 @@ Oliver asked to flag traffic from AI, especially OpenAI, Anthropic and Perplexit
 
 Not fixed: `/robots.txt` answers with a 302 on both sites, so AI crawlers cannot read it.
 
+### Feature: robots.txt and llms.txt on both public sites
+
+nginx's catch-all `location /` sent every unknown path to the front page with a 302, `/robots.txt` included, so crawlers and AI agents never saw crawler rules. Both sites now serve `/robots.txt`, `/llms.txt` and `/llm.txt` (the same file) as plain text from `/var/www/aisocnews` and `/var/www/aisecwire`. The source files are in **`deploy/public-sites/<host>/`**. robots.txt allows everything except the payment steps (`inquiry|subscribe/{checkout,done,cancelled,webhook,reissue}`) and the reader counter's endpoint, and points to llms.txt. llms.txt describes the site and lists the main pages, sections, feeds and the advisory, MCP access and MCP setup pages, using each site's own page names (aisocnews.com leaves out `/subscribe`, which now goes to the front page). nginx backups: `/etc/nginx/{aisocnews,aisecwire}.com.bak-robots-20261022`.
+
+### Fix: the About page said the site has no analytics scripts
+
+The privacy section said "The site has no accounts, cookies or analytics scripts", which stopped being true when the reader counter went in. `market_report_html.py` on both sites now says the site sets no cookies, that the access log is also used to count visitors and kept as daily totals only, and has a "Visit counting" paragraph on what the script sends and the daily code it keeps.
+
+### Feature: HTML and CSV downloads on the Readers tab
+
+The Readers tab links to both, for the period selected. `GET .../audience?fmt=html` returns `market_audience.stats_html()`: one self-contained page (no external files, light and dark) with the visitor and AI figures, a daily chart that names each day's numbers on hover, the AI, sources, pages and outside-link tables, and how we count. `_log_stats` now treats days before a site's first visitor as no data rather than zero, so aisecwire's figures start on 12 Oct.
+
 ### Ops: today's map and Top 40 fixes deployed to aisecwire.com
 
 Oliver asked to deploy the fixes to aisecwire.com (the `aisecurity` site, market 1) and to switch incumbents on there too. Its tree has drifted from bugfixing (no Advisory page changes, no `tied_count`), so we did not copy whole files where they differ:
