@@ -5066,6 +5066,7 @@ def _v2_chart(chart: Dict[str, Any], logos: Optional[Dict[str, str]] = None,
     pts = [p for r in rows for p in (r.get("trend") or []) if p is not None]
     lo = max(0.0, (min(pts) // 10) * 10) if pts else 0.0
     hi = min(100.0, -(-max(pts) // 10) * 10) if pts else 100.0
+    first_week = chart.get("weeks_stored") == 1
 
     def _row(r: Dict[str, Any]) -> str:
         status = r["status"]
@@ -5079,10 +5080,16 @@ def _v2_chart(chart: Dict[str, Any], logos: Optional[Dict[str, str]] = None,
             move = '<span class="v2-move same" title="Same place as last week">=</span>'
         elif status == "reentry":
             move = '<span class="v2-chart-tag">Re-entry</span>'
+        elif first_week:
+            # The chart's first stored week: nothing to move against, and a
+            # "New" on all forty rows tells the reader nothing.
+            move = ''
         else:
             move = '<span class="v2-chart-tag">New</span>'
         # The metadata line: where the map puts the vendor and what moved it.
         meta = [m for m in (r.get("stage"), r.get("band_label")) if m]
+        if r.get("incumbent"):
+            meta.insert(0, "Large incumbent")
         if r["rank"] == 1 and r["weeks_at_1"] > 1:
             meta.insert(0, f"{_ordinal(r['weeks_at_1'])} week at #1")
         drivers = list(r.get("drivers") or [])

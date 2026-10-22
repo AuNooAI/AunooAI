@@ -234,8 +234,13 @@ def describe(rated: Dict[str, Any], week_end: date,
         key=lambda kv: -float(kv[1].get("percentile") or 0))
     drivers = [t for t in (_driver_text(k, float(v.get("value") or 0))
                            for k, v in ranked) if t][:2]
+    # A large incumbent placed on the incumbents map carries segment
+    # 'incumbent'. Its row must say so, and its Crunchbase "last round" is
+    # noise for a listed company (Palo Alto Networks read "raised Series C,
+    # Oct 2026" on 22 Oct 2026), so no funding line for it.
+    incumbent = rated.get("segment") == "incumbent"
     funded = None
-    f = rated.get("funded") or {}
+    f = {} if incumbent else (rated.get("funded") or {})
     try:
         when = date.fromisoformat(str(f.get("date"))[:10]) if f.get("date") else None
     except ValueError:
@@ -244,7 +249,7 @@ def describe(rated: Dict[str, Any], week_end: date,
         funded = f"{f['round']}, {when.strftime('%b %Y')}"
     return {"stage": _STAGES.get(rated.get("tier") or ""),
             "band_label": _BANDS.get(rated.get("band") or ""),
-            "drivers": drivers, "funded": funded}
+            "drivers": drivers, "funded": funded, "incumbent": incumbent}
 
 
 # How many weeks of momentum each row's line shows.
@@ -319,7 +324,9 @@ def chart(conn, market_id: int, variant: str = "default") -> Dict[str, Any]:
         meta["trend"] = trends.get(d["brand_id"]) or []
         out.append(dict(d, **meta, vendor=r["vendor"], momentum=r["momentum"],
                         band=r["band"]))
-    return {"week_start": week, "rows": out}
+    # weeks_stored lets the card leave out moves on a chart's first week,
+    # where every row would otherwise read "New".
+    return {"week_start": week, "rows": out, "weeks_stored": len(history)}
 
 
 # ---------------------------------------------------------------------------
