@@ -86,7 +86,7 @@ Resend reported 100 of 100 daily emails used for the team. The journals on this 
 - The Xpoz gate's root mode makes every multi-word term equal to its first word. Qualified terms do nothing until the topic is in `all` mode.
 - Adding a search term adds searches on every platform, each costing Xpoz credits. Swap terms, do not append.
 
-## 2026-10-22 — AI in the SOC market: incumbents behind a reader switch on the map and Top 40 (start-ups keep their order), segment colours, real open-role counts, and recovery from an expired Bright Data key (bugfixing)
+## 2026-10-22 — AI in the SOC market: incumbents behind a reader switch on the map and Top 40 (start-ups keep their order), segment colours, real open-role counts, recovery from an expired Bright Data key, a reader counter for sponsors (bugfixing), and the same map fixes on aisecwire.com
 
 ### Goal
 
@@ -156,6 +156,32 @@ Queuing market-wide runs by hand did not help, because `entity_scheduler.claim_d
 
 All 16 succeeded. 118 of 119 vendors are now scored. Torq ranks 13th on 74, just outside the top 10 the report shows.
 
+### Fix: the map caption counted the start-up view only (`f9ee9576`)
+
+The caption under the sidebar map ("97 of 100 vendors mapped") sat outside the incumbents switch, so it kept the start-up counts when a reader switched incumbents on. In **`app/services/market_report_html.py`**, `_v2_horizon` now puts the caption inside each view and reads that view's own `counts`. aisocnews.com reads "116 of 119" with incumbents on, and aisecwire.com reads "48 of 53".
+
+### Feature: a reader counter on the public market site, for sponsors (`90abd328`)
+
+Oliver needs reader numbers to show sponsors. Server logs overstate readers, because crawlers and scanners fetch the page too. The new counter only counts what a person does on the page.
+
+- **`alembic/versions/mm_039_market_page_events.py`** adds `bw_market_page_events` (one row per view, engaged read, outside-link click or leave) and `bw_market_audience_salts` (one salt per day).
+- **`app/services/market_audience.py`** holds the page script (`BEACON_JS`), the cleaning rules and the stats. The script sends a view only when the tab is visible, `navigator.webdriver` is false, a real mouse, key or touch event has fired, and 1.5 seconds of visible time have passed. It then sends "engaged" after 20 seconds or half the page scrolled, a click on any outside link, and a leave with read time and scroll depth.
+- We store no IP, user agent or cookie. `reader` is a hash of a daily salt, the IP and the user agent; we delete old salts, so a reader counts once a day and cannot be followed across days. The page path keeps only the view, section, page, piece and topic parameters, so subscriber `key` and `token` values are never stored.
+- The server refuses bot user agents, a second view per visit, events with no view before them, and more than 25 events per visit. The source comes from `utm_source`, then the referring site, then "direct". LinkedIn, Reddit and Slack hosts each collapse to one name, and `t.co` becomes x.com.
+- **`app/routes/market_audience_routes.py`**: `POST /api/market-monitor/markets/{id}/beacon` always answers 204 and records only for a public market. `GET .../audience?days=&fmt=json|csv` needs a signed-in session. The report route adds the script only for anonymous readers.
+- The market monitor has a new **Readers** tab (`ui-next/src/explore/mm/views/Readers.tsx`): visitors, page views, engaged reads, median read time, a daily chart, sources, pages, outside links clicked, and a CSV of daily figures to send a sponsor.
+- nginx for aisocnews.com gets a POST-only location for the beacon, rate-limited with the site's per-IP zone and capped at 4 KB. The backup is `/etc/nginx/aisocnews.com.bak-beacon-20261022`.
+
+### Ops: today's map and Top 40 fixes deployed to aisecwire.com
+
+Oliver asked to deploy the fixes to aisecwire.com (the `aisecurity` site, market 1) and to switch incumbents on there too. Its tree has drifted from bugfixing (no Advisory page changes, no `tied_count`), so we did not copy whole files where they differ:
+- `market_benchmark.py`, `market_report_html.py` and `tasks/market_monitor.py` got only today's diff (`cc985a86~1..47c2807f`), applied to aisecwire's own copies and checked hunk by hunk.
+- `ats_collector.py`, `market_chart.py`, `market_horizon.py` and `market_lists.py` were identical to the old base, so we copied them from bugfixing, and added `careers_count.py`.
+- We first tested the files in a scratch copy of the tree against the `aisecurity` database, then copied them in. The old files are in `/var/tmp/aisecurity_backup_20261022_fixes`.
+- Migrations: aisecwire never applied mm_036, so we added a copy of mm_037 with `down_revision = 'mm_035'`, then mm_038. Its `alembic current` is mm_038. The reader counter (mm_039) is not on aisecwire.
+
+Config on market 1: `map_place_incumbents = true`, and one segment, `AI security` in the site's teal `#0E7C86`. Without a segment, incumbents get no `incumbent` segment, so neither the map nor the Top 40 would mark them. We stored map 18 (39 start-ups, 48 with the 9 incumbents) and built the incumbents Top 40 for the week of 12 Oct with the same script as market 2: start-ups from map 11 (the run behind the default chart), incumbents from map 18. Five incumbents lead it (Kong, Palo Alto Networks, SentinelOne, CrowdStrike, Zscaler); F5, Cloudflare, Cisco and Check Point are also in the 40. The start-ups keep their default order (Aembit, Zenity, Vijil, ...).
+
 ### Verification
 
 - The live aisocnews.com "Including incumbents" Top 40 first showed 9 "Large incumbent" rows (Torq 34th), with no "raised Series C" line. After `923d3c1c` it shows 8, and Torq is 39th. 7AI is 1st on both charts, and both read "Trend, 7 wks".
@@ -163,10 +189,13 @@ All 16 succeeded. 118 of 119 vendors are now scored. Torq ranks 13th on 74, just
 - The careers-count read on 22 Oct read 42 of 42 counts.
 - `build_overview(conn, market 2)` at 18:28: 118 of 119 vendors scored.
 - No automated tests were added for `careers_count.py` or the chart variant. Both were checked against the live database only.
+- Reader counter, checked with Playwright on the live site: a plain automated browser recorded nothing. A browser with `webdriver` hidden that moved the mouse and scrolled recorded a view, an engaged read, a click on cyberfuturists.com and a leave, all with source linkedin.com. We deleted those test rows. The audience endpoint returns 401 without a session. We did not open the Readers tab while signed in.
+- aisecwire.com: the public page shows "Including incumbents (9)" on the map and the Top 40, and 9 "Large incumbent" rows. A screenshot with the switch on showed grey incumbent dots and the legend "AI security 39, Incumbent 9". The restart logged no tracebacks.
+- Map caption: a test render of both sites before the restart gave "97 of 100" / "116 of 119" (aisocnews) and "39 of 44" / "48 of 53" (aisecwire).
 
 ### Propagation
 
-All of this is a feature for bugfixing (aisocnews.com), so it stays on bugfixing. The commits are on `fix/ingest-pipeline-spec`, not pushed. We applied migrations mm_037 and mm_038 to the `test` database. bugfixing restarted at 17:01, after 18:00, and again after each of `923d3c1c` and `47c2807f`. We did not wait for ingest any of those times, at Oliver's request.
+The incumbents switch, segments and open roles are features, so they stay on bugfixing, except aisecwire.com, which Oliver asked for. The reader counter is on bugfixing only. The commits are on `fix/ingest-pipeline-spec`, not pushed. We applied migrations mm_037, mm_038 and mm_039 to the `test` database, and mm_037 (a copy) and mm_038 to `aisecurity`. bugfixing restarted at 17:01, after 18:00, after each of `923d3c1c` and `47c2807f`, and at 21:21. aisecwire restarted at 21:16 and 21:22. aisecwire's tree is not under git, so its changes live only in the copied files. We did not build the Readers UI files into git, because `static/aunoo-next` holds other sessions' builds.
 
 ### Lessons
 
