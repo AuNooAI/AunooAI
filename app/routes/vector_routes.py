@@ -3788,6 +3788,33 @@ def _enforce_dedicated_bw_topic(topic):
         )
 
 
+_BRAND_TOPIC_PREFIX = "Brand Monitoring "
+_BRAND_TOPIC_SUFFIX = " - Brand Watch"
+
+
+def _dedicated_bw_topic_filter(topic, watches_other_brands: bool):
+    """SQL for the articles an observer agent may read on a dedicated Brand
+    Watcher tenant. A brand's coverage lives under two topics: press and social
+    under "Brand Monitoring X", and app-store reviews, LinkedIn posts and
+    official sources under "X - Brand Watch". Reading only the first one hid a
+    one-star Google Play review from Oviva's adverse-media agent for a week.
+    An agent that names entities to monitor (a competitor watcher) reads every
+    brand's pair, because its own brand's topic never holds competitor news.
+    No title/summary LIKE here: that would leak non-brand articles that merely
+    mention the topic string."""
+    if topic and topic.startswith(_BRAND_TOPIC_PREFIX) and not watches_other_brands:
+        brand = topic[len(_BRAND_TOPIC_PREFIX):].strip()
+        return " AND topic IN (?, ?)", [topic, f"{brand}{_BRAND_TOPIC_SUFFIX}"]
+    return (f" AND (topic LIKE '{_BRAND_TOPIC_PREFIX}%'"
+            f" OR topic LIKE '%{_BRAND_TOPIC_SUFFIX}')", [])
+
+
+def _any_entities_to_monitor(instructions) -> bool:
+    """True when any instruction in a run names entities to monitor."""
+    return any((inst.get('config') or {}).get('entities_to_monitor')
+               for inst in instructions)
+
+
 @router.post("/signal-instructions")
 async def save_signal_instruction(
     req: _SignalInstructionRequest,
@@ -4617,14 +4644,10 @@ async def run_signal_instructions(
         
         from app.core.modules import is_dedicated_bw
         if is_dedicated_bw():
-            # Dedicated Brand Watcher tenants: agents only ever see brand articles.
-            # Strict topic match (no title/summary LIKE — it would leak non-brand
-            # articles that merely mention the topic string).
-            if req.topic and req.topic.startswith("Brand Monitoring"):
-                query += " AND topic = ?"
-                params.append(req.topic)
-            else:
-                query += " AND topic LIKE 'Brand Monitoring %'"
+            clause, clause_params = _dedicated_bw_topic_filter(
+                req.topic, _any_entities_to_monitor(instructions))
+            query += clause
+            params.extend(clause_params)
         elif req.topic:
             query += " AND (topic = ? OR title LIKE ? OR summary LIKE ?)"
             topic_pattern = f"%{req.topic}%"
@@ -5566,14 +5589,10 @@ async def _run_signals_background(
 
         from app.core.modules import is_dedicated_bw
         if is_dedicated_bw():
-            # Dedicated Brand Watcher tenants: agents only ever see brand articles.
-            # Strict topic match (no title/summary LIKE — it would leak non-brand
-            # articles that merely mention the topic string).
-            if req.topic and req.topic.startswith("Brand Monitoring"):
-                query += " AND topic = ?"
-                params.append(req.topic)
-            else:
-                query += " AND topic LIKE 'Brand Monitoring %'"
+            clause, clause_params = _dedicated_bw_topic_filter(
+                req.topic, _any_entities_to_monitor(instructions))
+            query += clause
+            params.extend(clause_params)
         elif req.topic:
             query += " AND (topic = ? OR title LIKE ? OR summary LIKE ?)"
             topic_pattern = f"%{req.topic}%"
@@ -5845,12 +5864,10 @@ async def _run_signal_instruction_internal(
 
             from app.core.modules import is_dedicated_bw
             if is_dedicated_bw():
-                # Dedicated Brand Watcher tenants: agents only ever see brand articles.
-                if topic and topic.startswith("Brand Monitoring"):
-                    query += " AND topic = ?"
-                    params.append(topic)
-                else:
-                    query += " AND topic LIKE 'Brand Monitoring %'"
+                clause, clause_params = _dedicated_bw_topic_filter(
+                    topic, bool(config.get('entities_to_monitor')))
+                query += clause
+                params.extend(clause_params)
             elif topic:
                 # A market monitor's topic also owns the articles its own
                 # phrases matched out of the corpus. Those were collected under

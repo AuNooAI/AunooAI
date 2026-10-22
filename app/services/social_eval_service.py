@@ -23,6 +23,9 @@ from typing import Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
+#: news_source values of app-store review rows (bw_app_reviews.SOURCE_LABEL).
+APP_REVIEW_SOURCES = ("Google Play", "App Store")
+
 DEFAULT_SOCIAL_EVAL_MODEL = "gemma3:4b"
 _CALL_TIMEOUT_S = 90  # hard cap per model call; wedged provider sockets must not stall batches
 # Canonical definition lives in social_sources; re-exported here because many
@@ -579,14 +582,23 @@ class SocialEvalService:
         for i, s in enumerate(SOCIAL_SOURCES):
             params[f"s{i}"] = f"%{s}%"
         rows = db.facade._execute_with_rollback(text(f"""
-            SELECT uri, title, summary, COALESCE(social_meta->>'author','') FROM articles
+            SELECT uri, title, summary, COALESCE(social_meta->>'author',''), news_source
+            FROM articles
             WHERE topic = :t
               AND ({src_clause})
               AND (ingest_status IS NULL OR ingest_status <> 'social_evaluated')
             ORDER BY submission_date DESC NULLS LAST
             LIMIT :lim
         """), params).fetchall()
-        posts = [{"uri": r[0], "title": r[1], "summary": r[2], "author": r[3]} for r in rows]
+        posts = [{"uri": r[0], "title": r[1], "summary": r[2], "author": r[3],
+                  "news_source": r[4]} for r in rows]
+        # App-store reviews are reviews OF the brand's own app, so they are
+        # about the brand by construction. The relevance question ("is this
+        # post about the brand?") scored "easy to navigate" at 0 and hid 194
+        # of 211 Oviva Google Play reviews from every reader, including the
+        # adverse-media agent. Keep the model's sentiment; pin relevance.
+        always_on_brand = {p["uri"] for p in posts
+                           if (p.get("news_source") or "") in APP_REVIEW_SOURCES}
         if not posts:
             return {"evaluated": 0, "candidates": 0}
         # Entity-collision handling: posts matching the brand's exclude terms
@@ -644,7 +656,8 @@ class SocialEvalService:
                     embedding_due_at = CASE WHEN CAST(:rel AS float) >= 0.4 AND embedding IS NULL
                                             THEN NOW() ELSE embedding_due_at END
                 WHERE uri = :uri
-            """), {"rel": s["relevance"], "sent": s["sentiment"].capitalize(), "uri": s["uri"],
+            """), {"rel": 1.0 if s["uri"] in always_on_brand else s["relevance"],
+                   "sent": s["sentiment"].capitalize(), "uri": s["uri"],
                    "role": s.get("author_role"), "role_why": s.get("author_role_reason")})
         db.facade.connection.commit()
         logger.info(f"SocialEval: scored {len(scored)}/{len(posts)} {brand_topic!r} posts via {self.model_name}"
@@ -703,7 +716,8 @@ async def evaluate_mentions_for_group(db, group_id: Optional[int] = None,
                a.title, a.summary,
                (SELECT count(*) FROM bw_entity_mentions o
                  WHERE o.article_uri = m.article_uri) AS entities_on_article,
-               COALESCE(b.description, '') AS brand_context
+               COALESCE(b.description, '') AS brand_context,
+               a.news_source
           FROM bw_entity_mentions m
           JOIN bw_brands b ON b.id = m.brand_id
           JOIN articles a ON a.uri = m.article_uri
@@ -722,7 +736,12 @@ async def evaluate_mentions_for_group(db, group_id: Optional[int] = None,
     from app.services import author_role_jev
     rivals_by_brand: Dict[str, List[str]] = {}
     for (mention_id, mention_brand, uri, display_name, title, summary,
-         entities_on_article, brand_context) in rows:
+         entities_on_article, brand_context, news_source) in rows:
+        # A review of the brand's own app is about the brand by construction;
+        # asking "is this post about Oviva?" of "easy to navigate" scored 0
+        # and hid 194 of 211 Google Play reviews from every reader. Keep the
+        # model's sentiment and role, pin the relevance.
+        on_brand_by_construction = (news_source or "") in APP_REVIEW_SOURCES
         # Entity collisions (config.news_keyword_excludes: "Oviva Therapeutics",
         # a US biotech, next to Oviva the weight-management provider) are
         # settled before any model call, the same way evaluate_and_store does
@@ -763,6 +782,8 @@ async def evaluate_mentions_for_group(db, group_id: Optional[int] = None,
                 {"title": title, "summary": summary, "author": author})
             verdict.update(jev or {})
         sentiment = (verdict.get("sentiment") or "").lower()
+        if on_brand_by_construction:
+            verdict["relevance"] = 1.0
         entity_content.score_mention(
             conn, mention_id, relevance=verdict.get("relevance"),
             sentiment=sentiment.capitalize() or None,
