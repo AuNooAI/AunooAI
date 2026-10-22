@@ -5186,23 +5186,24 @@ def _v2_horizon(horizon: Dict[str, Any], full_href: str) -> str:
     fastest few. Hovering any dot names its vendor; the full map with every
     name and the switch to all is one link away."""
     cfg = horizon.get("config") or {}
-    rated = horizon.get("rated") or []
-    counts = horizon.get("counts") or {}
-    crowd = len(rated) > _HORIZON_TOP
 
     def block(h: Dict[str, Any]) -> str:
         svg = _horizon_svg(h.get("rated") or [], None, cfg.get("tiers") or {},
                            tiers=h.get("tiers") or {}, bands=h.get("bands") or {},
                            with_inputs=False, labels=_V2_HORIZON_NAMES, label_scale=2.0,
                            segments=_segment_map(h))
-        top = len(h.get("rated") or []) > _HORIZON_TOP
+        h_rated = h.get("rated") or []
+        h_counts = h.get("counts") or {}
+        top = len(h_rated) > _HORIZON_TOP
+        # The caption sits inside each view, so the incumbents view counts
+        # its own vendors.
         return (f'<div class="mm-hz v2-hz{" mm-top" if top else ""}">' + svg
-                + '<div class="mm-hz-tip" hidden></div></div>' + _segment_key(h))
-    return (_incumbent_switch(horizon, block) +
-            f'<p class="n-note">{counts.get("rated", len(rated))} of '
-            f'{counts.get("eligible", "")} vendors mapped by scale and momentum'
-            + (f'; the {_HORIZON_TOP} largest and fastest shown here' if crowd else '') + '. '
-            f'<a href="{full_href}">Full map with names</a>.</p>')
+                + '<div class="mm-hz-tip" hidden></div></div>' + _segment_key(h)
+                + f'<p class="n-note">{h_counts.get("rated", len(h_rated))} of '
+                f'{h_counts.get("eligible", "")} vendors mapped by scale and momentum'
+                + (f'; the {_HORIZON_TOP} largest and fastest shown here' if top else '') + '. '
+                f'<a href="{full_href}">Full map with names</a>.</p>')
+    return _incumbent_switch(horizon, block)
 
 
 class _VendorMarks(dict):
