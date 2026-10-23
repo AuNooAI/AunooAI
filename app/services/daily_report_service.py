@@ -30,6 +30,10 @@ from app.services.report_style import CLINICAL_STYLE
 logger = logging.getLogger(__name__)
 
 
+class SynthesisFailed(RuntimeError):
+    """The model produced no usable synthesis; the briefing is not finalized."""
+
+
 def _llm_token_kwargs(model: str, *, output_tokens: int) -> dict:
     """LLM call params that respect the model family.
 
@@ -1518,11 +1522,28 @@ Present strategic considerations that inform executive judgment, not replace it.
             if not is_reasoning_model(model):
                 call_kwargs["temperature"] = temperature
             response = await litellm.acompletion(**call_kwargs)
-
             raw = response.choices[0].message.content or ""
             finish = getattr(response.choices[0], "finish_reason", None)
             logger.info("Briefing synthesis: %s returned %d chars (finish=%s) for '%s'",
                         model, len(raw), finish, briefing_name)
+            # No text at all: the model's safety filter stopped the reply
+            # (finish content_filter). One timeline entry can do that: on
+            # wileytest, 23 Oct 2026, the Wiley paper title "Arsenic Resistance
+            # Protein and Fungal Virulence in Botrytis cinerea" in the
+            # background made Sonnet 4.5 refuse four finalize runs in a row.
+            # The background is context, not evidence, so the call is made
+            # again without it before anything is given up.
+            if (finish == "content_filter" or not raw.strip()) and background_section:
+                logger.warning("Briefing synthesis: %s returned no text (finish=%s); retrying without the timeline background for '%s'",
+                               model, finish, briefing_name)
+                call_kwargs["messages"][1]["content"] = prompt.replace(background_section, "", 1)
+                response = await litellm.acompletion(**call_kwargs)
+                raw = response.choices[0].message.content or ""
+                finish = getattr(response.choices[0], "finish_reason", None)
+                logger.info("Briefing synthesis (no background): %s returned %d chars (finish=%s) for '%s'",
+                            model, len(raw), finish, briefing_name)
+            if not raw.strip():
+                raise ValueError(f"the model returned no text (finish={finish})")
             result = extract_json_response(raw)
             # A cut-off reply fails the outer parse, and extract_json_response
             # then returns the first inner object it can decode: a theme or an
@@ -1535,11 +1556,11 @@ Present strategic considerations that inform executive judgment, not replace it.
 
         except Exception as e:
             logger.error(f"Synthesis failed ({model}): {type(e).__name__}: {e}")
-            return {
-                "briefing_summary": f"Briefing of {len(articles)} articles and {len(incidents)} incidents.",
-                "themes": [],
-                "priority_actions": []
-            }
+            # No stub: a briefing finalized as "Briefing of 8 articles and 6
+            # incidents." passed the reviewer and reached its readers by email
+            # (wileytest, 23 Oct 2026). The finalize ends with the error and
+            # the briefing stays a draft, to be finalized again.
+            raise SynthesisFailed(f"Synthesis failed ({model}): {type(e).__name__}: {e}") from e
 
 
 # Singleton instance
