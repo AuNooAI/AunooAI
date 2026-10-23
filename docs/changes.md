@@ -1,3 +1,96 @@
+## 2026-10-23 — Desk briefing: "Finalize as written" for a reopened briefing; briefings 194 and 195 repaired by hand (wileytest)
+
+### What Ryan asked
+After the stub incident above, Ryan reopened briefing 194 at 13:45 to trim the summary (from about
+12,000 characters to 955), saved it, and asked whether he could "save as finalized after editing"
+or had to "hit write with AI again". The briefing sat as a draft holding his edit. Separately,
+briefing 195 (admin, same day, 8 articles and 6 incidents) was still finalized with the stub text
+"Briefing of 8 articles and 6 incidents." from 13:22, written before the synthesis fix was live.
+
+### Cause
+Editing never needed a reopen. The Summary tab of a finalized briefing keeps its Edit button, and
+`PUT /api/desk-briefings/{id}/synthesis` (`update_desk_briefing_synthesis`) filters on id and
+username only, so a save keeps the status. "Reopen to edit" exists for adding and removing
+articles and incidents. Once reopened, the only way back to finalized was "Write with AI", which
+replaces the summary, themes and actions. The finalize route's `override_review` path finalized a
+stored draft without regenerating, but refused unless the reviewer had held it
+(`metadata.review.status == "revision_requested"`).
+
+### Feature: finalize a draft as it stands (canonical 273305e5)
+**`app/routes/daily_reports_routes.py`.** `FinalizeBriefingRequest` takes `as_written` (default
+false). With it, or with `override_review`, the route finalizes the stored summary, themes and
+actions as they are, without calling the model. It refuses when the briefing has no summary. A
+draft the reviewer held records the override on `metadata.review.override` as before, and
+`override_review` on a draft that was not held is still refused; any other draft records
+`metadata.finalized_as_written = {by, at, note}` so the audit trail shows who shipped it without a
+rewrite. Log line: `Briefing N finalized as written by 'user'`.
+
+**`ui/src/services/briefingDeskApi.ts`.** `finalizeBriefing(..., { as_written: true })` sends the
+flag.
+
+**`ui-next/src/explore/desk/BriefingDesk.tsx`, `tab/BriefingDetail.tsx`.** A draft that has a
+summary and is not held by the reviewer shows "Finalize as written" (secondary button) next to
+"Write with AI". A held draft keeps its own "Finalize anyway" panel. The older desk in `ui/` did not
+get the button; Ryan uses the new one.
+
+### Hand repairs on wileytest
+**Briefing 194** was set back to finalized with one SQL update (status, finalized_at, updated_at,
+and `metadata.finalized_as_written.by = "oliver.rochford@aunoo.ai (by hand, on request)"`), keeping
+Ryan's 955-character summary, 4 themes and 5 actions.
+
+**Briefing 195** was reopened and run through the finalize route from a script as admin
+(`.venv/bin/python` in the wileytest tree, calling `finalize_briefing` with a `{"user": {"username":
+"admin"}}` session), using the patched synthesis path. The first model reply was empty again; the
+retry without the timeline background returned 12,874 characters (finish=stop). The reviewer gave
+0 errors and 5 warnings, two repair passes spliced 5 then 3 replacements, the final review was
+approved with 0 findings, and the route finalized it at 19:59:52. Stored: 1,147-character summary,
+4 themes, 5 actions.
+
+### Verification
+- `python3 -m py_compile app/routes/daily_reports_routes.py` passes in canonical and in the
+  wileytest tree after the patch (three hunks, offset 1 line).
+- `ui-next/deploy.sh` (tsc + vite) built clean from the scratch copy; the explore chunk contains
+  "Finalize as written" once, "Write with AI" once, "Finalize anyway" once.
+- wileytest `https://wileytest.aunoo.ai/openapi.json` lists `as_written` on
+  `FinalizeBriefingRequest` after the restart.
+- `https://wileytest.aunoo.ai/static/aunoo-next/assets/explore-BgbwYwbH.js` serves 200,
+  1,428,469 bytes, and contains the button label. `news_feed_routes.py` sets
+  `templates.env.auto_reload = True`, so the swapped `explore_next.html` is picked up without a
+  restart.
+- Final rows on wileytest:
+
+  | id | status | user | summary chars | themes | actions | review | note |
+  |---|---|---|---|---|---|---|---|
+  | 194 | finalized | ryan.marohn@aunoo.ai | 955 | 4 | 5 | approved, 0 findings | finalized_as_written by hand |
+  | 195 | finalized | admin | 1,147 | 4 | 5 | approved, 1 info | written by the model, no stub |
+
+### Propagation
+- **Canonical:** 273305e5 on fix/ingest-pipeline-spec, source only. bugfixing's own new UI was
+  **not** rebuilt: the live tree carries another session's uncommitted `ui-next/src` work
+  (anticipate brief editor, consensus charts, shell error boundary), and a build there would mix it
+  in. The next bugfixing build picks the button up.
+- **wileytest backend:** `daily_reports_routes.py` patched from `git diff HEAD` (the file's only
+  other drift from canonical is an unused `verify_session_api` import and the missing
+  `briefing_id=` argument to `generate_synthesis`). Restarted by `restart_when_quiet.sh --max 60`
+  at 18:07:59 (users 0, jobs 0, ingest had cleared); the script reported http 302 and 0 tracebacks.
+- **wileytest UI:** wileytest's bundle was copied from the bugfixing live tree on 20 Oct 13:57, so
+  its base is HEAD **plus** the live tree's uncommitted `ui-next/src` edits of 18 to 20 Oct. Built
+  in the scratchpad from `git archive HEAD` with the live `ui-next/src`, `ui/src/services` and
+  `ui/src/types` copied over; of 58 chunks only the explore chunk changed
+  (`explore-D50GC2zx.js` → `explore-BgbwYwbH.js`). Deployed additively (`rsync -a`, no `--delete`)
+  and only `templates/explore_next.html` and `static/aunoo-next/explore.html` were replaced; the
+  other five `*_next.html` still point at the 20 Oct chunks. Backups:
+  `tenants/wileytest-uinext-bak-aswritten-20261023{,-templates}`.
+- **wiley and the other monolith tenants:** not deployed. Not pushed.
+
+### Lessons
+- A `git archive HEAD` build of ui-next differed from wileytest in every chunk, including vendor
+  chunks like jspdf. That was not a toolchain change: the uncommitted `shell/ErrorBoundary.tsx`
+  import in every entry cascades through every chunk hash. Before choosing a base, grep the
+  tenant's live chunks for strings added by the uncommitted diff; shipping a HEAD-only build would
+  have removed those edits from wileytest.
+- Text edits to a briefing belong on the finalized Summary tab. Reopen only to change the item list.
+
 ## 2026-10-23 — Brand Watcher: the app-review spike alert measured its baseline over weeks that held no reviews (oviva)
 
 ### Goal
