@@ -1,3 +1,55 @@
+## 2026-10-23 — Brand Watcher: the app-review spike alert measured its baseline over weeks that held no reviews (oviva)
+
+### Goal
+
+Oliver pasted an analysis of oviva alert 1573, "Noom: surge in 1-2 star app reviews", written by an agent reading the Oviva instance over MCP. It argued the alert was an artefact of the baseline and listed three data issues. We checked each claim against the code and the rows, fixed the baseline, and removed a stray recipient.
+
+### Fix: `app_negative_spike` divided by eight weeks whatever the first scrape had reached (`81dcb274`)
+
+The rule compares one- and two-star reviews in the last 7 days with the weekly mean of the 8 weeks before. `negative_counts` in **`app/services/bw_app_reviews.py`** computed that mean as the prior count divided by `baseline_weeks`, with no regard for how far back we hold reviews. Noom's first Google Play scrape on 14 October returned 40 records (`bw_app_review_calls`, cap 50) reaching back to 28 September, so the "8 weeks" held 2.4 weeks of data. Ten low reviews over 2.4 weeks became "1.2 a week over the 8 weeks before", and five in one week passed the 2× test. The same artefact raised alert 349 (Noom, 6 against 0.5) and 350 (WeightWatchers, 5 against 1.12) on 14 October, the first evening the collector ran.
+
+`negative_counts(conn, brand_id, baseline_weeks)` now returns `(recent, weekly, covered_weeks)`. Coverage starts at the oldest review we hold for an app still in the brand's `app_store_targets`, capped at `baseline_weeks`; the weekly mean divides by the covered weeks. Reviews of apps dropped from the targets are ignored (Noom holds two App Store reviews from a target removed after the first run). The rule in **`app/tasks/brand_watcher_monitor.py`** gains `min_baseline_weeks` (default 2) and stays quiet below it; the alert body says "over the 2.4 weeks of reviews collected so far" when the history is shorter than the configured span, and the payload carries `covered_weeks`.
+
+### Ops/config: oviva alert recipients
+
+`bw_alert_config.email_recipients` on oviva held `wiley@aunoo.ai` beside Oliver's and Ryan's addresses, a leftover from the clone (wbm and wileytest carry the same entry, where it belongs). Removed by SQL at Oliver's request; the row now lists the two aunoo.ai addresses. The config is read on each alert run, no restart needed.
+
+### Checked and left alone
+
+- **Country on Google Play reviews.** Every Noom review carries `country: GB` while the text speaks of dollars and a state attorney general. The value is the store listing we read, copied from the target config in `map_review`; Google Play does not scope reviews by country and the dataset has no reviewer-country field. A labelling limit, not a scraper fault.
+- **Developer replies.** `has_developer_reply` is false on all 52 Noom reviews although the 10 October reviewer writes that Noom replied. The Bright Data Google Play dataset carries no reply field; only the App Store dataset does (`docs/APP_STORE_REVIEWS_SPEC.md`, "App Store only"). Nothing to fix on our side.
+- **Bright Data token.** Every Noom call between 11:44 and 14:06 on 21 October failed with `HTTP 401 Token expired`; the 14:13 call succeeded and the daily runs since have landed 1 to 3 reviews each.
+
+### Verification
+
+`tests/test_bw_app_reviews.py`: `test_negative_counts` updated for the three-value return and three tests added (short history gives a 2.43-week baseline and no spike, no history gives 0.0 covered, a dropped target's reviews are ignored). 21 passed in 2.46 s against a throwaway schema on the bugfixing DB.
+
+The rule re-run read-only on every oviva brand with the new code, `multiplier` 2 and `min_count` 5:
+
+| Brand | Low, last 7 days | Weekly baseline | Weeks covered | Fires |
+|---|---|---|---|---|
+| Noom | 5 | 4.12 | 2.43 | no |
+| WeightWatchers | 2 | 6.18 | 2.43 | no |
+| Voy | 3 | 2.19 | 4.57 | no |
+| Oviva | 1 | 0.90 | 4.43 | no |
+| Second Nature | 0 | 1.17 | 4.29 | no |
+| Numan, Juniper, Zanadio, HelloBetter | 0 | ≤ 0.52 | 2.1–3.9 | no |
+
+Alert 1573 and its email had already gone out and were left in place.
+
+### Propagation
+
+Canonical (bugfixing, `fix/ingest-pipeline-spec`): `81dcb274`, three files. Bugfixing holds no app reviews, so its behaviour does not change.
+
+oviva (deploy copy, not committed): both files patched by the same script, backups `app/services/bw_app_reviews.py.bak-spikebaseline-20261023` and `app/tasks/brand_watcher_monitor.py.bak-spikebaseline-20261023`; `brand_watcher_monitor.py` on oviva differs from canonical elsewhere (no `readable_sql` import), so the block was patched in place rather than copied. Restarted 15:31 with the quiet-restart script, no tracebacks. The recipient change is a DB row on oviva only.
+
+No other site has `app_store_targets`, so the fix applies elsewhere only once one collects reviews; the code is in canonical for that day.
+
+### Lessons
+
+- A rate against a baseline is only as good as the baseline's coverage. When a collector's first run back-fills, every rule that divides by a configured span must divide by the span it actually holds. Check `MIN(publication_date)` for the brand before reading the threshold.
+- Review `country` on Google Play means the listing, not the reviewer. Do not present it as audience geography.
+
 ## 2026-10-23 — Desk briefing: the synthesis came back empty and the briefing shipped as a stub (wileytest)
 
 ### What Ryan saw
