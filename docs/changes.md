@@ -1,3 +1,45 @@
+## 2026-10-23 — Desk briefing: the synthesis came back empty and the briefing shipped as a stub (wileytest)
+
+### What Ryan saw
+Briefing 194 (Daily Briefing — 2026-10-23, 8 articles, 6 incidents) finalized four times between
+11:38 and 13:01 with the executive summary "Briefing of 8 articles and 6 incidents.", no themes and no
+actions. The reviewer approved it (0 findings) and it was emailed to two readers at 13:04 and 13:07.
+A page refresh during the run landed on the old Explore page: the session had expired, `/explore/next`
+redirected to the login page, and the login landing is `/explore`. That part is not a defect.
+
+### Cause
+Every synthesis call to claude-sonnet-4-5 answered `finish_reason=content_filter` with 0 characters
+and 1 completion token; the ledger logged it as success and `_run_synthesis` caught the JSON error and
+returned its placeholder, which the route then finalized. Rebuilding the 9,400-token prompt and
+bisecting it by block (`max_tokens=30`, about 3 cents a call): the six-topic timeline background was
+the trigger, the Wiley block within it, and one line within that, the paper title "Wiley Publishes
+Study on Arsenic Resistance Protein and Fungal Virulence in Botrytis cinerea". The model's safety
+classifier refused the whole reply over it. The same prompt without the background produced an
+11,348-character synthesis. The refusal is not deterministic: the rerun at 13:29 passed with the
+background included.
+
+### Fix (`app/services/daily_report_service.py`, canonical 19f63a4d)
+- `_run_synthesis` logs the finish reason; on `content_filter` or an empty reply it calls the model
+  once more without the background block (context, not evidence), and logs that too.
+- If the reply is still empty, or the JSON cannot be read, it raises `SynthesisFailed` instead of
+  returning the placeholder. `generate_synthesis` turns that into its error event and the finalize
+  route leaves the briefing a draft, so a stub can no longer be finalized, reviewed or emailed.
+
+### Verification
+- Stubbed model: a filtered first reply followed by a good one gives the good synthesis and the
+  second prompt carries no background; two empty replies raise `SynthesisFailed`; an empty reply
+  with no background raises at once.
+- Briefing 194 finalized again at 13:31 in a separate process with the patched module: 12,013
+  characters from the model, reviewer 2 errors and 4 warnings, two repair rounds, approved; stored
+  with 4 themes and 5 actions. Ryan can re-share it from the desk.
+
+### Propagation
+wileytest and wiley carry the same file; both patched (backups `/var/tmp/daily_report_service-*-20261023-132457.py`).
+wiley restarted at 13:26 (quiet). wileytest had 7 users and an ingest running, so the restart is
+queued with `restart_when_quiet.sh --max 240 wileytest`; until it lands, a finalize from the page
+still runs the old code. The other monolith tenants have older versions of the file and are not
+patched. Not pushed.
+
 ## 2026-10-22 — Brand Watcher observer agents: Oviva's agents read the right topics again, app-store reviews keep their relevance, and Sunstar's social search is narrowed to product terms
 
 ### Goal
