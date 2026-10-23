@@ -9,7 +9,8 @@ import './desk.css';
 /*
  * One briefing: what's in it (articles, incidents, emerging themes, each removable while a draft)
  * and the written summary. "Write with AI" finalizes it: the AI analyses each item, writes the
- * summary, themes and actions, and a reviewer checks them against the sources.
+ * summary, themes and actions, and a reviewer checks them against the sources. A reopened
+ * briefing keeps its summary, so "Finalize as written" finalizes it again without a rewrite.
  */
 
 function ItemRow({ title, meta, note, onRemove, removeLabel }: { title: string; meta: string; note?: string; onRemove?: () => void; removeLabel: string }) {
@@ -36,7 +37,7 @@ function progressText(p: FinalizeProgressEvent | null) {
 }
 
 export function BriefingDetail({
-  briefing, modelNames, generating, progress, onBack, onGenerate, onOverride, onReopen, onExport, onDelete,
+  briefing, modelNames, generating, progress, onBack, onGenerate, onOverride, onFinalizeAsWritten, onReopen, onExport, onDelete,
   onRemoveArticle, onRemoveIncident, onRemoveTopic, onSaveSummary, onSaveThemes, onSaveActions, notify,
 }: {
   briefing: DeskBriefing;
@@ -46,6 +47,7 @@ export function BriefingDetail({
   onBack: () => void;
   onGenerate: () => void;
   onOverride: (note: string) => void;
+  onFinalizeAsWritten: () => void;
   onReopen: () => void;
   onExport: (format: 'pdf' | 'markdown' | 'html' | 'json') => void;
   onDelete: () => void;
@@ -65,6 +67,9 @@ export function BriefingDetail({
   const itemCount = briefing.articles.length + briefing.incidents.length + topics.length;
   // The server needs at least one article or incident to write from
   const canGenerate = isDraft && (briefing.articles.length > 0 || briefing.incidents.length > 0);
+  // A reopened briefing still has its summary: it can be finalized as it stands, edits included.
+  // A draft the reviewer held gets "Finalize anyway" in its own panel instead.
+  const canFinalizeAsWritten = canGenerate && Boolean(briefing.synthesis?.trim()) && review?.status !== 'revision_requested';
 
   return (
     <Stack gap="lg">
@@ -76,7 +81,10 @@ export function BriefingDetail({
           <Stack direction="row" gap="sm">
             <Chip tone={isDraft ? 'muted' : 'success'} size="sm">{isDraft ? 'Draft' : 'Finalized'}</Chip>
             {isDraft ? (
-              canGenerate && <Button size="sm" busy={generating} iconStart={<Icon name="Sparkle" size="sm" />} onClick={onGenerate}>{generating ? 'Writing…' : 'Write with AI'}</Button>
+              <>
+                {canFinalizeAsWritten && <Button variant="secondary" size="sm" disabled={generating} iconStart={<Icon name="Check" size="sm" />} onClick={onFinalizeAsWritten}>Finalize as written</Button>}
+                {canGenerate && <Button size="sm" busy={generating} iconStart={<Icon name="Sparkle" size="sm" />} onClick={onGenerate}>{generating ? 'Writing…' : 'Write with AI'}</Button>}
+              </>
             ) : (
               <Button variant="secondary" size="sm" onClick={onReopen}>Reopen to edit</Button>
             )}

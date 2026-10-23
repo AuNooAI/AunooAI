@@ -145,6 +145,9 @@ export function BriefingDesk({ model, profileName, persona, notify, askConfirm }
   };
   const override = (note: string) =>
     void act('Finalizing', (id) => finalizeBriefing(id, model || 'claude-sonnet-5-5', () => undefined, { override_review: true, override_note: note }));
+  // A reopened briefing keeps its summary; this finalizes it as it stands, hand edits included
+  const finalizeAsWritten = () =>
+    void act('Finalizing', (id) => finalizeBriefing(id, model || 'claude-sonnet-5-5', () => undefined, { as_written: true }));
 
   const exportAs = (format: 'pdf' | 'markdown' | 'html' | 'json') => {
     if (!selected) return;
@@ -162,6 +165,7 @@ export function BriefingDesk({ model, profileName, persona, notify, askConfirm }
         onBack={() => setSelected(null)}
         onGenerate={generate}
         onOverride={override}
+        onFinalizeAsWritten={finalizeAsWritten}
         onReopen={() => void act('Reopening', reopenBriefing)}
         onExport={exportAs}
         onDelete={() => remove(selected)}

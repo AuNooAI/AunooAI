@@ -186,6 +186,7 @@ class FinalizeBriefingRequest(BaseModel):
     persona: Optional[str] = Field(None, description="Persona/role for tailored recommendations")
     override_review: bool = Field(False, description="Finalize the stored draft that the reviewer blocked, recording who overrode it")
     override_note: Optional[str] = Field(None, description="Why the reviewer findings were overridden")
+    as_written: bool = Field(False, description="Finalize the stored summary as it stands, without writing it again (a reopened briefing whose text was edited by hand)")
 
 
 class UpdateSynthesisRequest(BaseModel):
@@ -938,20 +939,31 @@ async def finalize_briefing(
         "X-Accel-Buffering": "no"
     }
 
-    # Override: finalize the draft the reviewer blocked, as stored, without
-    # regenerating (a regeneration could produce new errors). The override is
-    # recorded on the briefing so the audit trail shows who shipped it.
-    if request.override_review:
+    # Finalize the stored draft as it stands, without writing it again. Two
+    # cases share this path. "Finalize as written": a reopened briefing whose
+    # summary was edited by hand (23 Oct 2026, wileytest: the only way back to
+    # finalized was "Write with AI", which threw the edit away). "Finalize
+    # anyway": a draft the reviewer held, recorded on the review so the audit
+    # trail shows who shipped it over which findings. A regeneration could
+    # produce new errors and would discard the edits.
+    if request.as_written or request.override_review:
+        if not (briefing.get("synthesis") or "").strip():
+            raise HTTPException(400, "Nothing to finalize as written: this briefing has no summary yet")
         stored_meta = dict(briefing.get("metadata") or {})
         stored_review = dict(stored_meta.get("review") or {})
-        if stored_review.get("status") != "revision_requested" or not briefing.get("synthesis"):
+        held = stored_review.get("status") == "revision_requested"
+        if request.override_review and not held:
             raise HTTPException(400, "Nothing to override: no reviewer-blocked draft is stored for this briefing")
-        stored_review["override"] = {
+        stamp = {
             "by": username,
             "at": datetime.utcnow().isoformat(),
             "note": (request.override_note or "").strip() or None,
         }
-        stored_meta["review"] = stored_review
+        if held:
+            stored_review["override"] = stamp
+            stored_meta["review"] = stored_review
+        else:
+            stored_meta["finalized_as_written"] = stamp
         ok = db.facade.finalize_desk_briefing(
             briefing_id=briefing_id,
             username=username,
@@ -963,8 +975,11 @@ async def finalize_briefing(
         )
         if not ok:
             raise HTTPException(500, "Failed to finalize briefing")
-        logger.info("Briefing %s finalized over %d reviewer errors by '%s'",
-                    briefing_id, (stored_review.get("summary") or {}).get("errors", 0), username)
+        if held:
+            logger.info("Briefing %s finalized over %d reviewer errors by '%s'",
+                        briefing_id, (stored_review.get("summary") or {}).get("errors", 0), username)
+        else:
+            logger.info("Briefing %s finalized as written by '%s'", briefing_id, username)
 
         async def stream_override():
             yield "data: " + json.dumps({

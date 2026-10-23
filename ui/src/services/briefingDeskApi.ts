@@ -593,6 +593,7 @@ export async function finalizeBriefing(
     persona?: string;
     override_review?: boolean;   // finalize the reviewer-blocked draft as stored
     override_note?: string;
+    as_written?: boolean;        // finalize the stored summary as it stands, without writing it again
   }
 ): Promise<void> {
   const response = await fetch(`/api/desk-briefings/${briefingId}/finalize`, {
@@ -605,6 +606,7 @@ export async function finalizeBriefing(
       persona: options?.persona,
       override_review: options?.override_review || false,
       override_note: options?.override_note,
+      as_written: options?.as_written || false,
     }),
   });
 
