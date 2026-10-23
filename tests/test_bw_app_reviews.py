@@ -225,10 +225,10 @@ def test_rating_drop(db):
     assert ar.rating_drops(conn, 1, 0.1, 35, 7) == []
 
 
-def _land_review(conn, text, uri, day, stars):
+def _land_review(conn, text, uri, day, stars, **meta):
     conn.execute(text("INSERT INTO articles (uri, title, news_source, publication_date, social_meta) "
                       "VALUES (:u, 't', 'Google Play', :d, CAST(:m AS jsonb))"),
-                 {"u": uri, "d": day, "m": json.dumps({"rating": stars})})
+                 {"u": uri, "d": day, "m": json.dumps({"rating": stars, **meta})})
     conn.execute(text("INSERT INTO bw_article_categories (article_uri, brand_id, category, classification_method, confidence, relevance_score) "
                       "VALUES (:u, 1, 'Brand Sentiment & Perception', 'official', 1, 1)"), {"u": uri})
 
@@ -240,8 +240,43 @@ def test_negative_counts(db):
     _land_review(conn, text, "recent-good", _today(1), 5)
     for i in range(16):  # 2 a week over the 8 weeks before
         _land_review(conn, text, f"old{i}", _today(10 + i * 3), 2)
-    recent, weekly = ar.negative_counts(conn, 1, 8)
-    assert recent == 6 and weekly == 2.0
+    _land_review(conn, text, "anchor", _today(70), 4)  # history reaches past the baseline
+    recent, weekly, covered = ar.negative_counts(conn, 1, 8)
+    assert recent == 6 and weekly == 2.0 and covered == 8.0
+
+
+def test_negative_counts_baseline_spans_only_collected_weeks(db):
+    """The first scrape reaches back a few weeks. The mean is taken over
+    those weeks, not the configured eight (Noom, 23 Oct 2026)."""
+    conn, text = db
+    for i in range(5):
+        _land_review(conn, text, f"recent{i}", _today(2), 1)
+    for i in range(10):  # 10 low reviews over the 17 days before the window
+        _land_review(conn, text, f"old{i}", _today(8 + i), 2)
+    _land_review(conn, text, "oldest", _today(24), 5)
+    recent, weekly, covered = ar.negative_counts(conn, 1, 8)
+    assert recent == 5 and covered == round(17 / 7, 2)
+    assert abs(weekly - 10 / (17 / 7)) < 1e-9
+    assert recent < 2.0 * weekly  # five against about four a week is no spike
+
+
+def test_negative_counts_without_history(db):
+    conn, text = db
+    for i in range(5):
+        _land_review(conn, text, f"recent{i}", _today(1), 1)
+    assert ar.negative_counts(conn, 1, 8) == (5, 0.0, 0.0)
+
+
+def test_negative_counts_ignores_apps_the_brand_no_longer_tracks(db):
+    conn, text = db
+    for i in range(5):
+        _land_review(conn, text, f"recent{i}", _today(1), 1)
+    _land_review(conn, text, "tracked-old", _today(30), 2,
+                 store="google_play", app_id="com.example.app", country="GB")
+    _land_review(conn, text, "dropped-old", _today(80), 1,
+                 store="app_store", app_id="999", country="gb")
+    recent, weekly, covered = ar.negative_counts(conn, 1, 8)
+    assert recent == 5 and covered == round(23 / 7, 2) and abs(weekly - 1 / (23 / 7)) < 1e-9
 
 
 def test_app_reviews_classify_as_community_voices():

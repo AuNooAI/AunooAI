@@ -507,9 +507,12 @@ _ADVERSE_RULE_DEFAULTS = {
     "app_rating_drop":         {"enabled": True, "rating_drop": 0.1, "lookback_days": 35,
                                 "min_span_days": 7},
     # 1-2 star reviews in the last 7 days against the weekly mean of the 8
-    # weeks before: catches a bad release long before the rating moves.
+    # weeks before: catches a bad release long before the rating moves. The
+    # mean only spans weeks we hold reviews for, and the rule stays quiet
+    # until min_baseline_weeks of them exist (the first scrape of an app
+    # reaches back a few weeks, not eight).
     "app_negative_spike":      {"enabled": True, "multiplier": 2.0, "min_count": 5,
-                                "baseline_weeks": 8},
+                                "baseline_weeks": 8, "min_baseline_weeks": 2},
     # Every reported health side effect, one alert per report, whatever its
     # severity (adverse_health_effect, brand_screening v2.2). "recipients" adds
     # addresses for this rule only, e.g. a customer's safety team.
@@ -1091,16 +1094,22 @@ def evaluate_adverse_alerts(db) -> int:
             if rc.get("enabled"):
                 from app.services import bw_app_reviews as _ar
                 bw_weeks = int(rc.get("baseline_weeks", 8))
-                recent, weekly = _ar.negative_counts(conn, bid, bw_weeks)
-                if recent >= rc["min_count"] and recent >= rc["multiplier"] * weekly:
+                min_weeks = float(rc.get("min_baseline_weeks", 2))
+                recent, weekly, covered = _ar.negative_counts(conn, bid, bw_weeks)
+                if covered < min_weeks:
+                    logger.debug(f"app_negative_spike skipped for brand {bid}: "
+                                 f"{covered} weeks of reviews held, {min_weeks} needed")
+                elif recent >= rc["min_count"] and recent >= rc["multiplier"] * weekly:
                     week = datetime.utcnow().strftime("%G-W%V")
+                    span = (f"{bw_weeks} weeks" if covered >= bw_weeks
+                            else f"{covered:g} weeks of reviews collected so far")
                     if _insert_alert_event(conn, bid, "app_negative_spike", "medium",
                             f"{bname}: surge in 1-2 star app reviews",
                             f"{recent} one- or two-star app reviews in the last 7 days, against "
-                            f"about {weekly:.1f} a week over the {bw_weeks} weeks before. "
+                            f"about {weekly:.1f} a week over the {span} before. "
                             "A jump like this usually follows a bad release or a service problem.",
                             {"recent": recent, "weekly_baseline": round(weekly, 2),
-                             "baseline_weeks": bw_weeks},
+                             "baseline_weeks": bw_weeks, "covered_weeks": covered},
                             f"app_negative_spike|{bid}|{week}"):
                         created += 1
 

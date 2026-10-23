@@ -31,7 +31,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import text
@@ -438,21 +438,67 @@ def rating_drops(conn, brand_id: int, rating_drop: float, lookback_days: int,
     return out
 
 
-def negative_counts(conn, brand_id: int, baseline_weeks: int) -> Tuple[int, float]:
-    """(1-2 star reviews in the last 7 days, weekly mean over the
-    ``baseline_weeks`` weeks before that)."""
-    row = conn.execute(text("""
-        SELECT
-          COUNT(DISTINCT a.uri) FILTER (WHERE a.publication_date >= to_char(CURRENT_DATE - 7, 'YYYY-MM-DD')),
-          COUNT(DISTINCT a.uri) FILTER (WHERE a.publication_date <  to_char(CURRENT_DATE - 7, 'YYYY-MM-DD'))
+def _tracked_apps(conn, brand_id: int) -> Optional[set]:
+    """The (store, app_id, COUNTRY) triples the brand tracks today, or None
+    when it has no targets, in which case every review counts."""
+    row = conn.execute(text("SELECT config FROM bw_brands WHERE id = :b"), {"b": brand_id}).fetchone()
+    cfg = row[0] if row else None
+    if isinstance(cfg, str):
+        try:
+            cfg = json.loads(cfg)
+        except ValueError:
+            cfg = {}
+    keys = {(t["store"], t["app_id"], t["country"].upper())
+            for store in STORES for t in targets_for(cfg or {}, store)}
+    return keys or None
+
+
+def negative_counts(conn, brand_id: int, baseline_weeks: int,
+                    today: Optional[date] = None) -> Tuple[int, float, float]:
+    """1-2 star reviews in the last 7 days, the weekly mean over the weeks
+    before that, and how many weeks that mean rests on.
+
+    The baseline only spans weeks we hold reviews for. The first scrape of an
+    app reaches back a few weeks, not ``baseline_weeks``, and dividing by the
+    full span made a quiet app look like a spike: on 23 Oct 2026 Noom's 10 low
+    reviews over 2.4 weeks were reported as "1.2 a week over the 8 weeks
+    before". Coverage starts at the oldest review we hold for an app the brand
+    still tracks; reviews of apps dropped from its targets are ignored. The
+    covered weeks are 0.0 when nothing precedes the recent window, and the
+    caller decides how many weeks it needs before it trusts the mean.
+    """
+    today = today or date.today()
+    window_start = today - timedelta(days=7)
+    floor_limit = today - timedelta(days=7 * (int(baseline_weeks) + 1))
+    tracked = _tracked_apps(conn, brand_id)
+    rows = conn.execute(text("""
+        SELECT DISTINCT a.uri, a.publication_date, a.social_meta->>'rating',
+               a.social_meta->>'store', a.social_meta->>'app_id', a.social_meta->>'country'
         FROM articles a
         JOIN bw_article_categories c ON c.article_uri = a.uri AND c.brand_id = :b
         WHERE a.news_source IN ('Google Play', 'App Store')
-          AND (a.social_meta->>'rating') IN ('1', '2')
-          AND a.publication_date >= to_char(CURRENT_DATE - 7 * (CAST(:w AS integer) + 1), 'YYYY-MM-DD')
-    """), {"b": brand_id, "w": int(baseline_weeks)}).fetchone()
-    recent, prior = int(row[0] or 0), int(row[1] or 0)
-    return recent, (prior / baseline_weeks if baseline_weeks else 0.0)
+    """), {"b": brand_id}).fetchall()
+    oldest: Optional[date] = None
+    recent = prior = 0
+    for _uri, pub, rating, store, app_id, country in rows:
+        if tracked is not None and store and (store, app_id, (country or "").upper()) not in tracked:
+            continue
+        try:
+            day = date.fromisoformat(str(pub or "")[:10])
+        except ValueError:
+            continue
+        if oldest is None or day < oldest:
+            oldest = day
+        if str(rating) not in ("1", "2"):
+            continue
+        if day >= window_start:
+            recent += 1
+        elif day >= floor_limit:
+            prior += 1
+    if oldest is None or oldest >= window_start or int(baseline_weeks) <= 0:
+        return recent, 0.0, 0.0
+    covered = min(float(baseline_weeks), (window_start - max(oldest, floor_limit)).days / 7)
+    return recent, (prior / covered if covered else 0.0), round(covered, 2)
 
 
 # ---------------------------------------------------------------------------
