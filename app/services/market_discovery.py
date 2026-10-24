@@ -324,6 +324,7 @@ def discover_funding_candidates(conn, market_id: int, *, days: int = 14,
                         CAST(:ref AS JSONB))
                 ON CONFLICT (market_id, kind, COALESCE(brand_id, 0),
                              COALESCE(field, ''), md5(message))
+                             WHERE market_id IS NOT NULL
                     DO UPDATE SET source_ref = EXCLUDED.source_ref,
                                   updated_at = NOW()
             """), {"m": market_id, "msg": message,

@@ -854,6 +854,7 @@ def commit_import(conn, *, market_id: int, parsed: ParsedWorkbook) -> dict[str, 
             VALUES (:m, :b, :k, :s, :f, :msg, CAST(:ref AS JSONB))
             ON CONFLICT (market_id, kind, COALESCE(brand_id, 0),
                          COALESCE(field, ''), md5(message))
+                         WHERE market_id IS NOT NULL
                 DO UPDATE SET severity = EXCLUDED.severity,
                               source_ref = EXCLUDED.source_ref,
                               updated_at = NOW()
