@@ -47,9 +47,11 @@ def kind_label(kind: Optional[str]) -> str:
     return KIND_LABEL.get((kind or "").lower(), (kind or "Featured").capitalize())
 
 
-def active(conn, market_id: int, *, limit: int = 3) -> List[Dict[str, Any]]:
+def active(conn, market_id: int, *, limit: int = 6) -> List[Dict[str, Any]]:
     """The market's live featured rows, oldest ``sort_order`` first: active,
-    started, and not yet ended."""
+    started, and not yet ended. The limit applies before the rows split into
+    lead and side, so it must cover both: at 3, a fourth side-only row never
+    showed."""
     rows = conn.execute(text("""
         SELECT id, kind, title, blurb, url, publisher, byline, vendor,
                placement, sort_order, starts_at, ends_at, sponsored, image_url
