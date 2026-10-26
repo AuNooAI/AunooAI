@@ -159,7 +159,11 @@ throwaway scripts into a permanent one.
 6. **Vendor marketing copy.** Mate has no stored web pages but 106 of its own social posts, and "context
    graph" appears in 12 of them. In the topic, the phrase appears in one post out of 487.
 
-7. **The full rule.** Run over the topic's last 90 days, the rules in 6.4 to 6.7 produce exactly two
+7. **The AI Security site.** We ran the same rules over the 723 Reddit posts in the AI Security site's
+   market topic (since late July 2026). With the common-word filter in 6.3 they produce no groups.
+   Without it, short-name collisions produce three burst groups and no copies.
+
+8. **The full rule.** Run over the topic's last 90 days, the rules in 6.4 to 6.7 produce exactly two
    groups, and both are the known ones (Mate: 6 authors, 7 seed posts; August: 3 authors, 4 seed posts).
    Both grade probable. No other group forms, so there is nothing graded possible.
 
@@ -225,6 +229,12 @@ short names:
   Technologies, and a trailing ".ai" or ".io". If something changed and the rest is at least three
   characters, the rest is a short name. "Mate Security" gives "Mate", "Dropzone AI" gives "Dropzone", and
   "Prophet AI SOC Analyst" gives "Prophet Analyst". A term with nothing to remove gives no short name.
+- A short name is dropped if its lowercase form appears, as a lowercase word, in 0.5% or more of the
+  topic's posts in the window. Case-sensitive matching does not stop collisions with words that are
+  capitalised in titles. On the AI Security site, "Prompt" (from SentinelOne's keyword "Prompt
+  Security") and "Token" (from "Token Security") produced three false burst groups with 20 authors,
+  and this filter removed all three. On bugfixing it drops "Elastic", "Detections", "Method",
+  "Variance" and "Specialist", and leaves both known groups unchanged.
 - A short name matches case-sensitively, on word boundaries (`(?<![\w-])Mate(?![\w-])`). So "automated",
   "my mate", "Mated" and "Mateo" do not match.
 - `bw_brands.config.short_names` (a list) replaces the generated short names, and `[]` turns them off.
