@@ -217,7 +217,27 @@ class SocialProfileService:
 
     # ---- xpoz fetch (sync, runs in a worker thread) -----------------------
 
+    @staticmethod
+    def _charge(platform: str, credits: int) -> bool:
+        """Count a lookup's credits in the shared Xpoz credit file. Refuses
+        (False) only where the site set an allowance for the platform and it
+        is spent; elsewhere the credits are recorded and the lookup goes ahead,
+        because a profile lookup is asked for by a person in the UI."""
+        from app.services import xpoz_budget
+        if platform in xpoz_budget.BUDGETED and xpoz_budget.allowances().get(platform, 0) > 0:
+            return xpoz_budget.reserve(platform, credits)
+        xpoz_budget.record(platform, credits)
+        return True
+
     def _fetch_sync(self, platform: str, handle: str, max_posts: int) -> Optional[Dict]:
+        from app.services import paid_call_guard, xpoz_budget
+        # The shared Xpoz pause applies here too: a lookup used to call Xpoz
+        # while every collector was paused for running out of credits.
+        why = paid_call_guard.refuse("xpoz", self.api_key)
+        if why:
+            raise ProfileLookupUnavailable(why)
+        if not self._charge(platform, xpoz_budget.SEARCH_COST.get(platform, 2)):
+            raise ProfileLookupUnavailable(xpoz_budget.last_reason or f"{platform} daily allowance spent")
         from xpoz import XpozClient
         client = XpozClient(self.api_key, check_update=False)
         try:
@@ -236,12 +256,14 @@ class SocialProfileService:
                     logger.info("xpoz get_user(%s/%s): rejected handle: %s", platform, handle, msg[:160])
                     return None
                 logger.warning("xpoz get_user(%s/%s) unavailable: %s", platform, handle, msg[:200])
+                paid_call_guard.report("xpoz", self.api_key, status=getattr(e, "status_code", None), body=msg)
                 raise ProfileLookupUnavailable(msg) from e
             if user is None:
                 return None
             ident = self._map_identity(platform, user)
             posts: List[Dict] = []
-            if platform in _HAS_POST_HISTORY:
+            if platform in _HAS_POST_HISTORY and self._charge(
+                    platform, xpoz_budget.lookup_cost(platform, max_posts)):
                 try:
                     fetch = ns.get_posts_by_author if platform == "twitter" else ns.get_posts_by_user
                     res = fetch(handle, fields=_POST_FIELDS.get(platform), limit=max_posts)
@@ -774,6 +796,10 @@ class SocialProfileService:
     }
 
     def _deep_sync(self, platform: str, handle: str, cap: int) -> Optional[Dict]:
+        from app.services import paid_call_guard, xpoz_budget
+        why = paid_call_guard.refuse("xpoz", self.api_key)
+        if why:
+            raise ProfileLookupUnavailable(why)
         from xpoz import XpozClient
         client = XpozClient(self.api_key, check_update=False)
         try:
@@ -781,7 +807,8 @@ class SocialProfileService:
             if ns is None:
                 return None
             posts: List[Dict] = []
-            if platform in _HAS_POST_HISTORY:
+            # Up to XPOZ_DEEP_MAX_RESULTS posts: on Instagram, 12 credits each.
+            if platform in _HAS_POST_HISTORY and self._charge(platform, xpoz_budget.lookup_cost(platform, cap)):
                 try:
                     fetch = ns.get_posts_by_author if platform == "twitter" else ns.get_posts_by_user
                     res = fetch(handle, fields=_POST_FIELDS.get(platform), limit=cap)
@@ -790,7 +817,7 @@ class SocialProfileService:
                 except Exception as e:  # noqa: BLE001
                     logger.warning("deep post history (%s/%s) failed: %s", platform, handle, e)
             connections: List[Dict] = []
-            if platform in self._CONN_FIELDS:
+            if platform in self._CONN_FIELDS and self._charge(platform, xpoz_budget.SEARCH_COST.get(platform, 2)):
                 try:
                     cres = ns.get_user_connections(handle, "following", fields=self._CONN_FIELDS[platform])
                     for u in (getattr(cres, "data", None) or [])[:24]:

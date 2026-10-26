@@ -328,7 +328,8 @@ class Research:
             masked_key = f"{api_key[:4]}...{api_key[-4:]}" if len(api_key) > 8 else "[SET]"
             logger.info(f"Initializing Firecrawl with API key: {masked_key}")
             
-            firecrawl_instance = Firecrawl(api_key=api_key)
+            from app.services.paid_call_guard import GuardedFirecrawl
+            firecrawl_instance = GuardedFirecrawl(Firecrawl(api_key=api_key), api_key)
             logger.info("Successfully created Firecrawl v2 instance")
 
             return firecrawl_instance

@@ -181,6 +181,26 @@ def reserve(platform: str, credits: int, *, tenant: Optional[str] = None,
         return True
 
 
+def record(platform: str, credits: int, *, tenant: Optional[str] = None) -> None:
+    """Add credits already spent, without checking any allowance. Never raises."""
+    platform = (platform or "").lower()
+    credits = int(credits or 0)
+    if credits <= 0:
+        return
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        with _lock, _connect() as conn:
+            conn.execute("""INSERT INTO spend (day, platform, tenant, credits, calls, updated_at)
+                            VALUES (?, ?, ?, ?, 1, ?)
+                            ON CONFLICT(day, platform, tenant) DO UPDATE SET
+                              credits = credits + excluded.credits, calls = calls + 1,
+                              updated_at = excluded.updated_at""",
+                         (_today(), platform, tenant or _tenant(), credits, now))
+            conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("xpoz budget unavailable (%s); spend not recorded", exc)
+
+
 def report(day: Optional[str] = None) -> Dict[str, Dict[str, Dict[str, int]]]:
     """``{tenant: {platform: {credits, calls, refused}}}`` for one day."""
     day = day or _today()

@@ -333,8 +333,18 @@ class GoogleSearchProvider(BaseDataProvider):
                         "dateRestrict": date_restrict
                     }
 
+                    from app.services import paid_call_guard
+                    why = paid_call_guard.refuse("google_cse", self.api_key)
+                    if why:
+                        logger.info(f"Google Search skipped: {why}")
+                        break
+
                     response = await client.get(GOOGLE_SEARCH_URL, params=params)
                     self._daily_query_count += 1
+
+                    if response.status_code != 200:
+                        paid_call_guard.report("google_cse", self.api_key, status=response.status_code,
+                                               body=response.text)
 
                     if response.status_code == 429:
                         logger.warning("Google Search quota exceeded")

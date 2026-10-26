@@ -41,11 +41,20 @@ def is_blocked(status: int) -> bool:
     return int(status or 0) in BLOCKED_STATUSES
 
 
-async def fetch_raw(url: str) -> Optional[Tuple[int, str]]:
+async def fetch_raw(url: str, *, counted: bool = False) -> Optional[Tuple[int, str]]:
     """``(status, raw body)`` for ``url`` as Firecrawl saw it, or None when
-    the fallback is off or Firecrawl did not return the page."""
+    the fallback is off, the key is paused or over budget, or Firecrawl did
+    not return the page. ``counted`` = the caller already claimed the call in
+    the shared ledger (source checks do)."""
     if not available():
         return None
+    from app.services import paid_call_guard
+
+    if not counted:
+        why = paid_call_guard.refuse("firecrawl", _key())
+        if why:
+            logger.info("firecrawl skipped for %s: %s", url, why)
+            return None
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             resp = await client.post(
@@ -56,6 +65,8 @@ async def fetch_raw(url: str) -> Optional[Tuple[int, str]]:
     except Exception as exc:                                       # noqa: BLE001
         logger.warning("firecrawl fetch failed for %s: %s", url, exc)
         return None
+    if resp.status_code != 200:
+        paid_call_guard.report("firecrawl", _key(), status=resp.status_code, body=body)
     if resp.status_code != 200 or not body.get("success"):
         logger.warning("firecrawl refused %s: HTTP %s %s", url, resp.status_code,
                        str(body.get("error") or "")[:200])

@@ -69,7 +69,8 @@ class UrlLookupService:
             if firecrawl_key:
                 try:
                     from firecrawl import FirecrawlApp
-                    self._firecrawl_app = FirecrawlApp(api_key=firecrawl_key)
+                    from app.services.paid_call_guard import GuardedFirecrawl
+                    self._firecrawl_app = GuardedFirecrawl(FirecrawlApp(api_key=firecrawl_key), firecrawl_key)
                     logger.info("Firecrawl app initialized for URL lookup")
                 except Exception as e:
                     logger.warning(f"Could not initialize Firecrawl: {e}")

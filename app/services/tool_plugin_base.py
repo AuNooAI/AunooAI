@@ -858,6 +858,12 @@ class PromptToolHandler(ToolHandler):
             self.logger.debug("Google Search API key or CSE ID not configured")
             return None
 
+        from app.services import paid_call_guard
+        why = paid_call_guard.refuse("google_cse", api_key)
+        if why:
+            self.logger.info(f"Google Search skipped: {why}")
+            return None
+
         try:
             url = "https://www.googleapis.com/customsearch/v1"
             params = {
@@ -871,6 +877,8 @@ class PromptToolHandler(ToolHandler):
                 async with session.get(url, params=params) as response:
                     if response.status != 200:
                         self.logger.error(f"Google Search API error: {response.status}")
+                        paid_call_guard.report("google_cse", api_key, status=response.status,
+                                               body=await response.text())
                         return None
 
                     data = await response.json()

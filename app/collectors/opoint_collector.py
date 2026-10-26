@@ -118,6 +118,12 @@ class OpointCollector(ArticleCollector):
 
                     body = {"searchterm": query, "params": params}
 
+                    from app.services import paid_call_guard
+                    why = paid_call_guard.refuse("opoint", self.api_key)
+                    if why:
+                        logger.info(f"Opoint search skipped: {why}")
+                        break
+
                     async with session.post(
                         f"{self.base_url}/search/",
                         json=body,
@@ -129,6 +135,8 @@ class OpointCollector(ArticleCollector):
                                 f"Opoint HTTP ERROR: status={response.status} "
                                 f"body={error_text[:500]}"
                             )
+                            paid_call_guard.report("opoint", self.api_key, status=response.status,
+                                                   body=error_text)
                             break
 
                         self.requests_today += 1
@@ -189,6 +197,12 @@ class OpointCollector(ArticleCollector):
                 },
             }
 
+            from app.services import paid_call_guard
+            why = paid_call_guard.refuse("opoint", self.api_key)
+            if why:
+                logger.info(f"Opoint fetch skipped: {why}")
+                return None
+
             async with aiohttp.ClientSession() as session:
                 async with session.post(
                     f"{self.base_url}/search/",
@@ -197,6 +211,8 @@ class OpointCollector(ArticleCollector):
                 ) as response:
                     if response.status != 200:
                         logger.error(f"Opoint fetch_article_content error: {response.status}")
+                        paid_call_guard.report("opoint", self.api_key, status=response.status,
+                                               body=await response.text())
                         return None
 
                     data = await response.json()

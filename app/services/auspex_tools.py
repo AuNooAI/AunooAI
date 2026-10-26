@@ -609,6 +609,12 @@ Analyzing the {len(articles)} most recent articles
                 "articles": []
             }
 
+        from app.services import paid_call_guard
+        why = paid_call_guard.refuse("google_cse", api_key)
+        if why:
+            return {"error": f"Google web search skipped: {why}", "query": query,
+                    "total_results": 0, "articles": []}
+
         try:
             url = "https://www.googleapis.com/customsearch/v1"
             params = {
@@ -623,6 +629,7 @@ Analyzing the {len(articles)} most recent articles
                     if response.status != 200:
                         error_text = await response.text()
                         logger.error(f"Google Search API error: {response.status} - {error_text}")
+                        paid_call_guard.report("google_cse", api_key, status=response.status, body=error_text)
                         # Google's own words: a bare status code cannot tell a
                         # disabled API apart from a spent quota or a bad key,
                         # and those are fixed in different places.

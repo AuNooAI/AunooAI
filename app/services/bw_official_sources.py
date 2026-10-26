@@ -683,7 +683,9 @@ async def fetch_glassdoor_overview(term: str,
     if not api_key:
         return None
     headers = {"x-api-key": api_key, "User-Agent": _UA}
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+    from app.services.paid_call_guard import httpx_hooks
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT,
+                                 event_hooks=httpx_hooks("openwebninja", api_key)) as client:
         cid = (str(company_id) if company_id
                else await _glassdoor_company_id(client, term, headers,
                                                 known_staff))
@@ -815,7 +817,9 @@ async def _fetch_glassdoor(term: str, since: datetime) -> List[Dict[str, Any]]:
     headers = {"x-api-key": api_key, "User-Agent": _UA}
     since_d = since.strftime("%Y-%m-%d")
     out: List[Dict[str, Any]] = []
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+    from app.services.paid_call_guard import httpx_hooks
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT,
+                                 event_hooks=httpx_hooks("openwebninja", api_key)) as client:
         cid = await _glassdoor_company_id(
             client, term, headers, _GLASSDOOR_KNOWN_STAFF.get(term))
         if not cid:
