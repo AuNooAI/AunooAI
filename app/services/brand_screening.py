@@ -22,12 +22,12 @@ logger = logging.getLogger(__name__)
 
 # Bump on any change to RISK_TYPES, the screening prompt, or the fallback rules —
 # stored on every verdict so historical evaluations can name their screener.
-PROMPT_VERSION = "v2.2"  # v2.1 (14 Oct 2026): adverse_health_effect; v2.2: experienced harm only
+PROMPT_VERSION = "v2.3"  # v2.1 (14 Oct 2026): adverse_health_effect; v2.2: experienced harm only; v2.3 (26 Oct): product_complaint
 SCREENING_MODEL = "bedrock-kimi-k2-5"
 
 RISK_TYPES = ["legal_regulatory", "financial_distress", "fraud_integrity",
               "esg", "executive_misconduct", "data_breach", "workforce_labor",
-              "product_safety", "adverse_health_effect"]
+              "product_safety", "adverse_health_effect", "product_complaint"]
 
 # Categories whose articles get screened even when tone is neutral — hostile
 # events often arrive in neutral-toned wire copy.
@@ -46,7 +46,14 @@ RISK_TRIGGER_RE = re.compile(
     r"boycott|discriminat|harass|greenwash|child labor|resign|ousted|fired|"
     r"\bstrikes?\b|\bunion\b|redundanc|walkout|tribunal|unfair dismissal|"
     r"toxic (workplace|culture)|pay dispute|wage theft|understaff|"
-    r"\brecall(s|ed)?\b|defect|\bunsafe\b|safety (hazard|risk|concern|issue)|injur",
+    r"\brecall(s|ed)?\b|defect|\bunsafe\b|safety (hazard|risk|concern|issue)|injur|"
+    # Product complaints (v2.3). A Reddit post on 24 Sep 2026 reported a microphone
+    # fault across two Jabra headset lines, support closing it as a feature request,
+    # and an FTC complaint filed; only "defect" matched, by luck.
+    r"class[- ]action|\bFTC\b|\bBBB\b|consumer (complaint|watchdog|protection)|trading standards|"
+    r"(filed|lodged|submitted) (a |formal )?complaints?|known (issue|bug|fault|flaw|problem)|"
+    r"design flaw|\bfaulty\b|malfunction|\bbricked\b|stopped working|firmware (bug|update|issue)|"
+    r"keeps? (breaking|failing|crashing|disconnecting)|(out of|outside|denied|refused|void(ed)?) (the )?warranty|warranty (claim|dispute|denied|refused)|refunds? (denied|refused)",
     re.IGNORECASE)
 
 NEG_SENT_RE = re.compile(r"negativ|concern|pessimis|critical|alarm", re.IGNORECASE)
@@ -103,6 +110,13 @@ def keyword_risk_fallback(text_content: str) -> list:
     if re.search(r"side[- ]?effects?|adverse reaction|(made|makes?|making) me (feel |physically )?(sick|ill|unwell)|"
                  r"(ended up|was admitted|went) (in|to) (hospital|a&e)|allergic reaction", t):
         add("adverse_health_effect", "medium")
+    # Escalated or widespread faults only; one person's broken unit is not a finding.
+    if re.search(r"(ftc|bbb|trading standards|consumer (protection|watchdog)) complaints?|"
+                 r"complaints? (filed |lodged )?(with|to) (the )?(ftc|bbb|trading standards|consumer)|"
+                 r"class[- ]action (lawsuit |suit )?(over|alleg|about)|known (defect|design flaw)|"
+                 r"widespread (fault|defect|failure|problem)s?|firmware update (broke|bricked)|"
+                 r"bricked (devices|units|headsets|phones)", t):
+        add("product_complaint", "medium")
     return found
 
 
@@ -115,13 +129,15 @@ async def llm_detect_risks(title: str, summary: str, brand_name: str) -> Optiona
 Article Title: {title}
 Article Summary: {(summary or "")[:1500]}
 
-Risk types (use ONLY these keys): legal_regulatory (lawsuits, regulatory action, fines, probes), financial_distress (bankruptcy risk, downgrades, defaults), fraud_integrity (fraud, corruption, research/publication integrity, retractions), esg (environmental/social harms, consumer discrimination, boycotts), executive_misconduct (leadership scandals, forced departures), data_breach (hacks, breaches, ransomware), workforce_labor (strikes, union disputes, mass layoffs/redundancies, employment tribunals, unfair-dismissal or workplace-discrimination claims, toxic-culture allegations, pay disputes), product_safety (product recalls, safety defects, hazards, harm to users), adverse_health_effect (a person reports a side effect, symptom, illness, injury or other harm to their own or a dependant's health that they link to the company's product, medication, programme, service or advice).
+Risk types (use ONLY these keys): legal_regulatory (lawsuits, regulatory action, fines, probes), financial_distress (bankruptcy risk, downgrades, defaults), fraud_integrity (fraud, corruption, research/publication integrity, retractions), esg (environmental/social harms, consumer discrimination, boycotts), executive_misconduct (leadership scandals, forced departures), data_breach (hacks, breaches, ransomware), workforce_labor (strikes, union disputes, mass layoffs/redundancies, employment tribunals, unfair-dismissal or workplace-discrimination claims, toxic-culture allegations, pay disputes), product_safety (product recalls, safety defects, hazards, harm to users), adverse_health_effect (a person reports a side effect, symptom, illness, injury or other harm to their own or a dependant's health that they link to the company's product, medication, programme, service or advice), product_complaint (a product or service fault that is widespread or escalated: a defect or design flaw reported by many users or called a known issue, a fault the company confirms or declines to fix, a complaint filed with a regulator or consumer body such as the FTC, the BBB or trading standards, a class action over a fault, a warranty or refund dispute affecting many buyers, or an update that broke devices).
 
 Rules:
 - Only flag risks where {brand_name} is the SUBJECT of the adverse event (not merely mentioned, not the plaintiff suing someone else unless it exposes them to counter-risk).
 - Routine negative sentiment (bad quarter, critical review) is NOT a risk finding unless it fits a type above.
 - A user or patient describing harm to their health that they link to {brand_name}'s product, medication, programme or advice IS adverse_health_effect, even in a single review and even when the rest is a complaint about service. It must be harm the person (or someone they care for) actually experienced; a warning that the product could harm other people, an opinion that it is unhealthy, or a complaint about the app, the price or the support is not.
 - For adverse_health_effect, severity high = hospital or emergency treatment, a serious or lasting reaction, or harm to a child or pregnancy; medium = any other reported symptom or side effect.
+- product_complaint needs more than one customer's bad experience: the text must show the fault is widespread (many users, a known issue, a repeated pattern), escalated (a regulator, consumer body, lawyers or the press), or confirmed or refused by {brand_name}. A single post or review about one faulty unit, poor service or the price is not a finding. Hazards and harm to users are product_safety or adverse_health_effect, not product_complaint.
+- For product_complaint, severity high = a complaint to a regulator or consumer body, a class action, or a widespread fault {brand_name} confirms; medium = any other widespread or escalated fault.
 - severity: high = material/ongoing threat; medium = notable; low = minor/speculative.
 - justification: one factual sentence naming the event, no adjectives beyond the facts.
 

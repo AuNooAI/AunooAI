@@ -517,6 +517,13 @@ _ADVERSE_RULE_DEFAULTS = {
     # severity (adverse_health_effect, brand_screening v2.2). "recipients" adds
     # addresses for this rule only, e.g. a customer's safety team.
     "health_side_effect":      {"enabled": True, "window_hours": 72, "recipients": []},
+    # Product complaints (product_complaint, brand_screening v2.3): every
+    # high-severity finding alerts on its own (regulator or consumer-body
+    # complaint, class action, confirmed widespread fault); medium findings
+    # alert once min_sources different authors or outlets report them within
+    # medium_window_days, so one angry post does not page anyone.
+    "product_complaint":       {"enabled": True, "window_hours": 72, "medium_window_days": 7,
+                                "medium_min_sources": 2, "recipients": []},
 }
 
 _NEG_SENT_SQL = "(sentiment ILIKE '%negativ%' OR sentiment ILIKE '%concern%' OR sentiment ILIKE '%pessimis%' OR sentiment ILIKE '%critical%' OR sentiment ILIKE '%alarm%')"
@@ -628,6 +635,65 @@ def health_side_effect_events(conn, brand_id: int, window_hours: int) -> list:
                     "channel": channel, "body": body,
                     "payload": {"article_uri": uri, "source": source, "stars": stars,
                                 "published": str(pub or "")[:10], "justification": why}})
+    return out
+
+
+def _product_complaint_rows(conn, brand_id: int, severity: str, window_sql: str) -> list:
+    from sqlalchemy import text as _text
+    return conn.execute(_text(f"""
+        SELECT r.article_uri, r.justification, a.title, a.news_source, a.publication_date,
+               COALESCE(NULLIF(a.social_meta->>'author', ''), NULLIF(a.news_source, ''), a.uri) AS who
+          FROM bw_article_risks r
+          JOIN articles a ON a.uri = r.article_uri
+         WHERE r.brand_id = :b AND r.risk_type = 'product_complaint' AND r.severity = :sev
+           AND r.detected_at >= NOW() - CAST(:win AS interval)
+           AND {_not_fp_sql('a')}
+         ORDER BY r.detected_at
+    """), {"b": brand_id, "sev": severity, "win": window_sql}).fetchall()
+
+
+def product_complaint_events(conn, brand_id: int, rc: dict) -> list:
+    """Alerts for product_complaint findings: one per high-severity finding, and
+    one per new group of medium findings once enough different authors or
+    outlets report them. Each event carries its dedup key."""
+    def line(uri, why, title, source, pub):
+        return (f"- {str(pub or '')[:10]} · {source or 'unknown source'}: "
+                f"{(title or '').strip()[:140]}\n  {why or 'no reading recorded'}\n  {uri}")
+
+    out = []
+    for uri, why, title, source, pub, _who in _product_complaint_rows(
+            conn, brand_id, "high", f"{int(rc.get('window_hours', 72))} hours"):
+        out.append({
+            "severity": "high", "uri": uri, "key": f"product_complaint|{brand_id}|{uri}",
+            "title_suffix": "escalated product complaint",
+            "body": ("The screener read this as an escalated or confirmed product fault "
+                     "(a regulator or consumer-body complaint, a class action, or a fault "
+                     "the company confirms).\n\n" + line(uri, why, title, source, pub) +
+                     "\n\nAunoo has not verified the complaint."),
+            "payload": {"article_uri": uri, "source": source, "justification": why,
+                        "alert_uris": [uri]},
+        })
+
+    rows = _product_complaint_rows(conn, brand_id, "medium",
+                                   f"{int(rc.get('medium_window_days', 7))} days")
+    if rows:
+        seen = _alerted_uris(conn, brand_id, "product_complaint",
+                             key_prefix=f"product_complaint|{brand_id}|medium|")
+        new = [r for r in rows if r[0] not in seen]
+        sources = {r[5] for r in rows}
+        if new and len(sources) >= int(rc.get("medium_min_sources", 2)):
+            uris = [r[0] for r in rows]
+            out.append({
+                "severity": "medium", "uri": None,
+                "key": f"product_complaint|{brand_id}|medium|{_uris_sig(r[0] for r in new)}",
+                "title_suffix": f"product complaints from {len(sources)} sources",
+                "body": (f"{len(rows)} posts or articles from {len(sources)} different authors or "
+                         f"outlets in the last {int(rc.get('medium_window_days', 7))} days describe "
+                         "a widespread or escalated product fault. They may not all be about the "
+                         "same fault.\n\n" + "\n".join(line(*r[:5]) for r in rows[:8]) +
+                         "\n\nAunoo has not verified these complaints."),
+                "payload": {"count": len(rows), "sources": len(sources), "alert_uris": uris[:300]},
+            })
     return out
 
 
@@ -884,6 +950,7 @@ def evaluate_adverse_alerts(db) -> int:
                     SELECT r.risk_type, COUNT(*), MAX(a.title), array_agg(DISTINCT a.uri)
                     FROM bw_article_risks r JOIN articles a ON a.uri = r.article_uri
                     WHERE r.brand_id = :b AND r.severity = 'high'
+                      AND r.risk_type <> 'product_complaint'  -- has its own rule (9e)
                       AND r.detected_at >= now() - (:wh || ' hours')::interval
                       AND {_not_fp_sql('a')}
                     GROUP BY r.risk_type
@@ -1122,6 +1189,15 @@ def evaluate_adverse_alerts(db) -> int:
                             f"{bname}: reported health side effect ({ev['channel']})",
                             ev["body"], ev["payload"],
                             f"health_side_effect|{bid}|{ev['uri']}"):
+                        created += 1
+
+            # 9e) Product complaints: escalated ones alert one by one, others
+            #     once several different sources report them.
+            rc = rule("product_complaint")
+            if rc.get("enabled"):
+                for ev in product_complaint_events(conn, bid, rc):
+                    if _insert_alert_event(conn, bid, "product_complaint", ev["severity"],
+                            f"{bname}: {ev['title_suffix']}", ev["body"], ev["payload"], ev["key"]):
                         created += 1
 
             # 10) Five Signals screen failure: a screened article whose claim

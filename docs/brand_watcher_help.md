@@ -47,7 +47,7 @@ Both appear on article detail panels and fire the `neg_consensus_story` alert ru
 
 ## Alerting
 
-Ten server-side rules run in the background (roughly every 15 minutes) over each enabled brand. Every event is deduplicated by rule + brand + time-bucket, so a persisting condition alerts once per cooldown window, not every cycle.
+Server-side rules run in the background (roughly every 15 minutes) over each enabled brand. Every event is deduplicated by rule + brand + time-bucket, so a persisting condition alerts once per cooldown window, not every cycle.
 
 | Rule | Fires when |
 |---|---|
@@ -55,7 +55,8 @@ Ten server-side rules run in the background (roughly every 15 minutes) over each
 | `high_reach_negative` | A single negative post exceeds the engagement threshold. |
 | `news_net_negative` | News net sentiment falls below the threshold. |
 | `category_spike` | A category's 7-day volume spikes vs its 30-day average. |
-| `high_risk_finding` | A new high-severity risk finding is recorded. |
+| `high_risk_finding` | A new high-severity risk finding is recorded (product complaints have their own rule, below). |
+| `product_complaint` | A product complaint is found. An escalated one (a complaint to a regulator or consumer body, a class action, or a widespread fault the company confirms) alerts on its own. Other product complaints alert once at least 2 different authors or outlets report them within 7 days. |
 | `neg_consensus_story` | A story reaches negative-consensus (≥ 3 scored, ≥ 70 % negative). |
 | `new_critic` | An author with no negative history posts ≥ 2 negatives (or one high-engagement negative) in 48h. |
 | `coordinated_negative` | ≥ 3 distinct authors post near-identical negative content within 72h. |
@@ -70,9 +71,14 @@ A daily or weekly **adverse-media digest** can be enabled in the Alerts modal (f
 
 ## Risk taxonomy
 
-Every negative or risk-adjacent article goes through a risk-detection pass (LLM with keyword fallback; a trigger regex pre-screens so the LLM only runs on plausible candidates). Seven risk types:
+Every negative or risk-adjacent article goes through a risk-detection pass (LLM with keyword fallback; a trigger regex pre-screens so the LLM only runs on plausible candidates). Ten risk types:
 
-`legal_regulatory` · `financial_distress` · `fraud_integrity` · `esg` · `executive_misconduct` · `data_breach` · `workforce_labor`
+`legal_regulatory` · `financial_distress` · `fraud_integrity` · `esg` · `executive_misconduct` · `data_breach` · `workforce_labor` · `product_safety` · `adverse_health_effect` · `product_complaint`
+
+The last three cover what customers report about a product:
+- `product_safety`: recalls, safety defects, hazards and harm to users.
+- `adverse_health_effect`: a person reports a side effect or other harm to their own health that they link to the product.
+- `product_complaint`: a fault that is widespread or escalated. That means many users report it or it is called a known issue, the company confirms it or refuses to fix it, someone has complained to a regulator or consumer body (the FTC, the BBB, trading standards), a class action has been filed, or an update broke devices. One customer's broken unit, poor service or a price complaint does not count.
 
 Each finding carries severity (low/medium/high), confidence, and detection method, and can be case-managed (see below). Findings appear as chips on articles, in the Risk & compliance section of Brand Analysis, on the Workforce tab (workforce_labor), in the digest, and in exports.
 

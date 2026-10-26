@@ -109,6 +109,8 @@ const BW_ALERT_RULE_DEFS: Array<{ key: string; label: string; params: Array<{ k:
     { k: 'multiplier', label: 'multiplier', def: 2, step: 0.5 }, { k: 'min_count', label: 'min reviews', def: 5 }, { k: 'baseline_weeks', label: 'baseline (wk)', def: 8 }] },
   { key: 'health_side_effect', label: 'Reported health side effect (every report)', params: [
     { k: 'window_hours', label: 'look back (h)', def: 72 }] },
+  { key: 'product_complaint', label: 'Product complaint (escalated: every one; others: several sources)', params: [
+    { k: 'window_hours', label: 'look back (h)', def: 72 }, { k: 'medium_window_days', label: 'others within (d)', def: 7 }, { k: 'medium_min_sources', label: 'min sources', def: 2 }] },
 ];
 
 // Extracted outside the component to prevent re-creation on every render (which causes focus loss)
