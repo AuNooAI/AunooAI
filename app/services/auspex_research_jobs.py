@@ -67,6 +67,7 @@ class ResearchJob:
     subscribers: List[asyncio.Queue] = field(default_factory=list)
     task: Optional[asyncio.Task] = None
     last_persist: float = 0.0
+    stop_requested: bool = False
 
     @property
     def done(self) -> bool:
@@ -213,6 +214,11 @@ def _record(job: ResearchJob, update: Any, save_message: Optional[SaveMessage],
 
 async def _run(job: ResearchJob, run: Callable[[], AsyncGenerator[Any, None]],
                save_message: Optional[SaveMessage], persist: Optional[Persist]) -> None:
+    if job.stop_requested:
+        # Stopped before the task got its first turn.
+        job.status = "cancelled"
+        _finish(job, persist)
+        return
     job.status = "running"
     job.started_at = datetime.now()
     _persist(job, persist, force=True)
@@ -283,6 +289,28 @@ def start(*, user: Any, query: str, topic: str, chat_id: Optional[int],
 
 def get(job_id: str) -> Optional[ResearchJob]:
     return _JOBS.get(job_id)
+
+
+STOPPED_BY_USER = "Stopped by the user."
+
+
+def cancel(job: ResearchJob) -> bool:
+    """Stop a running job. Closing a stream only detaches its reader, so this
+    is the one way a user ends a run and its model calls. The task's
+    CancelledError handler marks the job cancelled, writes the row and tells
+    the readers. Returns False when the job had already finished."""
+    if job.done or job.task is None or job.task.done():
+        return False
+    job.error = STOPPED_BY_USER
+    if job.started_at is None:
+        # Cancelling a task before its first step never enters _run, so its
+        # handler would not run and the job would stay pending. _run checks
+        # this flag first instead.
+        job.stop_requested = True
+    else:
+        job.task.cancel()
+    logger.info("deep research job %s: stop requested by %s", job.id, job.username)
+    return True
 
 
 def list_for(username: str, chat_id: Optional[int] = None, active_only: bool = False) -> List[ResearchJob]:

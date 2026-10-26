@@ -2,6 +2,7 @@ from fastapi import APIRouter, status, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List, Dict
+import asyncio
 import json
 import logging
 from datetime import datetime
@@ -1471,6 +1472,23 @@ async def start_deep_research(req: DeepResearchRequest, session=Depends(verify_s
     # /research/jobs/{id}/events or read from /research/jobs/{id}.
     auspex_db = get_auspex_service().db if req.chat_id else None
 
+    # One run per user. A run now outlives its page, so the browser's own
+    # guard is gone after a reload or in a second tab. The check and start()
+    # below have no await between them, so two requests cannot both pass.
+    active = research_jobs.list_for(research_jobs.user_name(username), active_only=True)
+    if active:
+        running = active[-1]
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "You already have a research run going. Wait for it to finish or stop it first.",
+                "job_id": running.id,
+                "chat_id": running.chat_id,
+                "query": running.query,
+                "started_at": running.created_at.isoformat(),
+            },
+        )
+
     def _save(role: str, content: str, metadata: dict | None = None):
         if not auspex_db or not content:
             return None
@@ -1567,6 +1585,18 @@ async def follow_research_job(job_id: str, session=Depends(verify_session)):
     then live until it ends. Same event shapes as POST /research."""
     job = _job_or_404(job_id, session)
     return _research_stream(research_jobs.events(job))
+
+
+@router.post("/research/jobs/{job_id}/cancel", status_code=status.HTTP_200_OK)
+async def cancel_research_job(job_id: str, session=Depends(verify_session)):
+    """Stop a research run and its model calls. Closing the stream does not
+    stop it; this does. A job that has already finished is returned as is."""
+    job = _job_or_404(job_id, session)
+    research_jobs.cancel(job)
+    # Let the task's cancel handler run so the reply shows the final state.
+    if job.task is not None and not job.task.done():
+        await asyncio.wait({job.task}, timeout=5)
+    return job.status_dict(with_report=False)
 
 
 @router.get("/research/config", status_code=status.HTTP_200_OK)

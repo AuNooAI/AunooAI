@@ -2,7 +2,9 @@
 FastAPI router, with the research service and the chat store faked and the
 session dependency overridden. The job runs on the test client's loop."""
 
+import asyncio
 import json
+import threading
 import types
 
 import pytest
@@ -18,10 +20,15 @@ class FakeResearch:
     def __init__(self):
         self.calls = []
         self.tool_loader = types.SimpleNamespace(get_workflow=lambda name: None)
+        # When hold is set, runs wait after planning until release is set.
+        self.hold = threading.Event()
+        self.release = threading.Event()
 
     async def conduct_research(self, **kw):
         self.calls.append(kw)
         yield {"stage": "planning", "status": "started", "progress": 0.1}
+        while self.hold.is_set() and not self.release.is_set():
+            await asyncio.sleep(0.01)
         yield {"stage": "searching", "status": "completed", "progress": 0.5, "articles_found": 12}
         yield {"stage": "writing", "status": "writing", "progress": 0.9, "chunk": "# R\n"}
         yield {"stage": "writing", "status": "writing", "progress": 0.95, "chunk": "Body."}
@@ -129,3 +136,60 @@ def test_unknown_job_is_404_when_the_table_has_no_row(client, monkeypatch):
     monkeypatch.setattr(database, "get_database_instance",
                         lambda: types.SimpleNamespace(facade=types.SimpleNamespace(get_background_task=lambda _id: None)))
     assert client.get("/api/auspex/research/jobs/00000000-0000-0000-0000-000000000000").status_code == 404
+
+
+def _start_held_run(client, chat_id=9, query="First question"):
+    """Start a run on the app's loop that stays going until released. The
+    test client reads whole responses, so a held POST stream would block it."""
+    client.research.hold.set()
+
+    async def starter():
+        job = jobs.start(
+            user="ana", query=query, topic="t", chat_id=chat_id,
+            run=lambda: client.research.conduct_research(query=query),
+            save_message=lambda role, content, meta: client.chat_db.add_auspex_message(chat_id, role, content, meta),
+        )
+        while job.status != "running":
+            await asyncio.sleep(0.01)
+        return job.id
+
+    return client.portal.call(starter)
+
+
+def test_second_run_is_refused_while_one_is_going(client):
+    job_id = _start_held_run(client)
+    r = client.post("/api/auspex/research", json={"query": "Another", "topic": "t", "chat_id": 4})
+    assert r.status_code == 409
+    detail = r.json()["detail"]
+    assert detail["job_id"] == job_id and detail["chat_id"] == 9
+    assert detail["query"] == "First question"
+    # another user is not blocked by ana's run
+    client.app_.state.session_user = {"user": "bob"}
+    client.research.release.set()
+    with client.stream("POST", "/api/auspex/research", json={"query": "q", "topic": "t"}) as r2:
+        assert r2.status_code == 200
+        assert _events(r2)[-1]["done"] is True
+
+
+def test_cancel_stops_the_run_and_frees_the_user_to_start_again(client):
+    job_id = _start_held_run(client)
+    # someone else cannot stop it
+    client.app_.state.session_user = {"user": "bob"}
+    assert client.post(f"/api/auspex/research/jobs/{job_id}/cancel").status_code == 403
+    client.app_.state.session_user = {"user": "ana"}
+    r = client.post(f"/api/auspex/research/jobs/{job_id}/cancel")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "cancelled" and body["error"] == jobs.STOPPED_BY_USER
+    # no report was saved to the chat, only the question
+    assert [m[1] for m in client.chat_db.messages] == ["user"]
+    # stopping again is harmless, and a new run may start
+    assert client.post(f"/api/auspex/research/jobs/{job_id}/cancel").json()["status"] == "cancelled"
+    client.research.release.set()
+    with client.stream("POST", "/api/auspex/research", json={"query": "q2", "topic": "t", "chat_id": 9}) as r2:
+        assert r2.status_code == 200
+        assert _events(r2)[-1]["done"] is True
+
+
+def test_cancel_unknown_job_is_404(client):
+    assert client.post("/api/auspex/research/jobs/not-a-job/cancel").status_code == 404

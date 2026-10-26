@@ -213,3 +213,55 @@ def test_status_from_row_after_restart():
     assert d["status"] == "failed" and d["stage"] == "searching" and d["message"] == "started"
     assert d["progress"] == 0.45 and d["chat_id"] == 5 and d["from_db"] is True
     assert jobs.status_from_row(("x", "bulk_analysis") + row[2:]) is None
+
+
+def test_cancel_stops_a_running_job_and_tells_its_readers():
+    async def scenario():
+        gate = asyncio.Event()              # never set: the run waits here until stopped
+        rows, messages, persist, save = _recorder()
+        job = jobs.start(user="bob", query="q", topic="t", chat_id=3,
+                         run=_make_run(gate=gate), save_message=save, persist=persist)
+        reader = asyncio.ensure_future(_collect(jobs.events(job)))
+        while job.stage != "planning" or job.status != "running":
+            await asyncio.sleep(0)
+        await asyncio.sleep(0.01)
+        assert jobs.cancel(job) is True
+        await asyncio.wait({job.task}, timeout=5)
+        got = await asyncio.wait_for(reader, 5)
+        return job, got, rows, messages
+
+    job, got, rows, messages = run_async(scenario())
+    assert job.status == "cancelled" and job.error == jobs.STOPPED_BY_USER
+    assert got[-1] == {"error": jobs.STOPPED_BY_USER, "stage": "error", "job_id": job.id}
+    assert rows[-1][0] == "cancelled"
+    # the question was saved when the run began; no report was
+    assert [m[0] for m in messages] == ["user"]
+    assert jobs.list_for("bob", active_only=True) == []
+
+
+def test_cancel_before_the_task_starts_still_finishes_the_job():
+    async def scenario():
+        rows, messages, persist, save = _recorder()
+        job = jobs.start(user="bob", query="q", topic="t", chat_id=3,
+                         run=_make_run(), save_message=save, persist=persist)
+        assert job.started_at is None       # the task has not had a turn yet
+        assert jobs.cancel(job) is True
+        await asyncio.wait({job.task}, timeout=5)
+        return job, rows, messages
+
+    job, rows, messages = run_async(scenario())
+    assert job.status == "cancelled" and job.error == jobs.STOPPED_BY_USER
+    assert job.finished_at is not None and rows[-1][0] == "cancelled"
+    assert messages == []
+
+
+def test_cancel_after_the_job_finished_changes_nothing():
+    async def scenario():
+        job = jobs.start(user="bob", query="q", topic="t", chat_id=None,
+                         run=_make_run(), persist=lambda j: None)
+        await asyncio.wait_for(job.task, 5)
+        return job, jobs.cancel(job)
+
+    job, cancelled = run_async(scenario())
+    assert cancelled is False
+    assert job.status == "completed" and job.error is None

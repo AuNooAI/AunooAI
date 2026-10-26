@@ -118,12 +118,19 @@ const STAGE_WORD: Record<string, string> = {
   writing: 'Writing the report',
 };
 
+/** Stops a research run on the server. Closing the stream alone leaves it running. */
+export const cancelResearch = (jobId: string) =>
+  api(`/api/auspex/research/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+
+interface RunningJob { job_id: string; chat_id: number | null; query?: string }
+
 /** Streams a deep research run: stage lines, report text as it's written, then the final report. */
 export async function* streamResearch(
   q: { chatId: number; message: string; topic: string; mode: ResearchMode; includeCharts: boolean },
   signal: AbortSignal,
+  onJob?: (jobId: string) => void,
 ): AsyncGenerator<ResearchUpdate> {
-  const res = await fetch('/api/auspex/research', {
+  let res = await fetch('/api/auspex/research', {
     method: 'POST',
     credentials: 'same-origin',
     signal,
@@ -134,6 +141,25 @@ export async function* streamResearch(
   // stream drops before it ends, the job is followed by polling its status.
   let jobId: string | null = null;
   let finished = false;
+  // One run per user: the server refuses a second one with 409 and names the
+  // run already going. In this conversation, follow it; elsewhere, say where.
+  if (res.status === 409) {
+    let running: RunningJob | null = null;
+    try {
+      const d = (await res.json())?.detail;
+      if (d && typeof d === 'object' && typeof d.job_id === 'string') running = d as RunningJob;
+    } catch {
+      // fall through to the generic message
+    }
+    if (!running || running.chat_id !== q.chatId) {
+      const what = running?.query ? ` ("${running.query.slice(0, 80)}")` : '';
+      throw new ApiError(`You already have a research run going${what}. Wait for it to finish; its report is saved to the conversation it was started in.`, 409);
+    }
+    jobId = running.job_id;
+    onJob?.(jobId);
+    yield { stage: 'searching', status: 'running', detail: 'A research run is already going in this conversation; following it…' };
+    res = await fetch(`/api/auspex/research/jobs/${encodeURIComponent(jobId)}/events`, { credentials: 'same-origin', signal, headers: { Accept: 'text/event-stream' } });
+  }
   try {
     for await (const e of events(res)) {
       if (typeof e.error === 'string') {
@@ -143,6 +169,7 @@ export async function* streamResearch(
       const stage = typeof e.stage === 'string' ? e.stage : undefined;
       if (stage === 'job' && typeof e.job_id === 'string') {
         jobId = e.job_id;
+        onJob?.(jobId);
         continue;
       }
       if (stage === 'complete' && typeof e.report === 'string') {

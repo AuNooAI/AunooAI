@@ -2219,7 +2219,10 @@ SAVINGS: ${tokenSavings.toLocaleString()} tokens (${percentSavings}%)`;
 
         this.researchInProgress = true;
         this.currentResearchJobId = null;
+        this.researchStopRequested = false;
         this.addMessage(query, true);
+        const userMessageEl = this.elements.messages.lastElementChild;
+        let followExisting = false;
 
         // Create research progress element
         const progressElement = this.createResearchProgressElement();
@@ -2255,6 +2258,26 @@ SAVINGS: ${tokenSavings.toLocaleString()} tokens (${percentSavings}%)`;
                     config: researchConfig
                 })
             });
+
+            if (response.status === 409) {
+                // One run per user: the server names the run already going.
+                // In this chat, follow it; elsewhere, say so.
+                let running = null;
+                try {
+                    const d = (await response.json()).detail;
+                    if (d && typeof d === 'object' && d.job_id) running = d;
+                } catch (e) {
+                    // fall through to the generic message
+                }
+                if (running && running.chat_id === this.currentChatId) {
+                    progressElement.remove();
+                    if (userMessageEl && userMessageEl.parentNode) userMessageEl.remove();
+                    followExisting = true;
+                    this.showNotification('A research run is already going in this chat; showing it', 'info');
+                    return;
+                }
+                throw Object.assign(new Error('You already have a research run going in another conversation. Wait for it to finish; its report is saved there.'), { isResearchError: true });
+            }
 
             if (!response.ok) {
                 // Try to get detailed error from response
@@ -2306,12 +2329,44 @@ SAVINGS: ${tokenSavings.toLocaleString()} tokens (${percentSavings}%)`;
             }
 
         } catch (error) {
-            console.error('Deep research error:', error);
-            this.updateResearchProgress(progressElement, 'error', error.message, 0);
-            this.showNotification(`Research failed: ${error.message}`, 'error');
+            if (this.researchStopRequested) {
+                this.updateResearchProgress(progressElement, 'error', 'Research stopped.', 0);
+                this.showNotification('Research stopped', 'info');
+            } else {
+                console.error('Deep research error:', error);
+                this.updateResearchProgress(progressElement, 'error', error.message, 0);
+                this.showNotification(`Research failed: ${error.message}`, 'error');
+            }
         } finally {
             this.researchInProgress = false;
             this.currentResearchJobId = null;
+            this.researchStopRequested = false;
+        }
+        if (followExisting) {
+            await this.resumeResearchForChat(this.currentChatId);
+        }
+    }
+
+    // Stop the research run on the server. Closing the stream alone would
+    // leave it running, and the server allows one run per user.
+    async stopResearch(button) {
+        const jobId = this.currentResearchJobId;
+        if (!jobId || this.researchStopRequested) return;
+        this.researchStopRequested = true;
+        if (button) {
+            button.disabled = true;
+            button.textContent = 'Stopping…';
+        }
+        try {
+            const r = await fetch(`/api/auspex/research/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', credentials: 'same-origin' });
+            if (!r.ok) throw new Error(`Server error: ${r.status}`);
+        } catch (e) {
+            this.researchStopRequested = false;
+            if (button) {
+                button.disabled = false;
+                button.textContent = 'Stop';
+            }
+            this.showNotification(`Could not stop the research run: ${e.message}`, 'error');
         }
     }
 
@@ -2369,6 +2424,7 @@ SAVINGS: ${tokenSavings.toLocaleString()} tokens (${percentSavings}%)`;
         const job = jobs[jobs.length - 1];
         this.researchInProgress = true;
         this.currentResearchJobId = job.job_id;
+        this.researchStopRequested = false;
         const progressElement = this.createResearchProgressElement();
         this.elements.messages.appendChild(progressElement);
         this.elements.messages.scrollTop = this.elements.messages.scrollHeight;
@@ -2395,11 +2451,16 @@ SAVINGS: ${tokenSavings.toLocaleString()} tokens (${percentSavings}%)`;
                 localStorage.setItem(this.storageKeys.previousResearch, finalReport);
             }
         } catch (error) {
-            console.error('Could not follow the research run:', error);
-            this.updateResearchProgress(progressElement, 'error', error.message, 0);
+            if (this.researchStopRequested) {
+                this.updateResearchProgress(progressElement, 'error', 'Research stopped.', 0);
+            } else {
+                console.error('Could not follow the research run:', error);
+                this.updateResearchProgress(progressElement, 'error', error.message, 0);
+            }
         } finally {
             this.researchInProgress = false;
             this.currentResearchJobId = null;
+            this.researchStopRequested = false;
         }
     }
 
@@ -2555,6 +2616,7 @@ SAVINGS: ${tokenSavings.toLocaleString()} tokens (${percentSavings}%)`;
                     <h6 class="mb-0" style="color: #111827;">Deep Research in Progress</h6>
                     <small style="color: #6b7280;">Analyzing sources and synthesizing findings...</small>
                 </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary ms-auto research-stop-btn" title="Stop this research run">Stop</button>
             </div>
 
             <div class="research-stages">
@@ -2608,6 +2670,9 @@ SAVINGS: ${tokenSavings.toLocaleString()} tokens (${percentSavings}%)`;
             </div>
         `;
 
+        const stopBtn = container.querySelector('.research-stop-btn');
+        if (stopBtn) stopBtn.addEventListener('click', () => this.stopResearch(stopBtn));
+
         return container;
     }
 
@@ -2622,6 +2687,8 @@ SAVINGS: ${tokenSavings.toLocaleString()} tokens (${percentSavings}%)`;
 
         // Handle error state
         if (stage === 'error') {
+            const stopBtn = element.querySelector('.research-stop-btn');
+            if (stopBtn) stopBtn.remove();
             const statusDiv = element.querySelector('.research-status');
             if (statusDiv) {
                 statusDiv.style.background = 'rgba(220, 53, 69, 0.15)';

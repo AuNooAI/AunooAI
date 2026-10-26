@@ -9,7 +9,7 @@ import { Disclosure } from '../../anticipate/components/Disclosure';
 import { api, errorText } from '../api';
 import { Markdown } from '../Markdown';
 import {
-  ALL_TOPICS, createSession, deleteSession, listSessions, loadMessages, streamChat, streamResearch, summarise,
+  ALL_TOPICS, cancelResearch, createSession, deleteSession, listSessions, loadMessages, streamChat, streamResearch, summarise,
   type Insights, type ModelInfo, type ResearchMode, type Session,
 } from './api';
 import { ChartView } from './ChartView';
@@ -177,6 +177,8 @@ export default function AuspexPanel({ open, onOpenChange, notify, request }: Aus
   const [summarising, setSummarising] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // The research run this panel is following, so Stop can end it on the server
+  const researchJob = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   // A question to send once the requested topic is in place
   const pendingSend = useRef<{ query: string; topic: string } | null>(null);
@@ -225,6 +227,14 @@ export default function AuspexPanel({ open, onOpenChange, notify, request }: Aus
     setInsights(null);
   };
 
+  // Stop ends the research run on the server too. Switching or starting a
+  // chat only stops following it, and the run still saves its report.
+  const stop = () => {
+    const j = researchJob.current;
+    if (j) void cancelResearch(j).catch(() => undefined);
+    abort.current?.abort();
+  };
+
   const patchMsg = (id: string, fn: (m: Msg) => Msg) => setMessages((ms) => ms.map((m) => (m.id === id ? fn(m) : m)));
 
   const send = async (text?: string) => {
@@ -249,7 +259,7 @@ export default function AuspexPanel({ open, onOpenChange, notify, request }: Aus
           ctrl.signal,
         )) patchMsg(aid, (m) => ({ ...m, content: m.content + chunk }));
       } else {
-        for await (const u of streamResearch({ chatId: id, message, topic: s.topic, mode: s.research, includeCharts: s.charts }, ctrl.signal)) {
+        for await (const u of streamResearch({ chatId: id, message, topic: s.topic, mode: s.research, includeCharts: s.charts }, ctrl.signal, (j) => { researchJob.current = j; })) {
           if (u.report !== undefined) patchMsg(aid, (m) => ({ ...m, content: u.report!, status: undefined }));
           else if (u.text) patchMsg(aid, (m) => ({ ...m, content: m.content + u.text }));
           else if (u.detail) patchMsg(aid, (m) => ({ ...m, status: u.detail }));
@@ -262,6 +272,7 @@ export default function AuspexPanel({ open, onOpenChange, notify, request }: Aus
     } finally {
       setBusy(false);
       abort.current = null;
+      researchJob.current = null;
       void refreshSessions();
     }
   };
@@ -439,7 +450,7 @@ export default function AuspexPanel({ open, onOpenChange, notify, request }: Aus
             <Stack direction="row" justify="between" gap="sm">
               <Text variant="caption">{s.research === 'off' ? `Cites up to ${s.cited} articles · Enter to send` : 'Deep research takes a few minutes'}</Text>
               {busy ? (
-                <Button variant="secondary" iconStart={<Icon name="Pause" size="sm" />} onClick={() => abort.current?.abort()}>Stop</Button>
+                <Button variant="secondary" iconStart={<Icon name="Pause" size="sm" />} onClick={stop}>Stop</Button>
               ) : (
                 <Button iconStart={<Icon name="ArrowUp" size="sm" />} disabled={!input.trim() || !s.model} onClick={() => void send()}>{s.research === 'off' ? 'Send' : 'Research'}</Button>
               )}
