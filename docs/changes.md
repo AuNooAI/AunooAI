@@ -1,3 +1,69 @@
+## 2026-10-26 — Deep research: Stop ends the run, and one run per user (bugfixing, dalet, jabra, peri, wileytest)
+
+### Goal
+
+Oliver asked us to try Google's Elephant-Goldfish (EGM) spec-review plugin on a real spec. We ran it on `docs/AUSPEX_RESEARCH_JOBS_SPEC.md`, and he asked us to build the two fixes it found. Since 16 Oct, deep research runs as a server-side job so that a dropped connection no longer kills it. That change had two side effects nobody had noticed:
+
+- **Stop no longer stopped anything.** Pressing Stop only stopped the browser following the run. The run went on making paid model calls for 10 to 20 minutes and saved a report the user had abandoned.
+- **Nothing limited runs per user.** A reload, a second tab, or Stop followed by a new question each left an earlier paid run going. Before 16 Oct the open page stopped this; after it, nothing did.
+
+### The EGM plugin
+
+- Installed at user scope as `egm@egm` (Apache-2.0, files under `/root/.claude/plugins/cache/egm/egm/0.1.0/`).
+- Its skills are marked user-only, so Claude cannot start them directly. A new user skill, `/goldfish [mode] <path>` (`~/.claude/skills/goldfish/SKILL.md`), reads the plugin's instructions and follows them. The default mode is `review`; the others are `loop`, `brainstorm`, `draft`, `drift`, `resolve` and `bootstrap`.
+- We ran review stages 5 to 8 (`96cb0813`, reports in `docs/egm-review/auspex-research-jobs/`). The plugin's own reviewers only load after a Claude Code restart, so this run used stand-ins that could read CLAUDE.md, and the review was not fully independent.
+- Stage 8 cut about 35 proposed fixes down to the two below and a few one-sentence spec edits. It turned down moving the job's database writes off the event loop, because `BackgroundTaskManager` makes the same synchronous writes for every other task.
+
+### Fix: Stop ends the run (`9f0994e9`)
+
+- **New endpoint** `POST /api/auspex/research/jobs/{id}/cancel`. Only the user who started the run, or an admin, can stop it. The job ends `cancelled` with "Stopped by the user.", and stopping a finished job changes nothing.
+- **Edge case:** if a job's task is cancelled before it starts, Python never enters the task, so its cancel handler never runs and the job would have stayed `pending` for good. A `stop_requested` flag, checked first thing in `_run`, ends it as `cancelled` instead.
+- **Explore panel** (`ui-next/src/shell/auspex/`): Stop now calls the endpoint. Switching chats or starting a new one still only stops following, so the report is still saved.
+- **Floating chat** (`static/js/auspex-chat.js`): its progress panel had no Stop button at all, so we added one. Without it, the new limit would have left those users waiting up to 20 minutes.
+
+### Fix: one run per user (`9f0994e9`)
+
+- `POST /api/auspex/research` answers 409 when the user already has a run going. The reply names that run: `job_id`, `chat_id`, `query` and `started_at`.
+- The check and the job start have no `await` between them, so two requests at once cannot both get through.
+- Both chat UIs handle the 409. If the run is in the same chat, they follow it. If it is in another chat, they say a run is going and that its report will be saved in that chat.
+
+### Spec (`9fda41f2`)
+
+`docs/AUSPEX_RESEARCH_JOBS_SPEC.md` now covers the cancel endpoint and the 409. It also gives:
+
+- the two final events every stream ends with
+- what a clean shutdown and a hard kill each leave behind
+- what the status endpoint returns once a job has left memory
+- why research did not reuse `BackgroundTaskManager` or `detection_jobs.py`
+- that the job registry works in one process only (every site runs one)
+
+### Tests
+
+Six new tests, for 18 in all, all passing (`tests/test_auspex_research_jobs.py`, `tests/test_auspex_research_routes.py`):
+
+- cancel while the job is running
+- cancel before its task starts
+- cancel after it has finished
+- a second run is refused with 409, while another user is not blocked
+- cancel, then a new run, with the owner check (another user gets 403)
+- an unknown job gets 404
+
+The `9f0994e9` commit message says seven new tests; it was six.
+
+Starlette's TestClient reads whole responses, so a test that holds a stream open blocks. The route tests start held runs on the app's own event loop through `client.portal.call`.
+
+### Deployment
+
+- **Which sites:** only five sites have the research-job code: bugfixing, dalet, jabra, peri and wileytest. Other active sites, such as sunstar, oviva and panaya, still use the old flow, where Stop already ends the run.
+- **Backend files:** we copied the three changed files (`auspex_research_jobs.py`, `auspex_routes.py`, `auspex-chat.js`) to the four other sites, after checking that each site's copies matched HEAD. Backups are in `/home/orochford/tenants/<site>-bak-20261026-researchcancel`.
+- **Explore panel:** a full rebuild renames most of the bundle's files, because the content hashes change along a shared chunk. bugfixing got a real rebuild (`AuspexPanel-DK7y1xUP.js`). For the other four, we built the new panel chunk in a scratch copy, pointed its imports at each site's existing file names (all of which matched), and copied it over `AuspexPanel-Bl647mRV.js`.
+- **The bugfixing bundle** also contains other sessions' uncommitted `ui-next` work, so we did not commit it. The live site already serves it.
+- **Restarts:** every site restarted through `scripts/restart_when_quiet.sh`. bugfixing and wileytest each waited for an ingest to finish first. Times: dalet 15:14, bugfixing 15:16, jabra 15:15, peri 15:19, wileytest 15:19. jabra restarted a second time at 15:19:41, which this session did not ask for.
+- **Checks after the restarts:**
+  - The cancel route answers on all five sites: logged out, it redirects to sign-in, and a made-up path gets a 404.
+  - No errors on any site since its restart.
+  - bugfixing's 74 errors all came from the old process timing out at shutdown.
+
 ## 2026-10-26 — Paid API calls and payments made safer: a shared limit on every paid call, an AI spend alert, Stripe off the trial sites, Bright Data web search on every site
 
 ### Goal
