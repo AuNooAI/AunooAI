@@ -1,9 +1,10 @@
 # Spec: detecting seeded Reddit posts in market topics
 
-Status: revision 2, 26 October 2026. Owner: Oliver Rochford.
-Revision 2 applies the Elephant-Goldfish review in `docs/egm-review/reddit-seeding-detection/` and the
-owner's decisions on it (section 11 lists what changed).
-Scope: the monolith (this repository, the per-customer AunooAI app), market topics only, Reddit only.
+Status: revision 3, 26 October 2026. Owner: Oliver Rochford.
+Revision 2 applied the Elephant-Goldfish review in `docs/egm-review/reddit-seeding-detection/` and the
+owner's decisions on it. Revision 3 widens the scope from one market topic to four watched themes,
+collected from named subreddits, on two sites. Section 10 lists what changed in each revision.
+Scope: the monolith (this repository, the per-customer AunooAI app), Reddit only.
 
 ## 1. What this is for
 
@@ -21,6 +22,12 @@ On 26 October an analyst found such a group by hand (section 3.1). Two things ha
    Platform Adoption Challenges" (shown in the analyst's briefing as Theme 7) and treated them as real
    practitioner questions.
 
+Revision 3 widens what the detector watches. A campaign that avoids our search keywords is never
+collected, and so never judged. The detector therefore watches four **themes**: AI SOC, AI security
+operations, AI security, and agentic security. Each theme has a list of subreddits and phrases (6.13),
+and its posts are collected from those subreddits directly (6.14). Accounts flagged on one site are
+shared with the other (6.15).
+
 ## 2. Goals and non-goals
 
 Goals:
@@ -30,6 +37,9 @@ Goals:
   produced Theme 7.
 - Show admins the evidence for each group, so nobody rebuilds it by hand.
 - List published market pieces that cited posts which were later excluded.
+- Watch the four themes in their main subreddits, not only the posts our market keywords happen to
+  find.
+- Mark posts by accounts flagged on another site.
 
 Non-goals for this release:
 
@@ -42,7 +52,9 @@ Non-goals for this release:
 - An MCP tool. The MCP layer (`app/mcp_access/`) has no admin-only access, and the data is admin-only
   (section 6.11). The tool follows once admin scoping exists.
 - saas, our separate SaaS product and repository. Its clustering pass needs its own Reddit-aware fix.
-- Detection across markets or across customer sites.
+- Pooling posts from different sites into one detection run. Each site detects over its own posts.
+  Only the list of flagged accounts is shared (6.15).
+- Themes beyond the four named here. The design allows more, but each needs its own measurement.
 
 ## 3. Background
 
@@ -95,7 +107,16 @@ got a vendor link, and "Mate" alone never matched. This spec leaves `attribute_v
 because short names would change vendor counts on every market page. The detector does its own
 short-name matching (section 6.3).
 
-### 3.4 Where Theme 7 came from
+### 3.4 Why the market topic's Reddit coverage is too narrow
+
+The topic's Reddit posts come from keyword searches. 568 of the 593 Reddit posts on bugfixing came
+through Xpoz keyword searches made by the topic's keyword groups (`keyword_groups` 17 and 440). So the
+detector sees only posts that contain one of the topic's keywords. The topic's most frequent subreddits
+are job boards: r/jobboardsearch has 37 posts, r/securitycareeradvice 18 and r/secopsdaily 16. The
+subreddits where the Mate group posted barely show up: r/asknetsec has 9 posts, r/cybersecurity 9,
+r/information_security 5 and r/infosec 5.
+
+### 3.5 Where Theme 7 came from
 
 The subject "AI SOC Platform Adoption Challenges" is stored in `bw_market_topics`. It was written by
 `app/services/market_topics.py`, which runs daily from `market_monitor.tick()` through `_refresh_topics`.
@@ -167,6 +188,12 @@ throwaway scripts into a permanent one.
    groups, and both are the known ones (Mate: 6 authors, 7 seed posts; August: 3 authors, 4 seed posts).
    Both grade probable. No other group forms, so there is nothing graded possible.
 
+9. **Subreddit volume and Reddit's rate limit.** We fetched r/cybersecurity's free RSS feed for new
+   posts: 100 posts covering about four days, so roughly 25 new posts a day. The next two requests,
+   five seconds apart, were refused with HTTP 429 (too many requests). Every site on this host shares
+   one address, and `HostGuard` pauses reddit.com for all of them after a 429. So the free feeds cannot
+   carry daily collection from 16 subreddits on two sites, and collection goes through Xpoz (6.14).
+
 These numbers cover two known groups in one market, and the chance rates rest on only 68 dated authors.
 Section 8 explains how the thresholds are checked against every market before anything is excluded.
 
@@ -202,9 +229,13 @@ exclusion state on its market row, and admins' dismissals.
 
 ### 6.2 Inputs
 
-- **Topic:** `market_corpus.market_topic_name(market)`.
-- **Posts:** `articles` rows where `topic` is that name and `social_meta->>'platform' = 'reddit'`, with a
-  market row in `bw_market_articles` for this market. Rows that `article_visibility.decision_sql` hides
+A run covers one **scope**: one market plus the themes mapped to it (6.13).
+
+- **Topics:** `market_corpus.market_topic_name(market)`, plus each mapped theme's topic.
+- **Posts:** `articles` rows where `topic` is one of those names and `social_meta->>'platform' =
+  'reddit'`. A post does not need a market row to be detected. It does need one to be excluded (6.8).
+  Theme posts that mention the market's vendors or phrases get a market row through the normal term scan
+  (`market_corpus.scan`), which matches every article on the site whatever its topic. Rows that `article_visibility.decision_sql` hides
   (rejected ingests) are left out. Rows already excluded *for another reason* (`review_verdict =
   'excluded'` and `review_kind <> 'seeding'`) are left out too. Rows excluded for seeding stay in, so a
   later run can confirm or restore them.
@@ -340,7 +371,8 @@ beneficiary (6.11).
 
 ### 6.8 What a grade does
 
-**Probable groups.** The detector writes to each seed post's market row in `bw_market_articles`:
+**Probable groups.** The detector writes to each seed post's market row in `bw_market_articles`. A seed
+post with no market row is only reported on the panel, because no market reader shows it:
 
 - `review_verdict = 'excluded'`
 - `review_kind = 'seeding'`
@@ -348,7 +380,7 @@ beneficiary (6.11).
 - `review_check.seeding = {group_key, grade, run_at, prior_verdict, prior_kind, prior_reason}`
 
 Before the first write it saves the row's previous verdict, kind and reason in `review_check.seeding`, so
-they can be put back. Through `market_corpus.articles()` and the other readers in 3.4, this takes the
+they can be put back. Through `market_corpus.articles()` and the other readers in 3.5, this takes the
 posts out of topics, themes, reports, metrics, findings and the briefing in one step.
 
 **Possible groups.** No change to any row. They appear on the panel only.
@@ -443,6 +475,105 @@ One run over 487 posts compares about 106,000 pairs of word sets, which takes se
 in the window (`SEEDING_MAX_POSTS`), the run skips the copy check, logs a warning, and records the skip in
 the run row. A blocking index (MinHash) is a release 2 item.
 
+### 6.13 Themes
+
+A theme is a named set of subreddits and phrases on one site, mapped to that site's market. There are
+four themes, on two sites.
+
+| Site | Theme | Mapped market |
+|---|---|---|
+| bugfixing | AI SOC | 2, AI in the SOC |
+| bugfixing | AI security operations | 2, AI in the SOC |
+| aisecurity (aisecwire.com) | AI security | 1, AI Security |
+| aisecurity | Agentic security | 1, AI Security |
+
+**Security subreddits** (all four themes): r/AskNetsec, r/cybersecurity, r/Information_Security,
+r/Infosec, r/netsec, r/ciso, r/sysadmin, r/SecOpsDaily, r/blueteamsec, r/dfir, r/opsec,
+r/ComputerSecurity, r/cybersecurity_help.
+
+**AI subreddits** (AI security and agentic security only): r/AI_Agents, r/mcp, r/LocalLLaMA.
+
+**Phrases.** These are matched case-insensitively on word boundaries against the title and body:
+
+- AI SOC: "AI SOC", "agentic SOC", "autonomous SOC", "AI SOC analyst", "SOC automation", "AI triage",
+  "alert triage", "SOAR".
+- AI security operations: "AI security operations", "AI for security operations", "AI SecOps",
+  "agentic security operations", "AI detection engineering", "AI threat hunting".
+- AI security: "AI security", "LLM security", "prompt injection", "AI red team", "AI firewall",
+  "AI guardrails", "model security", "shadow AI", "AI governance", "AI-SPM".
+- Agentic security: "agentic security", "agent security", "AI agent security", "MCP security",
+  "MCP server", "tool poisoning", "agent identity", "non-human identity".
+
+A post belongs to a theme if it is in one of the theme's subreddits and either contains one of the
+theme's phrases or names a vendor of the mapped market (6.3). In the AI subreddits, an AI security or
+agentic security post also needs a security word ("security", "attack", "vulnerability", "exploit",
+"injection", "breach", "malicious"), because nearly every post there is about AI agents.
+
+Each theme is stored as a keyword group (`keyword_groups`), with:
+
+- `topic` = "Reddit Watch: <theme>";
+- `providers` = `["xpoz"]` and `social_platforms` = `["reddit"]`;
+- the phrases as its keywords;
+- the subreddit list in a new `subreddits` column (JSONB);
+- a new `theme_market_id` column naming the mapped market.
+
+This reuses the existing collection, deduplication, ingest and relevance path.
+
+### 6.14 Collecting Reddit by theme
+
+The free RSS feeds are ruled out by the rate limit (4.9). Xpoz offers two routes:
+
+- **A:** `reddit.search_posts(query=<phrase>, subreddit=<name>, start_date, end_date)`, one search per
+  phrase per subreddit.
+- **B:** `reddit.get_subreddit_with_posts(<name>)`, one call per subreddit, which returns its recent
+  posts. The phrase and vendor filter then runs locally.
+
+Route A costs phrases × subreddits searches. For the AI security theme that is 10 phrases × 16
+subreddits = 160 searches, or 320 credits a day at 2 credits each. Route B costs 16 calls a day per
+site if each call returns at least a day of posts. Before building, implementation step 11 measures
+both routes on three subreddits for one day: how many posts each returns, how many pass the theme
+filter, and what each costs. Route B is the default if it returns at least 24 hours of posts for
+r/cybersecurity. Otherwise route A is used for the subreddits where B falls short.
+
+Either way:
+
+- **Budget.** Reddit is added to `xpoz_budget.BUDGETED` with a daily cap per site
+  (`XPOZ_REDDIT_DAILY_CREDITS`, default 100). Theme collection stops for the day when the cap is
+  reached, and records the stop as a partial run.
+- **Kept posts.** Only posts that pass the theme filter in 6.13 are kept. Posts that fail it are
+  counted in the run diagnostics and discarded.
+- **Upvotes.** Xpoz returns `score`, which the existing `_map_reddit` writes to `social_meta.likes`, so
+  P5 has data for theme posts.
+- **Overlap with the market topic.** A post already stored under the market topic is not stored again,
+  because the existing deduplication on URL handles it. The detector reads both topics, so it sees the
+  post once.
+
+### 6.15 Sharing flagged accounts across sites
+
+Each site has its own database, so an account flagged on bugfixing is unknown to the AI security site.
+The two themes overlap, and a campaign can post into both.
+
+A shared SQLite file, `/home/orochford/tenants/_shared/seeding_accounts.sqlite`, holds one row per
+flagged account per site:
+
+- `platform`, `handle_canonical`, `site`
+- `market_id`, `group_key`, `grade`
+- `flagged_at`, `cleared_at`
+
+It follows the shared collector ledger (`app/services/shared_ledger.py`) for location, locking and
+permissions. The directory must be mode 0777 with no sticky bit, because monolith sites run as
+`orochford` and saas as `root`.
+
+- When a site excludes a group (6.8), it writes the group's authors with grade probable.
+- When a group is dismissed or its posts are restored, the site sets `cleared_at`.
+- On each run, a site reads rows from other sites where `cleared_at` is empty. It then sets
+  `review_check.seeding_author_elsewhere = {site, group_key, flagged_at}` on posts by those accounts.
+- This mark is evidence on the panel. It does not count towards the grade and never excludes a post,
+  because the other site's group is not in this site's data to check.
+
+Only handles, sites and group keys are shared, never post text, so no customer's content crosses into
+another customer's site.
+
 ## 7. Risks
 
 | Risk | Mitigation |
@@ -454,7 +585,11 @@ the run row. A blocking index (MinHash) is a release 2 item.
 | Paraphrased copies get past word overlap | The sweep records embedding cosine for comparison. Embeddings are a release 2 candidate (section 5). |
 | The 1,000-character body hides differences or phrases past that point | Accepted for release 1. The copies found so far differ in their first 1,000 characters. |
 | Xpoz spend grows with markets | At most 25 lookups (50 credits) per market per day, logged in the shared ledger. Accounts found are stored, so a second lookup is rare. |
-| Scale: all-pairs comparison | Bounded by `SEEDING_MAX_POSTS`, then skipped with a warning (6.12). |
+| Scale: all-pairs comparison | Bounded by `SEEDING_MAX_POSTS`, then skipped with a warning (6.12). Theme collection keeps only filtered posts. At about 25 new posts a day in the busiest subreddit, the filtered volume should stay well under the bound. The run row records the count. |
+| Theme collection costs more than expected | A daily credit cap per site (6.14). Step 11 measures the cost before any theme collects. |
+| Theme phrases pull in noise ("SOAR" in r/sysadmin, "MCP server" in r/LocalLLaMA) | The sweep (step 6) and the first week of theme runs report filter pass rates per phrase and per subreddit. Phrases that mostly pass off-topic posts are removed. |
+| The shared account file links two customers' data | Only handles, site names and group keys are shared, never post text. A flag from another site is evidence only. |
+| A popular subreddit bans or restricts posts | The collector records zero posts for that subreddit, and source health shows it. |
 | Restoring a post overwrites a verdict a reviewer set after the exclusion | Restore only touches rows whose `review_kind` is still `seeding`. |
 
 ## 8. How we will know it works
@@ -484,8 +619,25 @@ the run row. A blocking index (MinHash) is a release 2 item.
 3. Is 90 days the right window? A campaign whose copies are further apart would be missed.
 4. Should the August group's pattern (copies with no vendor) be reported differently, since nobody is
    named as gaining from it?
+5. Should r/netsecstudents and r/AutoGPT join the security list? The Mate group posted in both, but
+   they are not in the agreed list.
+6. Should a flag from another site count towards the grade once the sweep shows how often flagged
+   accounts reappear across sites?
 
-## 10. Changes in revision 2
+## 10. Changes
+
+### Revision 3
+
+- The detector covers four themes (AI SOC, AI security operations, AI security, agentic security) on
+  two sites, each with named subreddits and phrases (6.13).
+- Themes are collected from their subreddits through Xpoz, with the route chosen by measurement and a
+  daily credit cap. The free RSS feeds were ruled out by Reddit's rate limit (4.9, 6.14).
+- A run covers a market plus its mapped themes (6.2). Posts without a market row are reported but not
+  excluded (6.8).
+- Flagged accounts are shared between sites through a shared SQLite file, as evidence only (6.15).
+- Short vendor names that are common words in the topic are dropped (6.3, 4.7).
+
+### Revision 2
 
 From the review and the owner's decisions:
 
@@ -645,9 +797,68 @@ as one sentence. If the count is zero, render nothing.
 
 Check: a briefing generated for bugfixing market 2 over October states the count.
 
-### Step 10: documentation
+### Step 10: documentation (see also steps 11–14)
 
 Add an entry to `docs/changes.md`. The panel's help text, inside `SeedingPanel`, says what each signal
 measures and that the panel shows coordination patterns, not who wrote the posts.
 
 Check: the entry exists, and the help text names every signal in 6.5 and 6.6.
+
+### Steps 11–14: widen to themes
+
+These steps can start once step 5 is in place. Theme posts take part in detection only after step 13,
+and the sweep in step 6 is re-run once they are flowing, before `SEEDING_WRITE` is turned on for theme
+posts.
+
+#### Step 11: measure the collection route
+
+Add `scripts/reddit_theme_route_probe.py`. For r/cybersecurity, r/AskNetsec and r/AI_Agents, it runs
+route A (with three phrases) and route B (6.14) once each, through the existing Xpoz guard. It prints:
+
+- posts returned and the time span they cover;
+- posts that pass the theme filter;
+- credits charged.
+
+The probe costs at most 30 credits. Record the result in section 6.14 and choose the route.
+
+Check: the result and the chosen route are written into 6.14.
+
+#### Step 12: theme storage and the theme filter
+
+- **Migration `mm_043`:** add `subreddits JSONB` and `theme_market_id INTEGER` to `keyword_groups`.
+- **Theme groups:** add `scripts/seed_reddit_themes.py`, which inserts the four keyword groups in 6.13 on
+  the site it runs from (two per site). Their `is_active` starts false.
+- **Filter:** add `theme_filter(post, theme, vendor_matchers)` to `app/services/market_seeding.py`,
+  implementing the membership rule in 6.13. Unit tests cover the phrase match, the vendor match, and the
+  extra security word in AI subreddits.
+
+Check: the migration applies on both sites, and each site has its two theme groups.
+
+#### Step 13: theme collection
+
+- **Collector:** in `app/collectors/xpoz_collector.py`, when the keyword group has `subreddits`, collect
+  Reddit with the route chosen in step 11, keep only posts that pass `theme_filter`, and record discarded
+  counts in the run diagnostics.
+- **Budget:** add Reddit to `xpoz_budget.BUDGETED`, with `XPOZ_REDDIT_DAILY_CREDITS`.
+- **Detection scope:** extend `load_posts` (step 5) to read the mapped themes' topics.
+- **Rollout:** turn on the theme groups on bugfixing, then on aisecurity after one day of runs.
+
+Check: after one day, each theme topic holds posts from its subreddits, the credits charged are within
+the cap, and the next seeding run's `posts_scanned` includes them.
+
+#### Step 14: shared flagged-account list
+
+Add `app/services/seeding_shared.py`. It follows `shared_ledger.py` for the path
+(`AUNOO_SHARED_SEEDING_PATH`, default `/home/orochford/tenants/_shared/seeding_accounts.sqlite`), the
+directory mode and locking. It provides:
+
+- `flag_accounts(site, market_id, group_key, grade, handles)`;
+- `clear_accounts(site, group_key)`;
+- `flagged_elsewhere(site, handles)`.
+
+Call the first two from `apply_exclusions`, `restore_posts` and `dismiss_group`. Call the third from
+`run_seeding_detection` to set `review_check.seeding_author_elsewhere` (6.15).
+
+Check: a group excluded on bugfixing marks posts by its authors on aisecurity on that site's next run,
+and dismissing it on bugfixing clears the mark.
+
