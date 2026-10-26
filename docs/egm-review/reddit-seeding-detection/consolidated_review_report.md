@@ -5,6 +5,21 @@ agent types were not registered in this session, so every reviewer was a general
 read only its persona, its standard and the spec. That instruction could not be enforced, so the review was
 not fully isolated. The spec has not been edited. The stage reports are in this folder.
 
+## Resolution (26 Oct 2026)
+
+The owner took all three recommendations, and amended the human-review rule. It now reads: keep human
+review to a minimum, as a last resort, or when it is truly necessary for data quality and reliability.
+Revision 2 of the spec applies every architecture change, wording fix and plan fix listed below.
+
+A simulation of the revised rules over the topic's last 90 days found two more defects, both fixed in
+revision 2:
+- **The August group never formed.** Two copy pairs shared only an author, so each pair had two authors.
+  Seed posts by one author are now linked.
+- **The most-named vendor in the Mate group is Dropzone or Prophet, not Mate.** The panel now shows
+  vendor counts and vendor swaps ("Torq → Mate"), never a single beneficiary.
+
+With both fixes, the rules produce exactly the two known groups, both graded probable.
+
 ## Verdict
 
 The detection method holds up. The way the spec acts on what it detects does not.
