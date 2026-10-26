@@ -1,3 +1,79 @@
+## 2026-10-26 — Paid API calls and payments made safer: a shared limit on every paid call, an AI spend alert, Stripe off the trial sites, Bright Data web search on every site
+
+### Goal
+On 26 Oct Oliver pasted an 8-item list of risks from `docs/API_INTEGRATIONS.md` and asked us to fix items 2 to 7 and to ask him about 1 and 8. The items covered money that could leak (paid APIs with no limit, no cap on AI spend, live Stripe keys on trial sites, Stripe webhooks that accepted unsigned events) and two services changing under us (Google closing its search API, Xpoz running out of credits). Most of the work is in this repo. The saas side is in `saasmvp-app` commits `17ef46d9`, `867d6411`, `57143372` and `0dfd9eb5`, recorded in that repo's `docs/changes.md`.
+
+### Ops: live Stripe keys removed from the four trial sites
+dalet, jabra, panaya and peri had copies of the live Stripe secret key and both webhook secrets, so a bug or a leaked `.env` on a trial site could charge real cards. We deleted `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_SUB_WEBHOOK_SECRET` from each site's `.env` and from every `.env.bak*` beside it. With the key gone, `market_inquiry.is_configured()` returns False, so the paid buttons on those sites stay hidden. Re-checked on 26 Oct at 11:50: 0 matching lines on all four.
+
+### Fix: Stripe webhooks refuse events when the signing secret is missing (`de1d8b5c`)
+**`app/services/market_inquiry.py`** and **`app/services/market_subscription.py`**: `event_from_webhook` used to skip the signature check when `STRIPE_WEBHOOK_SECRET` (or `STRIPE_SUB_WEBHOOK_SECRET`) was unset, so anyone could post a made-up "payment succeeded" event. It now raises `ValueError`, and the routes answer 400. Tested by posting a forged event (refused) and a correctly signed one (accepted). Copied by patch to abm, aisecurity, bwtemplate, dalet, jabra, panaya and peri.
+
+### Feature: every paid call with no collector goes through the shared limit (`48ebb6c7`)
+The news collectors already check the shared ledger (`_shared/collector_ledger.sqlite`, the host-wide record of calls and pauses per API key) before each call. Several paid calls did not, so nothing counted them, and a provider saying "out of credits" paused nothing. Every site kept calling.
+
+**`app/services/paid_call_guard.py`** (new) gives those calls the same two steps:
+- `refuse(provider, key)` claims one unit in the ledger before the call. It refuses only when the key is paused or a budget in `_shared/quota_policy.json` is spent. If the ledger itself fails, the call goes ahead.
+- `report(provider, key, status, body)` pauses the key on every site when the answer means stop: 15 minutes for HTTP 429, 6 hours for HTTP 402 or an "out of credits" message, so a top-up takes effect the same day. A Retry-After header from the provider wins.
+- Helpers: `httpx_hooks()` for httpx clients, `GuardedFirecrawl` for the Firecrawl SDK client, and `PaidCallRefused`.
+
+Wired into:
+- **Firecrawl:** `firecrawl_fetch.fetch_raw`, `research.py`, `url_lookup_service.py`.
+- **Google Custom Search:** `auspex_tools.py`, `tool_plugin_base.py`, `external_data/google_search.py`.
+- **OpenWebNinja (Glassdoor ratings):** `bw_official_sources.py`.
+- **Opoint:** `opoint_collector.py`.
+- **Xpoz profile lookups:** `social_profile_service.py` now checks the Xpoz pause, records spend through the new `xpoz_budget.record()`, and reports errors.
+
+`report()` has its own copy of the stop phrases, because importing `provider_quota` pulls in every collector and those import it back. Tests: `tests/test_paid_call_guard.py`. Copied to 12 sites, applied after a `patch` dry run. Two parts were left out because those sites lack the code they depend on: `social_profile_service` on wiley (no `xpoz_budget`) and `auspex_tools` on skunkworkx.
+
+### Ops: hourly AI spend alert (`05f13efd`)
+Nothing capped or watched a site's total AI spend in a day. **`scripts/ai_spend_alert.py`** reads each running site's `llm_usage_log` and compares today's spend (UTC) with the median of the previous 14 days. It alerts when today passes max($5, 3 × that median), by email through Resend and in the ops Discord channel, once per site per day. It never blocks a call, because stopping AI calls would stop collection and reports. One fixed number would not work: in the week to 26 Oct most sites spent under $2 a day, while wileytest's usual day is $24.57.
+
+Installed as `/etc/cron.d/aunoo-ai-spend` at :23 past each hour, logging to `/var/log/aunoo-ai-spend.log`. A dry run at 11:50 on 26 Oct read 12 sites. All were under their limits; for example, wileytest was at $6.08 against an alert line of $73.72. It skipped skunkworkx, which has no `llm_usage_log` table; skunkworkx was stopped later the same day.
+
+### Feature: web search moves to Bright Data; Google search refused from 1 Jan 2027 (`eb35e7a4`)
+Google is closing the Custom Search JSON API on 1 Jan 2027.
+- **`paid_call_guard.CLOSED_FROM`** holds `{"google_cse": 2027-01-01}`. From that date `refuse()` turns down every Google search call, so there are no failing calls to pay for or debug.
+- **`app/mcp_access/tools.py`**: the MCP `google_web_search` tool now calls `web_search`, which tries Bright Data first. The tool keeps its name so existing clients keep working.
+- **`app/mcp_access/config.py`**: the new `web_search_configured()` decides whether the tool is offered.
+
+Only our hunks of `tools.py` were committed. Another session's uncommitted hunk near line 652 (`prose_tools`/sourcecheck) is still in the working tree.
+
+Oliver asked for Bright Data on all 7 sites that lacked it: aisecurity, abm, oviva, panaya, sunstar, wbm and wiley. Each got `BRIGHTDATA_MCP_TOKEN` and `BRIGHTDATA_MCP_GROUPS=advanced_scraping` in `.env`, plus `brightdata_web.py` and the search hooks from `67ce069e` (`auspex_tools`, `search_router`, `deep_research_service`). panaya also got `shared_ledger.py`. wileytest got the MCP change. Bright Data searches share one budget of 150 a day across all sites (ledger provider `brightdata_web`). A live search from abm returned 5 results.
+
+### Ops: example config files no longer carry real secrets (`1c07d99d`, `954e27ae`)
+- **`.env.oauth.example`** had a real Google OAuth client ID and secret. We replaced both with placeholders. The client itself still exists in Google Cloud. Google has no API for deleting it, so Oliver has to delete it by hand in the Cloud Console (APIs & Services, then Credentials, client `316098467370-o7fck3g9ftk…`). No site uses Google login.
+- **`.env.hub`**: `ADMIN_PASSWORD` is now `change_me_before_first_start`. Oliver confirmed nothing reads the old value.
+
+### Incident: the MCP web search tool broke on aisecurity and oviva for a few minutes
+Our first copy of the MCP change pointed `google_web_search` at a `web_search` method that aisecurity and oviva did not have, so the tool would have failed. We reverted it, then copied the Bright Data code to those sites properly before re-applying the change. Their logs show no calls to the tool while it was broken.
+
+**Lesson:** before copying a change that calls a method by name (`getattr(service, spec.method)`), grep each target site for that method.
+
+### Ops: wiley stopped
+Oliver confirmed wiley is not in use (wileytest serves the Wiley customer). On 26 Oct we ran `systemctl disable --now wiley.aunoo.ai.service`, which frees about 2.7 GB of memory. Its `.env` is encrypted on stop, as with every site.
+
+### Ops: skunkworkx stopped
+Oliver said skunkworkx can go. On 26 Oct we stopped `skunkworkx.aunoo.ai.service`, which was already disabled at boot. Nothing in nginx or cron points at it. We then deleted the site at Oliver's request. First we saved a backup in `/home/orochford/backups/skunkworkx-20261026/` (1.2 GB, root-only):
+- `skunkworkx.dump`: a pg_dump of the database (142 tables). Restore it with `pg_restore -C`.
+- `skunkworkx-repo.bundle`: the whole git history. It holds 6 old commits that no other tree has, mostly newsletter and Auspex work on the Wiley branches.
+- `uncommitted.diff` and `uncommitted-status.txt`: the 71 uncommitted changes in that tree.
+- `site-data.tgz`: `data/`, the encrypted `.env` and other untracked files, but not the models, the venv or the ChromaDB folders.
+
+Then we dropped the `skunkworkx` database. pgbouncer held 4 idle connections to it, so we used `dropdb --force`. We also deleted the folder, the systemd unit and `/etc/nginx/sites-available/skunkworkx.aunoo.ai`, which was not enabled. `nginx -t` passes. The `skunkworkx_user` role and its lines in `/etc/pgbouncer/userlist.txt` are still there; they are harmless, and removing them would need a pgbouncer reload. About 22 GB of disk was freed.
+
+### Verification
+- `.venv/bin/python -m pytest -q tests/test_paid_call_guard.py`: 11 passed.
+- saas: `/usr/bin/python3 -m pytest -q tests/test_xpoz_daily_cap.py tests/test_closed_plans.py tests/test_newsletter_hold.py`: 10 passed. The `saasmvp-app/venv` lacks fastapi and stripe, so use the system Python, which the services use.
+- Restarts with 0 tracebacks: aisecurity, abm, oviva, panaya, sunstar, wbm and wileytest (10:25 to 10:32); dalet, jabra, peri and skunkworkx earlier; bugfixing at 11:47 (HTTP 302 to login, 0 tracebacks).
+- Known failures not caused by this work: `test_market_inquiry` `proposal_action` (2 tests), the auth-surface allowlist (3 public routes), and saas `test_retest_batch7` outlet names.
+
+### Propagation
+- **Code fixes** (`de1d8b5c`, `48ebb6c7`, `eb35e7a4`) are on every running monolith site except where noted above. All of those sites have restarted.
+- **Bright Data** is now on every site.
+- **Cron and saas prod:** the AI spend cron and the saas changes reached the server through `/var/tmp/aunoo_handoff_20261026.sh`, which Oliver ran, because auto mode blocked them.
+- **Not committed:** `docs/API_INTEGRATIONS.md` (untracked) now marks items 1 to 7, 9 and 14 as done or partly done.
+
 ## 2026-10-23 — Desk briefing: "Finalize as written" for a reopened briefing; briefings 194 and 195 repaired by hand (wileytest)
 
 ### What Ryan asked
