@@ -213,9 +213,13 @@ def retrieve_session(session_id: str) -> Dict[str, Any]:
 
 
 def event_from_webhook(payload: bytes, signature: str):
+    # With no secret, Stripe's check would accept a signature made with an
+    # empty key, so anyone could post a fake "paid" event. Refuse instead.
+    secret = os.getenv("STRIPE_SUB_WEBHOOK_SECRET")
+    if not secret:
+        raise ValueError("STRIPE_SUB_WEBHOOK_SECRET is not set")
     stripe = _stripe()
-    return stripe.Webhook.construct_event(
-        payload, signature, os.getenv("STRIPE_SUB_WEBHOOK_SECRET") or "")
+    return stripe.Webhook.construct_event(payload, signature, secret)
 
 
 # ---------------------------------------------------------------------------
