@@ -1107,3 +1107,74 @@ def _jev_about_brand(brand_topic: str, brand_context: str, title: str, body: str
     except Exception as e:  # noqa: BLE001 - the gate is an optimisation, never a blocker
         logger.debug(f"SocialEval Jev prefilter failed: {e}")
         return None
+
+
+# ---------------------------------------------------------------------------
+# Vendor posts: tone and role
+# ---------------------------------------------------------------------------
+# The market monitor stores each tracked vendor's own LinkedIn company-page
+# posts with news_source 'linkedin', which is not in SOCIAL_SOURCES, so the
+# social evaluator never saw them and the Social views showed no tone and no
+# author for any vendor post (jabra, 26 Oct 2026). Adding 'linkedin' to
+# SOCIAL_SOURCES would also rescore their relevance, which the market page and
+# the vendor-post check own. This pass fills only the two missing fields:
+#   - author_role is 'brand' without a model call, because every such post
+#     comes from the vendor's own page;
+#   - sentiment comes from the same model call the evaluator makes, with the
+#     brand-name gate off, since a vendor's post often never names itself.
+# A post the model does not answer keeps sentiment NULL and is retried on the
+# next sweep.
+
+VENDOR_POST_ROLE_REASON = "Posted by the company's own LinkedIn page"
+# Pinned, not SOCIAL_EVAL_MODEL: on jabra that is Haiku 4.5, which we avoid on cost.
+VENDOR_POST_TONE_MODEL = os.getenv("VENDOR_POST_TONE_MODEL", "bedrock-kimi-k2-5")
+
+
+async def score_vendor_posts(db, limit: int = 100, days_back: int = 30) -> Dict:
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import text
+
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%d")
+    try:
+        rows = db.facade._execute_with_rollback(text("""
+            SELECT uri, title, summary, topic, COALESCE(social_meta->>'author', '')
+            FROM articles
+            WHERE news_source = 'linkedin'
+              AND social_meta IS NOT NULL AND social_meta::text <> 'null'
+              AND sentiment IS NULL
+              AND submission_date >= :cutoff
+            ORDER BY submission_date DESC NULLS LAST
+            LIMIT :lim
+        """), {"cutoff": cutoff, "lim": limit}).fetchall()
+    except Exception as e:  # noqa: BLE001 - best-effort pass
+        logger.warning(f"Vendor post tone: candidate scan failed: {e}")
+        return {"scored": 0, "error": str(e)}
+    if not rows:
+        return {"scored": 0, "candidates": 0}
+    svc = SocialEvalService(VENDOR_POST_TONE_MODEL)
+    if not svc._get_model():
+        return {"scored": 0, "candidates": len(rows), "skipped_model_unavailable": True}
+    sem = asyncio.Semaphore(_MAX_CONCURRENT)
+    scored = 0
+
+    async def _one(uri, title, summary, topic, author):
+        nonlocal scored
+        brand = (topic or "").replace(" - Brand Watch", "").strip() or author
+        async with sem:
+            r = await svc._eval_one(brand, title or "", summary or "", author=author,
+                                    anchors=[])
+        if not r or not r.get("sentiment"):
+            return
+        db.facade._execute_with_rollback(text("""
+            UPDATE articles SET sentiment = :sent,
+                author_role = COALESCE(author_role, 'brand'),
+                author_role_reason = COALESCE(author_role_reason, :why)
+            WHERE uri = :uri
+        """), {"sent": r["sentiment"].capitalize(), "why": VENDOR_POST_ROLE_REASON, "uri": uri})
+        scored += 1
+
+    await asyncio.gather(*[_one(*r) for r in rows], return_exceptions=True)
+    db.facade.connection.commit()
+    logger.info(f"Vendor post tone: scored {scored}/{len(rows)} posts via {svc.model_name}")
+    return {"scored": scored, "candidates": len(rows), "model": svc.model_name}

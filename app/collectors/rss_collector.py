@@ -218,6 +218,21 @@ _LEADING_JUNK = "\ufeff\xef\xbb\xbf\xa0 \t\r\n"
 _DECLARATION_NOT_AT_START = "not at start of entity"
 
 
+# Microsoft 365 roadmap items name the clouds they ship to as feed categories.
+# An item listed only for the US government clouds repeats a worldwide feature
+# for another tenant type ("Copilot edit mode ... in Office 365 GCC"); on jabra
+# those copies were 7 of the roadmap's 82 approved items in 14 days. We skip an
+# entry that lists a government cloud and not the worldwide one. Other feeds
+# never carry these labels, so the check is a no-op for them.
+_GOV_CLOUD_TAGS = {"gcc", "gcc high", "dod"}
+_WORLDWIDE_TAG = "worldwide (standard multi-tenant)"
+
+
+def government_cloud_only(entry) -> bool:
+    tags = {str(t.get("term") or "").strip().lower() for t in (entry.get("tags") or [])}
+    return bool(tags & _GOV_CLOUD_TAGS) and _WORLDWIDE_TAG not in tags
+
+
 def clean_feed_text(text: str) -> str:
     """The feed body with a byte-order mark and leading whitespace removed."""
     if not text:
@@ -398,7 +413,11 @@ class RSSCollector(ArticleCollector):
         items: List[Dict] = []
         invalid = 0
         older = 0
+        gov_only = 0
         for entry in entries:
+            if government_cloud_only(entry):
+                gov_only += 1
+                continue
             try:
                 article = self._parse_entry(entry, feed, topic)
             except Exception as exc:                                   # noqa: BLE001
@@ -418,6 +437,9 @@ class RSSCollector(ArticleCollector):
             if max_entries is not None and len(items) >= max_entries:
                 result.diagnostics["max_entries_reached"] = max_entries
                 break
+
+        if gov_only:
+            result.diagnostics["skipped_government_cloud_only"] = gov_only
 
         if feed.bozo and not items:
             # The parser choked and nothing usable came out: an error, not

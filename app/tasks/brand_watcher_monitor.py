@@ -1450,6 +1450,12 @@ async def run_brand_watcher_monitor():
                         await sweep_unevaluated_social(db)
                     except Exception as e:
                         logger.error(f"Social eval sweep error: {e}")
+                    # Vendor LinkedIn posts: tone and role (score_vendor_posts).
+                    try:
+                        from app.services.social_eval_service import score_vendor_posts
+                        await score_vendor_posts(db)
+                    except Exception as e:
+                        logger.error(f"Vendor post tone error: {e}")
                     # The Social tab reads per-vendor mentions once the entity
                     # layer's mention_read flag is on. Until now nothing linked
                     # posts from a "<vendor> - Social" group to their vendor,
