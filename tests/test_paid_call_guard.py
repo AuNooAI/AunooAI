@@ -104,3 +104,23 @@ def test_httpx_hooks(ledger):
 
     asyncio.run(run())
     assert _pause_left(ledger, "openwebninja", "ok") is not None
+
+
+def test_closed_service_is_refused_without_a_key_or_ledger(monkeypatch):
+    from datetime import date
+    monkeypatch.setitem(g.CLOSED_FROM, "google_cse", date(2000, 1, 1))
+    assert "closed" in g.refuse("google_cse", "k")
+    assert "closed" in g.refuse("google_cse", None)
+    monkeypatch.setitem(g.CLOSED_FROM, "google_cse", date(2999, 1, 1))
+    assert g.refuse("google_cse", None) is None
+
+
+def test_mcp_web_search_offered_with_bright_data_alone(monkeypatch):
+    from app.mcp_access import config, tools
+    for k in ("GOOGLE_API_KEY", "GOOGLE_SEARCH_API_KEY", "GOOGLE_CSE_ID", "GOOGLE_SEARCH_ENGINE_ID"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("BRIGHTDATA_MCP_TOKEN", "t")
+    spec = tools.TOOLS["google_web_search"] if hasattr(tools, "TOOLS") else None
+    assert config.web_search_configured()
+    if spec is not None:
+        assert spec.method == "web_search" and tools._offered(spec)

@@ -361,7 +361,9 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "google_web_search": ToolSpec(
         name="google_web_search",
-        description="Web search through Google Programmable Search (only when configured on this site)",
+        # The name stays for existing clients. Bright Data answers first and
+        # Google is the fallback until its Custom Search API closes on 1 Jan 2027.
+        description="Web search (Bright Data, then Google), only when configured on this site",
         properties={
             "query": {"type": "string"},
             "max_results": {"type": "integer", "default": 10},
@@ -369,13 +371,13 @@ TOOLS: dict[str, ToolSpec] = {
         required=("query",),
         timeout=30.0,
         needs_google=True,
-        method="google_web_search",
+        method="web_search",
     ),
 }
 
 
 def _offered(spec: ToolSpec) -> bool:
-    if spec.needs_google and not config.google_search_configured():
+    if spec.needs_google and not config.web_search_configured():
         return False
     if spec.needs_saas and not config.saas_skills_configured():
         return False

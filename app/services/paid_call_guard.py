@@ -23,6 +23,7 @@ open: a broken ledger never stops a call.
 from __future__ import annotations
 
 import logging
+from datetime import date, datetime, timezone
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -46,8 +47,17 @@ def _means_stop(status: Optional[int], body: Any) -> bool:
     return any(p in low for p in _STOP_PHRASES)
 
 
+#: Services that stop answering on a known date. Google announced that the
+#: Custom Search JSON API closes on 1 January 2027; from then on Bright Data
+#: answers web searches alone (auspex_tools.web_search tries it first).
+CLOSED_FROM = {"google_cse": date(2027, 1, 1)}
+
+
 def refuse(provider: str, key: Optional[str], *, units: int = 1) -> Optional[str]:
     """Why this call must not be sent, or None to send it."""
+    closed = CLOSED_FROM.get(provider)
+    if closed and datetime.now(timezone.utc).date() >= closed:
+        return f"{provider}: the service closed on {closed:%d %b %Y}"
     if not key:
         return None
     try:

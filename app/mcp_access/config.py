@@ -81,6 +81,11 @@ def signing_secret() -> str:
     return secret
 
 
+def web_search_configured() -> bool:
+    """Bright Data or Google can answer a web search on this site."""
+    return bool(os.getenv("BRIGHTDATA_MCP_TOKEN")) or google_search_configured()
+
+
 def google_search_configured() -> bool:
     key = os.getenv("GOOGLE_API_KEY") or os.getenv("GOOGLE_SEARCH_API_KEY")
     cse = os.getenv("GOOGLE_CSE_ID") or os.getenv("GOOGLE_SEARCH_ENGINE_ID")
