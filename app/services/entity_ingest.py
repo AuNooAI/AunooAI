@@ -198,6 +198,23 @@ def _own_domain(conn, brand_id: int, host: str) -> bool:
     return False
 
 
+def _domain_has_other_owner(conn, brand_id: int, host: str) -> bool:
+    """Whether ``host`` is a registered domain of some entity other than this one."""
+    if not host:
+        return False
+    rows = conn.execute(text("""
+        SELECT lower(normalized_value) FROM bw_vendor_identifiers
+         WHERE brand_id <> :b AND kind = 'domain' AND valid_to IS NULL
+    """), {'b': brand_id}).fetchall()
+    for (domain,) in rows:
+        d = (domain or '').strip().lstrip('.')
+        if d.startswith('www.'):
+            d = d[4:]
+        if d and (host == d or host.endswith('.' + d)):
+            return True
+    return False
+
+
 def _channel_for(conn, brand_id: int, host: str, article_channel: str,
                  account_id: Optional[int] = None):
     """``(channel, owned)`` for one entity's link to one article.
@@ -207,10 +224,17 @@ def _channel_for(conn, brand_id: int, host: str, article_channel: str,
     source name says, or the post came from an account verified as the
     entity's own, in which case it is the entity's own social content.
     """
-    if article_channel in _OWNED_CHANNELS:
-        return article_channel, True
     if _own_domain(conn, brand_id, host):
         return 'owned_web', True
+    # A page marked owned (bias_source "owned:<domain>") is owned by the
+    # company whose domain it is on, not by every company it names. Taking the
+    # article's channel as it stood filed 21 Frame.io blog posts about Avid as
+    # Avid's own web on dalet (26 Oct 2026). Another tracked company's site
+    # writing about this one is coverage of it.
+    if article_channel == 'owned_web' and _domain_has_other_owner(conn, brand_id, host):
+        return 'earned_news', False
+    if article_channel in _OWNED_CHANNELS:
+        return article_channel, True
     # The domain check alone let a company's own Instagram through as public
     # opinion: on oviva, @oviva_uk and @oviva_de were all 7 Instagram posts
     # in 30 days, and they set the network's net sentiment to +86.

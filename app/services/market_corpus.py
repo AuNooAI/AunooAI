@@ -636,12 +636,16 @@ def _vendor_hits(text_content: str, vendors: Sequence[Dict[str, Any]]
 
 
 def _kept_hits(hits: Sequence[Tuple[Dict[str, Any], str]], content: str, *,
-               own_site: bool, in_context: bool
+               own_site: bool, in_context: bool,
+               own_brand_ids: Optional[set] = None,
                ) -> List[Tuple[Dict[str, Any], str]]:
     """The hits the context rule believes.
 
     A page on the vendor's own site and a name that cannot be a word
-    (:func:`_distinctive`) are always kept. Otherwise a vendor with its own
+    (:func:`_distinctive`) are always kept. ``own_brand_ids`` names the
+    vendors whose own site the page is on; a hit for any other vendor gets the
+    context check like any third-party page. ``own_site`` still means "the
+    page is the hit vendor's own" for callers that know only one vendor. Otherwise a vendor with its own
     ``context`` list must have one of those words in the text, and the
     market's context does not count for it: the market word is part of such a
     vendor's name. Every other vendor needs the market's context
@@ -651,7 +655,8 @@ def _kept_hits(hits: Sequence[Tuple[Dict[str, Any], str]], content: str, *,
 
     kept: List[Tuple[Dict[str, Any], str]] = []
     for vendor, term in hits:
-        if own_site or _distinctive(term):
+        on_own = own_site or int(vendor.get("brand_id") or 0) in (own_brand_ids or set())
+        if on_own or _distinctive(term):
             kept.append((vendor, term))
         elif vendor.get("context"):
             if any(_mentions(content, c) for c in vendor["context"]):
@@ -783,7 +788,7 @@ def attribute_vendors(conn, market_id: int, *,
     from app.routes.brand_watcher_routes import _mentions
     from app.services.market_collect import _categorize
 
-    domains = vendor_domains(conn, market_id)
+    domain_owners = _domain_owner_pairs(conn, market_id)
     topic = topic_name or ""
     matched = attributed = already = without_context = corpus_added = 0
     # Brand decisions for vendor links (docs/BRAND_RELEVANCE_MARKET_VENDORS.md):
@@ -802,13 +807,17 @@ def attribute_vendors(conn, market_id: int, *,
         if not hits:
             continue
         # The context requirement, and the two cases it does not apply to: a
-        # page on a tracked vendor's own site is about a vendor by definition,
-        # and a name with a digit or a dot in it cannot be a dictionary word.
+        # page on the named vendor's own site is about that vendor by
+        # definition, and a name with a digit or a dot in it cannot be a
+        # dictionary word. Only the named vendor's own site: this used to
+        # accept any tracked vendor's site, so on dalet (26 Oct 2026) "Saga" in
+        # a Frame.io blog post about a film saga was kept for Saga, the
+        # newsroom vendor, with no context check at all.
         host = _host(row["uri"])
-        own_site = bool(host) and any(host == d or host.endswith("." + d)
-                                      for d in domains)
+        own_ids = {bid for d, bid in domain_owners
+                   if host and (host == d or host.endswith("." + d))}
         in_context = not contexts or any(p.search(content) for p in contexts)
-        kept = _kept_hits(hits, content, own_site=own_site,
+        kept = _kept_hits(hits, content, own_site=False, own_brand_ids=own_ids,
                           in_context=in_context)
         for v, t in hits:
             if (v, t) not in kept:
@@ -1049,6 +1058,27 @@ def _domain_brands(conn, market_id: int) -> Dict[str, int]:
             host = host[4:]
         if host:
             out[host] = int(brand_id)
+    return out
+
+
+def _domain_owner_pairs(conn, market_id: int) -> List[Tuple[str, int]]:
+    """``(domain, brand_id)`` for every vendor in the market, excluded ones
+    too. A list rather than :func:`_domain_brands`' dict, because two vendors
+    of one group can share a domain and the dict keeps only one of them."""
+    rows = conn.execute(text("""
+        SELECT DISTINCT i.normalized_value, i.brand_id
+        FROM bw_vendor_identifiers i
+        JOIN bw_market_brands mb ON mb.brand_id = i.brand_id
+                                 AND mb.market_id = :m
+        WHERE i.kind = 'domain' AND i.valid_to IS NULL
+    """), {"m": market_id}).fetchall()
+    out: List[Tuple[str, int]] = []
+    for value, brand_id in rows:
+        host = (value or "").strip().lower().lstrip(".")
+        if host.startswith("www."):
+            host = host[4:]
+        if host:
+            out.append((host, int(brand_id)))
     return out
 
 

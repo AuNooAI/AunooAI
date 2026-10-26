@@ -382,3 +382,19 @@ def test_no_vendor_name_in_the_registry_reads_as_a_code():
     for name in ("7ai", "Strike48", "Secure.com", "Andesite", "Joon",
                  "Cantina security", "Variance security", "Alpha Level"):
         assert _without_codes(name) == name
+
+
+def test_another_vendors_site_does_not_excuse_the_context_check():
+    # dalet, 26 Oct 2026: "Saga" in a Frame.io blog post about a film saga was
+    # kept for Saga, the newsroom vendor, because any tracked vendor's site
+    # skipped the check. Only the named vendor's own site does.
+    saga = _v(9, "Saga", ["Saga"])
+    frame = _v(12, "Frame.io", ["Frame.io"])
+    text_ = "Art of the Cut: the editors behind the Fast saga, cut on Frame.io"
+    hits = mcorp._vendor_hits(text_, [saga, frame])
+    kept = mcorp._kept_hits(hits, text_, own_site=False, own_brand_ids={12},
+                            in_context=False)
+    assert [v["vendor"] for v, _ in kept] == ["Frame.io"]
+    kept_on_saga_site = mcorp._kept_hits(hits, text_, own_site=False,
+                                         own_brand_ids={9}, in_context=False)
+    assert "Saga" in [v["vendor"] for v, _ in kept_on_saga_site]
