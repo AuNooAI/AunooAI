@@ -199,6 +199,49 @@ def record_verdict(conn, uri: str, brand_id: int, outcome: str, method: str) -> 
         logger.warning(f"verdict store failed for {uri}: {e}")
 
 
+async def screen_social_posts(conn, days: int = 7, max_llm_calls: int = 20,
+                              min_alignment: float = 0.4) -> dict:
+    """Screen on-brand social posts (Reddit, Bluesky, X and the rest) for each
+    enabled brand.
+
+    Brand classification leaves social posts out on purpose, so no social post
+    was ever screened, and product complaints show up on Reddit and forums
+    before the press (26 Oct 2026). Posts go through the same filter as news;
+    those it passes get a verdict, so they are not looked at again. Posts the
+    filter turns away get no verdict and are re-checked by regex each pass,
+    which costs nothing. The caller owns nothing: this commits per post.
+    """
+    from app.services.social_eval_service import SOCIAL_SOURCES
+    soc = " OR ".join(f"LOWER(a.news_source) LIKE :_soc_{i}" for i in range(len(SOCIAL_SOURCES)))
+    params = {f"_soc_{i}": f"%{k}%" for i, k in enumerate(SOCIAL_SOURCES)}
+    params.update({"d": days, "minal": min_alignment})
+    rows = conn.execute(text(f"""
+        SELECT a.uri, b.id, b.display_name, a.title,
+               COALESCE(NULLIF(a.summary, ''), a.original_summary, ''), COALESCE(a.sentiment, '')
+          FROM bw_brands b
+          JOIN articles a ON a.topic = 'Brand Monitoring ' || b.display_name
+         WHERE b.enabled AND ({soc})
+           AND COALESCE(a.topic_alignment_score, 0) >= :minal
+           AND COALESCE(a.submission_date, a.publication_date::text) >= (NOW() - make_interval(days => :d))::text
+           AND NOT EXISTS (SELECT 1 FROM bw_screening_verdicts v
+                            WHERE v.article_uri = a.uri AND v.brand_id = b.id)
+         ORDER BY a.publication_date DESC
+    """), params).fetchall()
+    calls = found = 0
+    for uri, bid, bname, title, body, sentiment in rows:
+        if calls >= max_llm_calls:
+            break
+        if not should_screen(sentiment, f"{title or ''} {body or ''}"):
+            continue
+        calls += 1
+        out = await screen_article(conn, uri, bid, bname, title, body, sentiment)
+        conn.commit()
+        found += out == "risk_found"
+    if calls:
+        logger.info(f"Social screening: {calls} posts screened, {found} with a risk finding")
+    return {"candidates": len(rows), "screened": calls, "risk_found": found}
+
+
 async def screen_article(conn, uri: str, brand_id: int, brand_display_name: str,
                          title: str, summary: str, sentiment: str = "",
                          categories=None, forced: bool = False) -> Optional[str]:

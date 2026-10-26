@@ -1393,6 +1393,17 @@ async def run_brand_watcher_monitor():
             adverse_counter += 1
             if adverse_counter >= 15:
                 adverse_counter = 0
+                # Social posts first, so their findings reach this pass's alerts.
+                # Brand classification never screens them (it leaves social out).
+                try:
+                    from app.services.brand_screening import screen_social_posts
+                    _sconn = db._temp_get_connection()
+                    try:
+                        await screen_social_posts(_sconn)
+                    finally:
+                        _sconn.close()
+                except Exception as e:
+                    logger.error(f"Social screening error: {e}")
                 try:
                     # Off-loop: rule evaluation now narrates the posts behind
                     # social alerts (blocking LLM call) before persisting them.

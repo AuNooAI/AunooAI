@@ -13,6 +13,17 @@ import pytest
 
 from app.services import brand_screening as bs
 
+
+def _run(coro):
+    """A fresh loop: nest_asyncio (applied by other modules in the suite) makes
+    asyncio.run reuse the default loop, which earlier tests close."""
+    import asyncio
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
 REDDIT_POST = (
     "WARNING: Jabra Engage & Evolve Lines Are UNFIT FOR THE WINDOWS PLATFORM - Hard-Coded 2-3s "
     "Microphone Unmute Bug. Jabra Support has consistently passed the buck. Formal legal complaints "
@@ -62,8 +73,7 @@ def test_the_prompt_defines_the_type_and_its_limits(monkeypatch):
     import app.ai_models as am
     monkeypatch.setattr(am.LiteLLMModel, "get_instance", staticmethod(lambda name: _Model()))
     monkeypatch.setattr(am, "extract_content", lambda r: r)
-    import asyncio
-    out = asyncio.run(bs.llm_detect_risks("t", REDDIT_POST, "Jabra"))
+    out = _run(bs.llm_detect_risks("t", REDDIT_POST, "Jabra"))
     assert out == [{"risk_type": "product_complaint", "severity": "high", "confidence": 0.8,
                     "justification": "FTC complaint filed."}]
     p = seen["prompt"]
@@ -147,3 +157,77 @@ def test_a_flagged_false_positive_does_not_count(db):
     _finding(conn, text, "f1", "high")
     conn.execute(text("INSERT INTO bw_finding_reviews (article_uri, brand_id, status) VALUES ('f1', 1, 'false_positive')"))
     assert product_complaint_events(conn, 1, RULE) == []
+
+
+# ---- social posts get screened (brand classification leaves them out) -------
+
+@pytest.fixture
+def sdb():
+    try:
+        from dotenv import load_dotenv
+        from sqlalchemy import create_engine, text
+        load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
+        schema = f"pcsoc_{uuid.uuid4().hex[:8]}"
+        url = (f"postgresql://{os.getenv('DB_USER')}:{os.getenv('DB_PASSWORD')}@{os.getenv('DB_HOST', 'localhost')}:"
+               f"{os.getenv('DB_PORT', '5432')}/{os.getenv('DB_NAME')}")
+        eng = create_engine(url, connect_args={"options": f"-csearch_path={schema},public"})
+        conn = eng.connect()
+        conn.execute(text(f"CREATE SCHEMA {schema}"))
+        for t in ("articles", "bw_brands", "bw_article_risks", "bw_screening_verdicts"):
+            conn.execute(text(f"CREATE TABLE {schema}.{t} (LIKE public.{t} INCLUDING ALL)"))
+        conn.execute(text("INSERT INTO bw_brands (id, name, display_name, enabled, brand_keywords) VALUES "
+                          "(1, 'jabra', 'Jabra', true, '[]'), (2, 'off', 'Off', false, '[]')"))
+        conn.commit()
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"no sandbox: {e}")
+    yield conn, text
+    conn.rollback()
+    conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+    conn.commit()
+    conn.close()
+
+
+def _post(conn, text, uri, body, sentiment="Negative", topic="Brand Monitoring Jabra",
+          source="reddit.com", align=0.9):
+    conn.execute(text("INSERT INTO articles (uri, title, summary, news_source, topic, sentiment, "
+                      "topic_alignment_score, publication_date, submission_date) "
+                      "VALUES (:u, :t, :s, :src, :tp, :se, :al, to_char(NOW(), 'YYYY-MM-DD\"T\"HH24:MI:SS'), NOW()::text)"),
+                 {"u": uri, "t": body[:40], "s": body, "src": source, "tp": topic, "se": sentiment, "al": align})
+
+
+def test_social_posts_are_screened_once_and_only_on_brand(sdb, monkeypatch):
+    conn, text = sdb
+    calls = []
+
+    async def fake_llm(title, summary, brand):
+        calls.append(summary)
+        return ([{"risk_type": "product_complaint", "severity": "high", "confidence": 0.8,
+                  "justification": "FTC complaint filed."}] if "FTC" in summary else [])
+    monkeypatch.setattr(bs, "llm_detect_risks", fake_llm)
+    _post(conn, text, "s1", REDDIT_POST)                                   # screened, finding
+    _post(conn, text, "s2", "My Evolve2 stopped working, very annoyed")    # screened, no finding
+    _post(conn, text, "s3", "Love my new headset", sentiment="Positive")   # filter turns it away
+    _post(conn, text, "s4", REDDIT_POST, align=0.1)                        # off-brand
+    _post(conn, text, "s5", REDDIT_POST, source="Reuters")                 # news: classifier's job
+    _post(conn, text, "s6", REDDIT_POST, topic="Brand Monitoring Off")     # brand switched off
+    conn.commit()
+    out = _run(bs.screen_social_posts(conn))
+    assert out["screened"] == 2 and out["risk_found"] == 1
+    assert len(calls) == 2
+    risks = conn.execute(text("SELECT article_uri, risk_type FROM bw_article_risks")).fetchall()
+    assert risks == [("s1", "product_complaint")]
+    assert _run(bs.screen_social_posts(conn))["screened"] == 0      # verdicts stop repeats
+    assert len(calls) == 2
+
+
+def test_social_screening_respects_the_call_cap(sdb, monkeypatch):
+    conn, text = sdb
+
+    async def fake_llm(title, summary, brand):
+        return []
+    monkeypatch.setattr(bs, "llm_detect_risks", fake_llm)
+    for i in range(5):
+        _post(conn, text, f"c{i}", "headset stopped working again")
+    conn.commit()
+    assert _run(bs.screen_social_posts(conn, max_llm_calls=3))["screened"] == 3
+    assert _run(bs.screen_social_posts(conn, max_llm_calls=3))["screened"] == 2
