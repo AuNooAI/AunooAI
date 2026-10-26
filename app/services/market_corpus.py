@@ -1063,14 +1063,23 @@ def _domain_brands(conn, market_id: int) -> Dict[str, int]:
 
 def _domain_owner_pairs(conn, market_id: int) -> List[Tuple[str, int]]:
     """``(domain, brand_id)`` for every vendor in the market, excluded ones
-    too. A list rather than :func:`_domain_brands`' dict, because two vendors
-    of one group can share a domain and the dict keeps only one of them."""
+    too, including the group sites a vendor also publishes on
+    (``bw_brands.config.own_domains``). A list rather than
+    :func:`_domain_brands`' dict, because one group site speaks for several
+    vendors and the dict keeps only one of them."""
     rows = conn.execute(text("""
         SELECT DISTINCT i.normalized_value, i.brand_id
         FROM bw_vendor_identifiers i
         JOIN bw_market_brands mb ON mb.brand_id = i.brand_id
                                  AND mb.market_id = :m
         WHERE i.kind = 'domain' AND i.valid_to IS NULL
+        UNION
+        SELECT d, b.id
+        FROM bw_brands b
+        JOIN bw_market_brands mb ON mb.brand_id = b.id AND mb.market_id = :m,
+             jsonb_array_elements_text(
+                 CASE WHEN jsonb_typeof(b.config->'own_domains') = 'array'
+                      THEN b.config->'own_domains' ELSE '[]'::jsonb END) d
     """), {"m": market_id}).fetchall()
     out: List[Tuple[str, int]] = []
     for value, brand_id in rows:

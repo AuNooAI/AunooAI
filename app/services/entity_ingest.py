@@ -182,12 +182,23 @@ def _host_of(uri: str) -> str:
 
 
 def _own_domain(conn, brand_id: int, host: str) -> bool:
-    """Whether ``host`` is one of this entity's registered domains."""
+    """Whether ``host`` is one of this entity's registered domains, or one of
+    the sites it also publishes on (``bw_brands.config.own_domains``).
+
+    The second list exists because a domain identifier belongs to exactly one
+    entity, and a group's site speaks for every brand in it: on dalet, Fonn
+    Group's press pages are Mimir's and Saga's own voice too."""
     if not host:
         return False
     rows = conn.execute(text("""
         SELECT lower(normalized_value) FROM bw_vendor_identifiers
          WHERE brand_id = :b AND kind = 'domain' AND valid_to IS NULL
+        UNION
+        SELECT lower(d) FROM bw_brands b,
+               jsonb_array_elements_text(
+                   CASE WHEN jsonb_typeof(b.config->'own_domains') = 'array'
+                        THEN b.config->'own_domains' ELSE '[]'::jsonb END) d
+         WHERE b.id = :b
     """), {'b': brand_id}).fetchall()
     for (domain,) in rows:
         d = (domain or '').strip().lstrip('.')
