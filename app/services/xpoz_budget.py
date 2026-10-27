@@ -44,6 +44,12 @@ DEFAULT_PATH = "/home/orochford/tenants/_shared/xpoz_credits.sqlite"
 #: Platforms with a budget. Everything else is recorded but never refused.
 BUDGETED = ("instagram", "tiktok")
 
+#: The daily allowance for Reddit theme collection (one subreddit read per
+#: call). Separate from "reddit" so keyword searches and account lookups are
+#: never refused by it. XPOZ_REDDIT_DAILY_CREDITS, default 100.
+REDDIT_THEME = "reddit_theme"
+REDDIT_THEME_DEFAULT = 100
+
 #: Credits for one keyword search, by platform (measured 11 Oct 2026).
 SEARCH_COST: Dict[str, int] = {"twitter": 2, "reddit": 2, "tiktok": 5, "instagram": 12}
 #: Credits for one get_posts_by_ids batch (per batch, except Instagram).
@@ -79,6 +85,8 @@ def allowances() -> Dict[str, int]:
     caps: Dict[str, int] = {}
     for plat in BUDGETED:
         caps[plat] = _int_env(f"XPOZ_{plat.upper()}_CREDITS_PER_DAY") or 0
+    theme = _int_env("XPOZ_REDDIT_DAILY_CREDITS")
+    caps[REDDIT_THEME] = REDDIT_THEME_DEFAULT if theme is None else theme
     total = _int_env("XPOZ_CREDITS_PER_DAY")
     if total:
         caps["all"] = total

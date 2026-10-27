@@ -535,11 +535,20 @@ both routes on three subreddits for one day: how many posts each returns, how ma
 filter, and what each costs. Route B is the default if it returns at least 24 hours of posts for
 r/cybersecurity. Otherwise route A is used for the subreddits where B falls short.
 
+**Measured 27 Oct 2026 (step 11, 28 credits): route B.** One `get_subreddit_with_posts` call costs
+2 credits and returns the subreddit's latest 100 posts. For r/cybersecurity, the busiest, those 100
+covered 22–26 Oct, four days. After the theme filter, 4 of 100 were kept in r/cybersecurity, 26 in
+r/AskNetsec and 5 in r/AI_Agents. Route A searches returned 0–6 posts per call, at 2–4 credits each. So
+every subreddit uses route B: 26 credits a day on bugfixing (13 subreddits) and 32 on the AI security site
+(16). Xpoz's newest r/cybersecurity post was about 14 hours old.
+
 Either way:
 
-- **Budget.** Reddit is added to `xpoz_budget.BUDGETED` with a daily cap per site
-  (`XPOZ_REDDIT_DAILY_CREDITS`, default 100). Theme collection stops for the day when the cap is
-  reached, and records the stop as a partial run.
+- **Budget.** Theme collection is charged to its own daily allowance per site, `reddit_theme` in
+  `xpoz_budget` (`XPOZ_REDDIT_DAILY_CREDITS`, default 100). It is a separate key, not "reddit" in
+  `BUDGETED`: that would have made every Reddit keyword search and account lookup refusable, and the
+  default of 0 for budgeted platforms would have stopped them on every site. Theme collection stops for
+  the day when the allowance is spent, and records the stop as a partial run.
 - **Kept posts.** Only posts that pass the theme filter in 6.13 are kept. Posts that fail it are
   counted in the run diagnostics and discarded.
 - **Upvotes.** Xpoz returns `score`, which the existing `_map_reddit` writes to `social_meta.likes`, so
@@ -625,6 +634,30 @@ another customer's site.
    accounts reappear across sites?
 
 ## 10. Changes
+
+### Build changes (27 Oct 2026)
+
+Found while building, and applied in the code:
+
+- **Hidden posts are evidence (6.2).** Posts that readers already leave out (hidden by the relevance
+  decision, or excluded from the market for another reason) are loaded, marked `hidden`, and take part
+  in detection. They can't be excluded again. On bugfixing market 2 the relevance decision hides 291 of
+  502 Reddit posts, and one August copy is excluded as off-topic; leaving them out lost the August group.
+- **Short names need three posts to count as common words (6.3).** In a small topic one stray lowercase
+  "mate" is already over 0.5%. On the measured topics this changes nothing.
+- **P4 uses runs of three or four words, and needs two shared phrases in one post (6.5).** With two-word
+  runs, P4 fired on the Mate group from everyday phrases ("don't want", "walking into") matched against
+  Dropzone's 300 own posts. With the change, P4 is off for both known groups, as 6.7 expected. Across the
+  topic, 9 of 96 vendor-naming posts still share a rare three-word run with that vendor's own content,
+  mostly real quotes of vendor text.
+- **Migrations are `mm_043` and `mm_044`.** `mm_042` was already taken (`market_log_networks`).
+  `market_seeding_runs` also has `wrote` and `diagnostics` columns.
+- **Xpoz answers a missing account with an empty record (6.6).** WatestacyrDisal881 came back as a
+  `RedditUser` with every field empty, not an error. `fetch_identity` treats a record with no id and no
+  username as "not found".
+- **The theme allowance is its own key (6.14).** See 6.14.
+- **The panel hides itself for non-admins.** The route answers 403 to anyone who is not an admin, and the
+  panel then renders nothing, so it needs no separate role check.
 
 ### Revision 3
 

@@ -159,6 +159,25 @@ def _strict_terms_enabled() -> bool:
     return os.getenv("XPOZ_STRICT_TERMS", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
+def _theme_matchers(market_id) -> list:
+    """The mapped market's vendor matchers, for the theme filter."""
+    if not market_id:
+        return []
+    try:
+        from app.database import get_database_instance
+        from app.services import market_seeding as ms
+        from app.services.market_seeding_store import load_vendor_terms
+        conn = get_database_instance()._temp_get_connection()
+        try:
+            matchers, _ = load_vendor_terms(conn, int(market_id))
+            return matchers
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Xpoz theme: vendor names for market %s unavailable: %s", market_id, e)
+        return []
+
+
 def _safe_close(client) -> None:
     """Best-effort xpoz client close; runs in a daemon thread so a hung in-flight
     request can't block the collector's return (and get its results discarded)."""
@@ -304,7 +323,17 @@ class XpozCollector(ArticleCollector):
 
     provider_name = "xpoz"
 
-    def __init__(self, platforms: Optional[List[str]] = None):
+    def __init__(self, platforms: Optional[List[str]] = None,
+                 theme: Optional[Dict] = None):
+        """``theme`` turns this into a Reddit theme collector (see
+        :meth:`_collect_theme`): ``{"subreddits": [...], "phrases": [...],
+        "market_id": int}``."""
+        self.theme = theme if theme and theme.get("subreddits") else None
+        self._theme_lock = threading.Lock()
+        self._theme_rows: Optional[List[Dict]] = None
+        self._theme_returned: set = set()
+        self._theme_calls = 0
+        self._theme_diag: Dict = {}
         self.api_key = _api_key()
         if not self.api_key:
             raise ValueError(
@@ -370,6 +399,14 @@ class XpozCollector(ArticleCollector):
         if not term:
             res.diagnostics["note"] = "empty query; no request sent"
             return self.finish(res)
+        if self.theme:
+            try:
+                return self.finish(await asyncio.to_thread(self._collect_theme, term, topic, res))
+            except Exception as e:  # noqa: BLE001
+                logger.error("Xpoz theme collection failed: %s: %s", type(e).__name__, e)
+                out = CollectionResult.from_exception(e, host="xpoz.ai")
+                out.started_at = res.started_at
+                return self.finish(out, query, interval_start, interval_end)
         per_platform = min(max(1, int(max_results or 10)), _max_per_platform())
         try:
             outcomes = await asyncio.to_thread(
@@ -511,6 +548,124 @@ class XpozCollector(ArticleCollector):
             threading.Thread(target=_safe_close, args=(client,), daemon=True).start()
         self.requests_today += len(self.platforms)
         return outcomes
+
+    # -- Reddit themes (docs/SPEC_reddit_seeding_detection.md, 6.13-6.14) ------
+
+    def _theme_fetch(self) -> List[Dict]:
+        """Read each of the theme's subreddits once per group check, and keep
+        the posts that pass the theme filter.
+
+        Route B of the spec: ``get_subreddit_with_posts`` returns a
+        subreddit's latest 100 posts for 2 credits, which covered four days of
+        r/cybersecurity, the busiest of them (27 Oct 2026). Searching each
+        phrase inside each subreddit (route A) returned 0 to 6 posts a call.
+        Each call is charged to the site's daily theme allowance
+        (XPOZ_REDDIT_DAILY_CREDITS, default 100); when it is spent the rest of
+        the subreddits wait for tomorrow and the run is partial.
+        """
+        with self._theme_lock:
+            if self._theme_rows is not None:
+                return self._theme_rows
+            from xpoz import XpozClient
+            from app.services import market_seeding as ms
+            from app.services import paid_call_guard
+
+            theme = self.theme or {}
+            subs = [str(x).strip().removeprefix("r/") for x in theme.get("subreddits") or []
+                    if str(x).strip()]
+            phrases = [str(x) for x in theme.get("phrases") or [] if str(x).strip()]
+            matchers = _theme_matchers(theme.get("market_id"))
+            diag = {"subreddits": len(subs), "read": 0, "received": 0, "kept": 0,
+                    "discarded": 0, "skipped_budget": [], "failed": {}, "by_subreddit": {}}
+            rows: List[Dict] = []
+            why = paid_call_guard.refuse("xpoz", self.api_key)
+            if why:
+                diag["paused"] = why
+                self._theme_rows, self._theme_diag = rows, diag
+                return rows
+            client = XpozClient(self.api_key, check_update=False)
+            try:
+                for sub in subs:
+                    if not xpoz_budget.reserve(xpoz_budget.REDDIT_THEME, xpoz_budget.SEARCH_COST["reddit"]):
+                        diag["skipped_budget"].append(sub)
+                        continue
+                    try:
+                        res = client.reddit.get_subreddit_with_posts(sub, post_fields=_FIELDS["reddit"])
+                    except Exception as e:  # noqa: BLE001
+                        diag["failed"][sub] = str(e)[:200]
+                        if _is_usage_limit(e):
+                            paid_call_guard.report("xpoz", self.api_key, status=None, body=str(e))
+                            break
+                        continue
+                    diag["read"] += 1
+                    kept = 0
+                    posts = list(getattr(res, "posts", None) or [])
+                    diag["received"] += len(posts)
+                    for post in posts:
+                        row = self._map_reddit(post, None)
+                        if not row:
+                            continue
+                        meta = row.get("social_meta") or {}
+                        check = ms.Post(uri=row["url"], author="", time=None,
+                                        subreddit=str(meta.get("subreddit") or sub).lower(),
+                                        title=row.get("title") or "", body=row.get("summary") or "")
+                        if ms.theme_filter(check, subs, phrases, matchers):
+                            rows.append(row)
+                            kept += 1
+                    diag["kept"] += kept
+                    diag["discarded"] += len(posts) - kept
+                    diag["by_subreddit"][sub] = {"received": len(posts), "kept": kept}
+            finally:
+                threading.Thread(target=_safe_close, args=(client,), daemon=True).start()
+            logger.info("Xpoz theme: read %d of %d subreddits, kept %d of %d posts%s",
+                        diag["read"], len(subs), diag["kept"], diag["received"],
+                        f", {len(diag['skipped_budget'])} skipped (daily allowance spent)"
+                        if diag["skipped_budget"] else "")
+            self._theme_rows, self._theme_diag = rows, diag
+            return rows
+
+    def _collect_theme(self, term: str, topic: Optional[str], res: CollectionResult) -> CollectionResult:
+        """Posts for one of the theme's phrases. The subreddits are read on the
+        first call of the group check; each kept post is returned once, with
+        the first phrase it contains, and posts kept only for naming a vendor
+        come back with the first call."""
+        import re as _re
+        rows = self._theme_fetch()
+        first = self._theme_calls == 0
+        self._theme_calls += 1
+        phrases = [str(x) for x in (self.theme or {}).get("phrases") or [] if str(x).strip()]
+
+        def _has(phrase: str, text: str) -> bool:
+            words = [_re.escape(w) for w in phrase.split() if w]
+            return bool(words) and bool(_re.search(
+                r"(?<![\w-])" + r"\s+".join(words) + r"(?![\w-])", text, _re.I))
+
+        out = []
+        for row in rows:
+            if row["url"] in self._theme_returned:
+                continue
+            text = f"{row.get('title') or ''} {row.get('summary') or ''}"
+            mine = _has(term, text)
+            if not mine and first and not any(_has(p, text) for p in phrases):
+                mine = True  # kept for naming a vendor
+            if mine:
+                row = dict(row)
+                row["topic"] = topic
+                out.append(row)
+                self._theme_returned.add(row["url"])
+        diag = self._theme_diag
+        res.items.extend(out)
+        res.counts.received = len(out)
+        res.provider = self.provider_name
+        res.scope = "reddit_theme"
+        if first:
+            res.diagnostics["theme"] = diag
+            res.counts.filtered = int(diag.get("discarded") or 0)
+        if diag.get("skipped_budget") or diag.get("failed") or diag.get("paused"):
+            res.status = STATUS_PARTIAL
+            res.coverage_complete = False
+            res.truncated_reason = "budget" if diag.get("skipped_budget") else "provider_error"
+        return res
 
     # -- per-platform mappers -> standardized article dict --------------------
 

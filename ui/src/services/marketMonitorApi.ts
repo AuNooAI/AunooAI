@@ -2695,3 +2695,69 @@ export function audienceCsvUrl(marketId: number, days: number): string {
 export function audienceHtmlUrl(marketId: number, days: number): string {
   return `${BASE}/markets/${marketId}/audience?days=${days}&fmt=html`;
 }
+
+// ---------------------------------------------------------------------------
+// Suspected seeding (admin only). docs/SPEC_reddit_seeding_detection.md
+// ---------------------------------------------------------------------------
+
+export interface SeedingPost {
+  uri: string; author: string; subreddit: string; time: string | null; title: string;
+  vendors: string[]; likes: number | null; has_market_row: boolean; hidden?: boolean;
+}
+
+export interface SeedingCitation { kind: string; id: number; label: string; at: string | null; cited: string[] }
+
+export interface SeedingGroup {
+  group_key: string;
+  grade: 'probable' | 'possible';
+  post_points: number;
+  first_post: string | null;
+  last_post: string | null;
+  authors: string[];
+  subreddits: string[];
+  seed_posts: SeedingPost[];
+  context_posts: SeedingPost[];
+  post_signals: {
+    P1: boolean; P2: boolean; 'P2+': boolean; P3: boolean; P4: boolean;
+    P4_status: boolean | string; P5: boolean | string;
+    anchors: string[]; anchors_outside_burst: string[];
+    vendor_counts: Record<string, number>;
+    vendor_swaps: { earlier: string; later: string; later_author: string; dropped: string[]; added: string[]; score: number }[];
+    copies: { a: string; b: string; score: number; authors: string[] }[];
+    bursts: { vendor: string; start: string; posts: string[]; authors: string[]; subreddits: string[] }[];
+    P4_evidence: { uri: string; vendor: string; phrases: string[] }[];
+  };
+  account_signals: {
+    A1: boolean; A1_status: boolean | string; A2: boolean; A3: boolean; A4: boolean;
+    created: Record<string, string>; wave: string[]; dated: number; young: string[];
+    missing_accounts: string[]; default_or_garbled: string[]; not_looked_up: string[];
+  };
+  dismissed?: { id: number; by: string | null; reason: string; at: string };
+  dismissed_earlier?: { id: number; by: string | null; reason: string; at: string };
+  citations?: SeedingCitation[];
+}
+
+export interface SeedingRun {
+  run: { id: number; run_at: string; window_days: number; posts_scanned: number; excluded_count: number;
+         restored_count: number; lookups_made: number; lookups_left: number; wrote: boolean; error: string | null } | null;
+  groups: SeedingGroup[];
+  excluded_now?: number;
+  write_enabled: boolean;
+}
+
+/** The latest seeding run, or null when the viewer is not an admin. */
+export async function getSeeding(marketId: number): Promise<SeedingRun | null> {
+  const res = await fetch(`${BASE}/markets/${marketId}/seeding`, { credentials: 'include' });
+  if (res.status === 403 || res.status === 401) return null;
+  return jsonOrThrow(res, 'Failed to load suspected seeding');
+}
+
+export async function dismissSeedingGroup(
+  marketId: number, groupKey: string, reason: string,
+): Promise<{ group_key: string; restored: number }> {
+  return jsonOrThrow(await fetch(`${BASE}/markets/${marketId}/seeding/${groupKey}/dismiss`, {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  }), 'Failed to dismiss the group');
+}

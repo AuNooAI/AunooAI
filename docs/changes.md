@@ -1,3 +1,43 @@
+## 2026-10-27 — Reddit seeding detector built: finds coordinated Reddit posts in market topics, admin panel, theme collection
+
+### Goal
+
+Build the detector in `docs/SPEC_reddit_seeding_detection.md`. An analyst report showed nine young accounts seeding posts about Mate Security into security subreddits, and one of those posts became "Theme 7" in the AI SOC briefing. The detector finds groups like that from the posts themselves, and keeps their posts out of every market page.
+
+### What it does
+
+Once a day per market, `app/tasks/market_monitor._detect_seeding` (source `seeding_detection`) runs `market_seeding_store.run_seeding_detection` in a thread on its own connection:
+
+- It loads the market topic's Reddit posts from the last 90 days, plus those of any Reddit theme mapped to the market.
+- It links posts that are near-copies by different accounts, or that name the same vendor in a six-hour burst across subreddits. It keeps groups with at least three accounts.
+- It looks up missing account creation dates through Xpoz, at most 25 per market per run (2 credits each), and grades each group. "Probable" needs accounts created within 21 days of each other plus two post signals.
+- With `SEEDING_WRITE=1` it sets `review_verdict='excluded'`, `review_kind='seeding'` on the probable groups' posts in `bw_market_articles`, saving the earlier verdict in `review_check.seeding`. Every market reader already leaves out excluded rows. Posts that no longer qualify get their verdict back. Without the flag it stores the run and changes nothing else. **The flag is not set on any site yet.**
+
+The rules are in `app/services/market_seeding.py`, which has no database access. On bugfixing market 2 they find exactly the two known groups: the Mate campaign (6 accounts, 7 posts) and the August copies (3 accounts, 4 posts), both probable.
+
+### New files
+
+- `app/services/market_seeding.py`, `app/services/market_seeding_store.py`: rules, and the run with its writes, restores and dismissals.
+- `app/services/seeding_shared.py`: a shared list of flagged accounts at `_shared/seeding_accounts.sqlite`. Another site's flag marks posts as evidence only.
+- `alembic/versions/mm_043_market_seeding.py`: `market_seeding_runs`, `market_seeding_dismissals`.
+- `alembic/versions/mm_044_reddit_theme_groups.py`: `keyword_groups.subreddits`, `theme_market_id`.
+- `scripts/seeding_measure.py`, `scripts/seeding_sweep.py`, `scripts/reddit_theme_route_probe.py`, `scripts/seed_reddit_themes.py`.
+- `ui-next/src/explore/mm/views/voices/SeedingPanel.tsx`: the "Suspected seeding" panel in the Market Monitor Voices view. Only admins can see it, and an admin can dismiss a group, with a reason, as an optional undo.
+- Tests: `tests/test_market_seeding.py`, `tests/test_seeding_identity.py`, fixture `tests/fixtures/market_seeding/ai_soc_reddit.json`.
+
+### Changed files
+
+- `app/services/social_profile_service.py`: `fetch_identity`, an account lookup that reads only the creation date and leaves stored profiles alone. Xpoz answers a missing Reddit account with an empty record, which counts as "not found".
+- `app/collectors/xpoz_collector.py`, `app/tasks/keyword_monitor.py`: a keyword group with `subreddits` reads each subreddit once per check (`get_subreddit_with_posts`, 100 posts for 2 credits) and keeps the posts that pass the theme filter.
+- `app/services/xpoz_budget.py`: the `reddit_theme` daily allowance (`XPOZ_REDDIT_DAILY_CREDITS`, default 100), separate from Reddit keyword searches.
+- `app/services/market_briefing.py`: the facts carry `seeding_excluded`, a count with no names.
+- `app/routes/market_monitor_routes.py`: `GET /markets/{id}/seeding` and `POST /markets/{id}/seeding/{group_key}/dismiss`, both admin-only.
+
+### Ops
+
+- bugfixing: `mm_043` and `mm_044` applied. Theme groups 1290 ("Reddit Watch: AI SOC") and 1291 ("Reddit Watch: AI security operations") created and switched off. Their topics were added to `app/config/config.json` (backup `config.json.bak-reddit-themes-20261027110552`).
+- Route probe: 28 Xpoz credits.
+
 ## 2026-10-26 — Deep research: Stop ends the run, and one run per user (bugfixing, dalet, jabra, peri, wileytest)
 
 ### Goal

@@ -255,7 +255,31 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date
         "standing_summary": brief.get("standing_summary"),
         "item_count": announcements_total + coverage_total,
         "citation_index": citation_index,
+        "seeding_excluded": _seeding_excluded(conn, int(market["id"]), start, end),
     }
+
+
+def _seeding_excluded(conn, market_id: int, start: date, end: date) -> int:
+    """Posts from the period left out as suspected seeding
+    (docs/SPEC_reddit_seeding_detection.md, 6.11). A count only: subscribers
+    read briefings, and which vendors and accounts are involved is for admins."""
+    from app.services.daily_briefing_ranking import parse_publication_time
+    try:
+        rows = conn.execute(text("""
+            SELECT a.publication_date
+              FROM bw_market_articles ma JOIN articles a ON a.uri = ma.article_uri
+             WHERE ma.market_id = :m AND ma.review_verdict = 'excluded'
+               AND ma.review_kind = 'seeding'
+        """), {"m": market_id}).fetchall()
+    except Exception:  # noqa: BLE001
+        conn.rollback()
+        return 0
+    n = 0
+    for (pub,) in rows:
+        t = parse_publication_time(pub)
+        if t is not None and start <= t.date() <= end:
+            n += 1
+    return n
 
 
 # ---------------------------------------------------------------------------
@@ -312,6 +336,11 @@ def _render_facts(facts: Dict[str, Any]) -> str:
         top = ", ".join(f"{h['vendor']} {h['openings']}"
                         for h in facts["hiring"][:8])
         lines.append(f"\nOPEN JOB LISTINGS: {top}")
+
+    if facts.get("seeding_excluded"):
+        n = facts["seeding_excluded"]
+        lines.append(f"\nLEFT OUT: {n} Reddit post{'' if n == 1 else 's'} from this period "
+                     "excluded as suspected coordinated posting (seeding).")
 
     if facts["open_questions"]:
         lines.append("\nOPEN DATA-QUALITY QUESTIONS: " + ", ".join(

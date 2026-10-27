@@ -1,0 +1,372 @@
+{
+ "source": "bugfixing market 2, Market Monitoring SOC Automation, Reddit, exported 26 Oct 2026",
+ "vendors": [
+  {
+   "vendor": "Mate Security",
+   "terms": [
+    "Mate Security"
+   ],
+   "excludes": []
+  },
+  {
+   "vendor": "Dropzone AI",
+   "terms": [
+    "Dropzone AI"
+   ],
+   "excludes": []
+  },
+  {
+   "vendor": "7AI",
+   "terms": [
+    "7ai"
+   ],
+   "excludes": []
+  },
+  {
+   "vendor": "Prophet Security",
+   "terms": [
+    "Prophet Security"
+   ],
+   "excludes": []
+  },
+  {
+   "vendor": "Torq",
+   "terms": [
+    "Torq"
+   ],
+   "excludes": []
+  },
+  {
+   "vendor": "Splunk (Cisco)",
+   "terms": [
+    "Splunk",
+    "Cisco XDR"
+   ],
+   "excludes": []
+  }
+ ],
+ "posts": [
+  {
+   "uri": "https://reddit.com/r/sysadmin/comments/1x4yt82/can_someone_please_explain_to_arctic_wolf_that_if/",
+   "author": "lazylion_ca",
+   "subreddit": "sysadmin",
+   "time": "2026-10-13T14:54:34+00:00",
+   "likes": 26,
+   "text": "Can someone please explain to Arctic Wolf that if a Weather app asks for permissions to access your microphone and contacts, that it is not a weather app, and it should be punted & reported. You wouldn't let a criminal part way in the door, so why would you knowingly install an app that demonstrates malicious behavior right from the get-go? These Security Awareness Quiz have some questionable value sometimes."
+  },
+  {
+   "uri": "https://reddit.com/r/AutoGPT/comments/1wn193b/ai_soc_autonomy_for_30_days_here_is_what_actually/",
+   "author": "Frostvazmqnky_Mp_417",
+   "subreddit": "AutoGPT",
+   "time": "2026-09-22T06:02:59+00:00",
+   "likes": 1,
+   "text": "AI SOC autonomy for 30 days. here is what actually happened. Hi, I tested AI SOC autonomy in our analyst queue for 30 days to cut down the noisy alert pile and stop wasting time on garbage triage. I expected it to handle the obvious stuff and save us some back and forth, but the false positives still made people double check a lot more than I wanted. What worked was faster first pass triage and better routing on repeat alerts. What failed was trust, because a few weird cases kept getting kicked back and the team stopped letting it run on its own. The biggest lesson was that autonomy is fine until the false positives start eating the time you were trying to save. Would you use this approach?"
+  },
+  {
+   "uri": "https://reddit.com/r/CyberSecurityAdvice/comments/1wizoed/how_should_i_prepare_for_a_socdetection_role_in_a/",
+   "author": "Zaki14_e",
+   "subreddit": "CyberSecurityAdvice",
+   "time": "2026-09-17T17:00:38+00:00",
+   "likes": 1,
+   "text": "How should I prepare for a SOC/Detection role in a cyber crisis simulation? Hi everyone, I'm a cybersecurity student preparing for a 3-day cyber crisis simulation/bootcamp. I will be part of the SOC / Detection team. Our responsibilities will include: Alert triage Event qualification Monitoring and analyzing security events Building an incident timeline Communicating findings to the investigation and coordination teams I want to prepare specifically for this role and focus on hands-on practice rather than only theory. The main topics I plan to work on are: Windows/Linux logs Network activity Authentication Processes IOC identification MITRE ATT&CK Alert triage What would you recommend I learn and practice, step-by-step, to become effective in this type of SOC crisis simulation? Also, what realistic labs or platforms would you recommend for practicing these skills? Thanks!"
+  },
+  {
+   "uri": "https://reddit.com/r/jobhuntify/comments/1vs8bh7/remote_job_arctic_wolf_account_executive_poland/",
+   "author": "jobhuntify",
+   "subreddit": "jobhuntify",
+   "time": "2026-08-19T01:27:46+00:00",
+   "likes": 1,
+   "text": "Remote Job - Arctic Wolf - Account Executive Poland (m/f/d) \ud83e\uddd1\ud83d\udcbb Level: midLevel \ud83d\udccc Location: remote \ud83c\udf06 City: Remote, PL \ud83d\uddd3 Type: fullTime \ud83d\udcb5 Salary: 225k - 439k PLN (annual) Description: ## About Arctic Wolf Our Mission: To End Cyber Risk Arctic Wolf is a cybersecurity and AI company on a mission to turn cyber risk into business resilience. Powered by the Aurora\u00ae Superintelligence Platform, we combine AI-driven automation with real-world expertise to deliver security operations that actually work. Cyber risk is now the number one business risk and AI is accelerating the challenge. Attackers are moving faster and traditional approaches are not keeping up. We take a different approach. Our AI-native platform and Agentic SOC operate at machine speed, helping organizations move to an operations-led security model with faster time to value and measurable risk reduction. Arctic Wolf is not just participating in the evolution of security, we are helping define what comes next. This is reflected in the recognition we\u2019ve received, "
+  },
+  {
+   "uri": "https://reddit.com/r/SecOpsDaily/comments/1vy7h0t/secopsdaily_20260825_roundup/",
+   "author": "falconupkid",
+   "subreddit": "SecOpsDaily",
+   "time": "2026-08-25T18:06:29+00:00",
+   "likes": 2,
+   "text": "SecOpsDaily - 2026-08-25 Roundup Highlights from today: - [Supply Chain] [Agentic AI scales semiautonomous server attacks](https://www.reversinglabs.com/blog/threat-actors-leverage-agentic-ai) - [Cloud Security] [The patch window is collapsing: Why security needs a new control plane](https://azure.microsoft.com/en-us/blog/the-patch-window-is-collapsing-why-security-needs-a-new-control-plane/) - [Advisory] [VU#308749: Remote Code Execution and Arbitrary File Read Vulnerabilities in Kaltura Servers](https://kb.cert.org/vuls/id/308749) - [Threat Intel] [Is an Agent a Bot with Better PR?: 5 Questions to Ask About NHI](https://flare.io/learn/resources/blog/nhi-security-agents-bots) - [Threat Intel] [Inside Elastic's agentic SOC: How we took AI alert triage from 60% to 92% accuracy](https://www.elastic.co/security-labs/alert-triage-agentic-soc-self-correcting-agents) - [Vulnerability] [What's in a tag name? JavaScript, apparently](https://portswigger.net/research/whats-in-a-tag-name-javascript-apparently) - [News] [A Malici"
+  },
+  {
+   "uri": "https://reddit.com/r/SecOpsDaily/comments/1w4jsuw/secopsdaily_20260901_roundup/",
+   "author": "falconupkid",
+   "subreddit": "SecOpsDaily",
+   "time": "2026-09-01T18:04:28+00:00",
+   "likes": 1,
+   "text": "SecOpsDaily - 2026-09-01 Roundup Highlights from today: - [Opinion] [What\u2019s the Scam?](https://www.schneier.com/blog/archives/2026/09/whats-the-scam.html) - [News] [Critical Langflow flaw exploited to steal OpenAI and AWS keys](https://www.bleepingcomputer.com/news/security/critical-langflow-flaw-exploited-to-steal-openai-and-aws-keys/) - [Threat Intel] [Fake GTA 6 leaked copy drains your crypto wallet](https://www.malwarebytes.com/blog/scams/2026/09/fake-gta-6-leaked-copy-drains-your-crypto-wallet) - [Detection] [What Is an AI SOC?](https://socprime.com/blog/what-is-an-ai-soc/) - [Opinion] [Leaked Russian Cyber-Operations Training Materials](https://www.schneier.com/blog/archives/2026/09/leaked-russian-cyber-operations-training-materials.html) - [Threat Intel] [Zscaler Named a Leader in the 2026 Gartner Magic Quadrant for SSE and SASE](https://www.zscaler.com/blogs/2026-gartner-mq-sse-sase) - [Threat Intel] [Picus Joins CrowdStrike Project QuiltWorks to Make Organizations Mythos-Ready with Unified Validation](https:/"
+  },
+  {
+   "uri": "https://reddit.com/r/Tradesify/comments/1whc7os/ai_security_stocks_91526/",
+   "author": "brian-augustin",
+   "subreddit": "Tradesify",
+   "time": "2026-09-15T20:39:43+00:00",
+   "likes": 1,
+   "text": "AI Security Stocks (9/15/26) * **$FTNT (Fortinet, Inc.):** Operates broad cybersecurity platforms featuring AI-driven threat intelligence, secure networking, and automated firewall orchestration. * **$CRWD (CrowdStrike Holdings):** Delivers cloud-native endpoint protection and AI-assisted threat hunting via its proprietary Falcon platform. * **$PANW (Palo Alto Networks):** Offers enterprise cybersecurity platforms leveraging precision AI for automated network security, SOC automation, and cloud defense. * **$NET (Cloudflare, Inc.):** Provides edge network protection, web application firewalls, and AI access governance to secure internet applications. * **$S (SentinelOne, Inc.):** Specializes in autonomous endpoint protection and automated real-time threat response powered by on-device machine learning. * **$AKAM (Akamai Technologies):** Delivers distributed cloud infrastructure, edge compute security, and API protection to guard cloud services against automated attacks. * **$FFIV (F5, Inc.):** Provides multi-cloud"
+  },
+  {
+   "uri": "https://reddit.com/r/askvan/comments/1wyqsmq/best_shoe_repair/",
+   "author": "lynneux",
+   "subreddit": "askvan",
+   "time": "2026-10-06T02:04:18+00:00",
+   "likes": 1,
+   "text": "Best shoe repair? I broke my foot and need a small elastic gusset added to a pair of suede shoes so that they will accommodate my still swollen foot. The shoe repair guy I went to for years has now retired so I am looking for suggestions for a new one. Ideally in Vancouver proper, and downtown is fine. Fire away\u2014who is your Shoe Guy, Vancouver folk?"
+  },
+  {
+   "uri": "https://reddit.com/r/KibernetinisSaugumas/comments/1wvoka2/kibernetinio_saugumo_radar_20261002/",
+   "author": "Sarunas",
+   "subreddit": "KibernetinisSaugumas",
+   "time": "2026-10-02T08:38:29+00:00",
+   "likes": 1,
+   "text": "KIBERNETINIO SAUGUMO RADAR - 2026-10-02 # Raudona \u2013 aktyviai vykstan\u010dios atakos Eksploatacija patvirtinta \u201ein the wild\u201c, reikalingi skub\u016bs veiksmai per 24\u201372 val. * **Citrix NetScaler dvi zero-day spragos tapo pagrindiniu \u012f\u0117jimu \u012f Europos tinklus.** CVE-2026-88771 ir CVE-2026-88772 (CVSS 9,5) leid\u017eia neautentifikuot\u0105 kodo vykdym\u0105 ir veikia net numatyt\u0105j\u0105 konfig\u016bracij\u0105; CISA \u012ftrauk\u0117 abi \u012f KEV s\u0105ra\u0161\u0105. Mandiant ir Google Threat Intelligence fiksuoja atakas prie\u0161 vyriausybines ir finans\u0173 organizacijas \u0160iaur\u0117s Amerikoje ir Europoje, diegiant WHIPSHOT ir SLAPSHOT, o LevelBlue aptiko po eksploatacijos kuriamas superuser paskyras ir web shell'us, maskuojamus CSS fail\u0173 adresais. Pataisymo neu\u017etenka: reikia patikrinti konfig\u016bracijos vagyst\u0117s po\u017eymius, per\u017ei\u016br\u0117ti lokalias paskyras ir priverstinai at\u0161aukti sesijas bei paslap\u010di\u0173 rinkinius. \u0160altiniai: [The Hacker News](https://thehackernews.com/2026/09/warning-two-unpatched-citrix-netscaler.html), [The Hacker News](https://thehackernews.com/2026/09/attackers-exploit-netscaler-flaw-for.htm"
+  },
+  {
+   "uri": "https://reddit.com/r/RecruitmentHell/comments/1wzyrgt/a_recruiter_called_me_about_a_job_then_decided_i/",
+   "author": "Due_Boysenberry3519",
+   "subreddit": "RecruitmentHell",
+   "time": "2026-10-07T14:59:51+00:00",
+   "likes": 1,
+   "text": "A recruiter called me about a job, then decided I wasn't qualified for it I just got off a call with a recruiter after we agreed that I wasn't qualified for the position she had just suggested to me. I still don't understand why this call even happened in the first place. About three months ago, I applied for a business systems analyst role at a small software services company. A recruiter called me and said she had reviewed my application, but thought I might be a better fit for a cloud implementation position they also had available. She emailed me the job description while we were talking and started going through the requirements with me. She asked whether I had worked directly with Azure. I told her I understood cloud platforms, but hadn't used Azure in a hands-on role before. Then she asked me about ServiceNow, which I also hadn't used before. Finally, she said, \\\\\"This position requires a bachelor's degree and 12 years of experience. Do you have 12 years of experience?\\\\\" I told her I had nine years of experience, as well as a master's degree. She went "
+  },
+  {
+   "uri": "https://reddit.com/r/jobboardsearch/comments/1x77hpw/hiring_remote_a_solutions_engineer_ndash_splunk/",
+   "author": "rrmdp",
+   "subreddit": "jobboardsearch",
+   "time": "2026-10-16T05:08:57+00:00",
+   "likes": 1,
+   "text": "[HIRING] [REMOTE] a Solutions Engineer &ndash; Splunk! in Cisco Company: Cisco Location: Remote, New York \ud83d\udccd Salary: 212.2K - 268.1K \ud83d\udcb0 Date Posted: October 11, 2026 \ud83d\udcc5 Categories: #engineer #AI #python #remote Apply & Description \ud83d\udc49 https://jobboardsearch.com/redirect?utm_source=reddit&utm_medium=bot&utm_id=jobboarsearch&utm_term=www.remoterocketship.com&rurl=aHR0cHM6Ly93d3cucmVtb3Rlcm9ja2V0c2hpcC5jb20vdXMvY29tcGFueS9jaXNjby9qb2JzL3NvbHV0aW9ucy1lbmdpbmVlci1zcGx1bmstbmV3LXlvcmstcmVtb3RlLTIvP3V0bV9zb3VyY2U9dGFsZW50 JobBoardSearch a meta directory of job boards and jobs. Find your next job here: https://jobboardsearch.com"
+  },
+  {
+   "uri": "https://reddit.com/r/AskNetsec/comments/1xbkb82/anyone_actually_used_these_ai_soc_vendors/",
+   "author": "WinMammoth",
+   "subreddit": "AskNetsec",
+   "time": "2026-10-21T11:13:04+00:00",
+   "likes": 1,
+   "text": "Anyone actually used these AI SOC vendors? Hi, I need honest opinions on any of these vendors from people who tried them (if you're from any of these companies, skip. I don't want marketing bs): Dropezone, Torq, mate, prophet security."
+  },
+  {
+   "uri": "https://reddit.com/r/servicenow/comments/1x306og/7_yoe_servicenow_devba_bay_area_h4_ead_getting/",
+   "author": "BabyPuzzleheaded7291",
+   "subreddit": "servicenow",
+   "time": "2026-10-11T05:44:55+00:00",
+   "likes": 1,
+   "text": "7 YoE ServiceNow Dev/BA (Bay Area, H-4 EAD): Getting interviews with a 2 year gap, but failing to close. Need honest advice. Hey everyone, I need some direct, honest guidance from folks who hire or work in the ServiceNow ecosystem in the US (especially Bay Area or remote). The situation: Overall Experience: 7+ years in ServiceNow (development, configurations, integrations across ITSM, ITOM, HRSD, Now Assist plus BA/functional work). US Tenure: Relocated to the Bay Area and completed a 6-month contract in the US. The Problem: Once that contract ended, I haven\u2019t been able to land another role. I am now sitting on a 2-year career gap. Work Authorization: H-4 EAD (legally authorized to work, no sponsorship required now or in the future). Interviews: I am getting interviews periodically, but I'm failing to convert them into offers. Somewhere between the recruiter screen, technical rounds, or final panel, it keeps falling apart. Given that I\u2019m getting calls, my core background seems to register on paper, but I\u2019m clearly hitting a wall in the process. I\u2019d appreciate perspective on a few things: How bad is a 2-year "
+  },
+  {
+   "uri": "https://reddit.com/r/indiafreshers/comments/1x1rbkm/lost_hope_genuine_tips_please_help/",
+   "author": "QuietlyChaotic2005",
+   "subreddit": "indiafreshers",
+   "time": "2026-10-09T17:23:06+00:00",
+   "likes": 1,
+   "text": "Lost hope. Genuine tips please help\ud83d\ude4f\ud83c\udffc &#x200B; Hello all, I am 21f (po, 2026) b.tech graduate. Here's the thing, I graduated from a 3rd tier college where faculty, placement and studies are 3rd tier too. At the end of my semester I got to know about this platform called ServiceNow. Since i didn't get placed in any company i decided to know more about ServiceNow and took a 3 months course and learned few modules in it because i genuinely took intrest in it. But now I realized that the hiring chances for a fresher in this platform is very few to no. But I really need a job rn so I planned to join in any non-it sector and then shift to ServiceNow. I just need one answer. Is it okay to do that? Or you want me to wait and try for few more months?. Pleaseeeee I need this answer\ud83d\ude4f\ud83c\udffc. I am soo confused af. It would really help if anyone could suggest anything\ud83d\ude4f\ud83c\udffc\ud83d\ude4f\ud83c\udffc\ud83d\ude4f\ud83c\udffc\ud83d\ude4f\ud83c\udffc\ud83d\ude4f\ud83c\udffc\ud83d\ude4f\ud83c\udffc\ud83d\ude4f\ud83c\udffc\ud83d\ude4f\ud83c\udffc\ud83d\ude4f\ud83c\udffc\ud83d\ude4f\ud83c\udffc"
+  },
+  {
+   "uri": "https://reddit.com/r/jobboardsearch/comments/1x4roap/hiring_a_director_executive_compensation_leidos/",
+   "author": "rrmdp",
+   "subreddit": "jobboardsearch",
+   "time": "2026-10-13T09:02:54+00:00",
+   "likes": 1,
+   "text": "\ud83d\udce2 [HIRING] a Director, Executive Compensation - Leidos - Reston, Virginia, United States! Company: Date Posted: October 01, 2026 \ud83d\udcc5 Categories: #humanresources #senior #finance #fulltime Apply & Description \ud83d\udc49 https://jobboardsearch.com/redirect?utm_source=reddit&utm_medium=bot&utm_id=jobboarsearch&utm_term=www.compensationjobs.com&rurl=aHR0cHM6Ly93d3cuY29tcGVuc2F0aW9uam9icy5jb20vam9icy9kaXJlY3Rvci1leGVjdXRpdmUtY29tcGVuc2F0aW9uLTM4ZmE5OTQz JobBoardSearch a meta directory of job boards and jobs. Find your next job here: https://jobboardsearch.com"
+  },
+  {
+   "uri": "https://reddit.com/r/SecOpsDaily/comments/1x5403e/ivanti_connect_secure_zeroday_exploited_in_the/",
+   "author": "falconupkid",
+   "subreddit": "SecOpsDaily",
+   "time": "2026-10-13T18:05:53+00:00",
+   "likes": 1,
+   "text": "Ivanti Connect Secure zero-day exploited in the wild (CVE-2026-104935) Ivanti dropped an advisory for CVE-2026-104935, a high-severity authentication bypass (CWE-290) in Ivanti Connect Secure (ICS) that is already being exploited in the wild as a zero-day. Rapid7 confirms active exploitation prior to disclosure, and CISA has added it to the Known Exploited Vulnerabilities catalog. - **CVE:** CVE-2026-104935 (CVSS 8.6) - **Attack Vector:** Remote, unauthenticated attacker can bypass authentication via spoofing to execute arbitrary commands. - **Affected Product:** Ivanti Connect Secure (ICS) - **Status:** Exploited in the wild as a zero-day; limited number of customers impacted per Ivanti. - **IOCs:** None publicly disclosed at this time. Monitor for anomalous authentication patterns and unexpected command execution on ICS appliances. **Defense:** Apply the vendor-supplied patch immediately. If patching is delayed, restrict network access to the ICS appliance and review authentication logs for spoofing indicators. CISA\u2019s BOD 22-01 mandates remediation for "
+  },
+  {
+   "uri": "https://reddit.com/r/Infosec/comments/1wzpvru/biggest_headache_when_migrating_off_soar_to_an_ai/",
+   "author": "Willingt_Atronaut744",
+   "subreddit": "Infosec",
+   "time": "2026-10-07T07:01:51+00:00",
+   "likes": 9,
+   "text": "Biggest headache when migrating off SOAR to an AI SOC platform. what broke first? Expected a fairly clean cutover with minimal disruption. Actual outcome was a rougher few weeks than planned, mostly because of things nobody flagged ahead of time. Root causes seemed to be incomplete documentation of what the old playbooks were actually doing versus what they were supposed to do, plus a couple of integrations that turned out more custom than anyone remembered building. What would you check first if you were walking into a similar migration?"
+  },
+  {
+   "uri": "https://reddit.com/r/SoftwareEngineerJobs/comments/1x9cwcs/us_30_software_engineer_jobs_that_opened_this/",
+   "author": "TheCryptoCaveman",
+   "subreddit": "SoftwareEngineerJobs",
+   "time": "2026-10-18T20:03:57+00:00",
+   "likes": 3,
+   "text": "[US] 30+ Software Engineer jobs that opened this week (remote, hybrid) I looked into our Omnijobs.io database and curated a list of latest Software Engineering jobs. I hope this helps you in your job search. - [Application Software Engineer, Flight Software](https://omnijobs.io/en/jobs/9053756?utm_source=reddit&utm_medium=post&utm_campaign=oct-1-softwareEngineerJobs) @ SpaceX - [Staff Engineer, Software (R6331)](https://omnijobs.io/en/jobs/9053605?utm_source=reddit&utm_medium=post&utm_campaign=oct-1-softwareEngineerJobs) @ Shield AI - \ud83d\udcb0 $140\u2013210K/y - [Network Engineer Principal](https://omnijobs.io/en/jobs/9054041?utm_source=reddit&utm_medium=post&utm_campaign=oct-1-softwareEngineerJobs) @ GD Information Technology, Inc. - \ud83d\udcb0 $98\u2013132K/y - [Senior Staff Platform Engineer - Kubernetes - Federal](https://omnijobs.io/en/jobs/9052850?utm_source=reddit&utm_medium=post&utm_campaign=oct-1-softwareEngineerJobs) @ ServiceNow - [Software Engineer 1 - Cloud Infrastructure](https://omnijobs.io/en/jobs/9051916?utm_source=reddit&utm_medium=post&utm_campaign=oct-1-softwar"
+  },
+  {
+   "uri": "https://reddit.com/r/Information_Security/comments/1x1iyj7/ai_soc_analyst_tools_six_months_in_did_any_of/",
+   "author": "Frostvazmqnky_Mp_417",
+   "subreddit": "Information_Security",
+   "time": "2026-10-09T11:32:09+00:00",
+   "likes": 16,
+   "text": "AI SOC analyst tools six months in: did any of them learn your environment? We run a six person SOC on Sentinel and CrowdStrike, and leadership wants an AI SOC analyst tool in next year\u2019s budget. I\u2019ve sat through demos from Dropzone, Prophet, 7AI and Torq, and on the canned phishing alert they all look great. Week six worries me more than the demo. Most of our noise comes from things only we know: a pentest window, a service account that logs in from three countries, a finance team that bulk downloads files at quarter end. A tool that doesn\u2019t know that will either close real incidents or keep escalating the same junk. If you run one in production, how long before its verdicts matched what your senior analysts would say? Did you have to feed it SOPs and asset owners by hand, or did it pick that up from tickets and past cases? Also curious which alert types you let it close on its own, if any."
+  },
+  {
+   "uri": "https://reddit.com/r/ComputerSecurity/comments/1w377ot/ai_soc_solutions_vs_repackaged_soar_platforms/",
+   "author": "MaleficentCollege324",
+   "subreddit": "ComputerSecurity",
+   "time": "2026-08-31T08:03:13+00:00",
+   "likes": 1,
+   "text": "AI SOC solutions vs repackaged SOAR platforms, what's the difference? Sorry for the rant but it feels like every SOAR vendor rebranded as \\\\\"AI SOC\\\\\" almost overnight. Some of it seems legitimate as they\u2019re built differently from the ground up. Others look like the same playbook logic with a chatbot interface bolted on for the sales deck. I started testing this distinction directly in vendor calls by asking what happens when our security stack changes unexpectedly, say a new tool or an acquisition. Some answers have revealed that several platforms need their entire playbook library rebuilt from scratch, suggesting that the underlying architecture never changed much at all. How are you telling the difference in practice, beyond just asking pointed questions? Do you have any better way to evaluate this before committing real time to a POV, since these evaluations eat up a lot of internal bandwidth that we don\u2019t actually have?"
+  },
+  {
+   "uri": "https://reddit.com/r/ciso/comments/1w36wpi/whats_the_best_way_to_evaluate_ai_soc_solutions/",
+   "author": "Maleficent_Wear422",
+   "subreddit": "ciso",
+   "time": "2026-08-31T07:46:04+00:00",
+   "likes": 6,
+   "text": "What's the best way to evaluate AI SOC solutions in 2026? our alert backlog and investigation times have both crept up, and we're starting to miss things we shouldn\u2019t, so i've been taking vendor calls more seriously this quarter. six demos in and slide five is always some version of the same before-and-after chart mentioning \\\\\"faster investigations,\\\\\" \\\\\"AI-powered detection.\\\\\" at some point the pitches look all the same. i know the underlying problem is real. what i don't know is how I can differentiate real value from fluff and empty promises from a good deck in a 30 min call. So, for the CISOs here who've gone through a real evaluation process, did you find a specific question that helps you understand whether a vendor can back up their claims, versus one that just repeated the same talking points when pushed? any advice would help a lot."
+  },
+  {
+   "uri": "https://reddit.com/r/jobboardsearch/comments/1x3kzib/arctic_wolf_hiring_a_customer_success_manager_smb/",
+   "author": "rrmdp",
+   "subreddit": "jobboardsearch",
+   "time": "2026-10-11T22:09:24+00:00",
+   "likes": 1,
+   "text": "\ud83d\udce2 Arctic Wolf [HIRING] a Customer Success Manager - Smb! Company: Arctic Wolf Location: Eden Prairie, Minnesota \ud83d\udccd Date Posted: October 05, 2026 \ud83d\udcc5 Categories: #customersupport #fulltime Apply & Description \ud83d\udc49 https://jobboardsearch.com/redirect?utm_source=reddit&utm_medium=bot&utm_id=jobboarsearch&utm_term=csmjobs.com&rurl=aHR0cHM6Ly9jc21qb2JzLmNvbS9qb2JzL2N1c3RvbWVyLXN1Y2Nlc3MtbWFuYWdlci1zbWItODYxNjhjNWU= JobBoardSearch a meta directory of job boards and jobs. Find your next job here: https://jobboardsearch.com"
+  },
+  {
+   "uri": "https://reddit.com/r/AskNetsec/comments/1vqpal8/how_are_you_handling_compliance_when_ai_soc_tools/",
+   "author": "MaleficentCollege324",
+   "subreddit": "AskNetsec",
+   "time": "2026-08-17T11:09:35+00:00",
+   "likes": 14,
+   "text": "How are you handling compliance when AI SOC tools ingest everything? Security professionals face legal and compliance hurdles implementing AI SOC platforms due to data privacy concerns, with vendors providing vague answers on data residency, retention, and regulatory frameworks like GDPR and SOC 2."
+  },
+  {
+   "uri": "https://reddit.com/r/SecureCom/comments/1vslkie/what_is_governed_defense/",
+   "author": "Secure_com_Official",
+   "subreddit": "SecureCom",
+   "time": "2026-08-19T12:52:08+00:00",
+   "likes": 2,
+   "text": "What is Governed Defense? Security work keeps growing. Security teams do not. That sounds obvious until you look at what a normal week has become. * A scanner finds a vulnerability. * Someone has to decide whether it matters. * A cloud control flags a misconfiguration. * Someone has to work out who owns the resource, whether a change can be made now, and how to prove the fix held. * An audit request lands. * Someone has to find the evidence, chase down the missing pieces, and make sure the same gap doesn't reappear next quarter. None of those tasks is especially dramatic. That is precisely why they accumulate. >*Security teams have spent years getting better at finding problems, while the work that follows a finding has remained stubbornly human: triage, context gathering, ownership, approvals, remediation, retesting, evidence, and follow-through.* This is the part of security operations that rarely makes the keynote slide, but it is where a surprising amount of the week disappears. At the same time, AI is m"
+  },
+  {
+   "uri": "https://reddit.com/r/AI_Agents/comments/1x0s72o/what_would_you_actually_make_an_hrit_agent_do/",
+   "author": "Fishful_Revenge",
+   "subreddit": "AI_Agents",
+   "time": "2026-10-08T14:20:34+00:00",
+   "likes": 1,
+   "text": "what would you actually make an HR/IT agent DO before paying for one? serious question because i'm getting tired of AI demos where the \\\\\"agent\\\\\" answers something correctly and everyone acts like the job is done. before i'd pay for an HR/IT agent i'd make it prove it can: 1. \\\\\"take Friday off\\\\\" \u2192 actually submit it correctly in Workday 2. troubleshoot an IT issue \u2192 resolve it or create/update the ServiceNow ticket properly 3. onboard someone across the boring HR + IT steps 4. run an approved offboarding flow without somebody chasing 5 different systems 5. hit something sensitive/weird \u2192 stop and ask a human instead of confidently doing something stupid Ema AI is one of the products i've been looking at against this kind of test because the Workday/ServiceNow actions + human approval piece is actually useful. but honestly i don't want to see another successful demo. make step 3 fail halfway through. show me retries. duplicate protection. escalation. logs. what the employees sees. what IT sees. who has to clean it up. what would you put on the torture test"
+  },
+  {
+   "uri": "https://reddit.com/r/opsec/comments/1vzm183/how_to_tell_apart_ai_soc_solutions_from_rebranded/",
+   "author": "InfamousHistorian168",
+   "subreddit": "opsec",
+   "time": "2026-08-27T06:25:49+00:00",
+   "likes": 1,
+   "text": "How to tell apart AI SOC solutions from rebranded SOAR platforms? I know this might sound like a rant, but it really feels like every SOAR vendor out there rebranded as an \\\\\"AI SOC\\\\\" almost overnight. Some of these solutions seem legitimate, like they were actually built from the ground up with AI in mind. Others look like the same old playbook logic with a chatbot interface bolted on just for the sales pitch. I started testing this during vendor calls by asking what happens when our security stack changes unexpectedly, for example, if we add a new tool or go through an acquisition. The answers I got were telling. Some platforms apparently need their entire playbook library rebuilt from scratch, which suggests their underlying architecture never really changed. So I'm curious, how are you telling the difference in practice beyond just asking the obvious questions? Is there a better way to evaluate this before committing to a POV, since these evaluations take up so much internal time and resources? I have read the rules."
+  },
+  {
+   "uri": "https://reddit.com/r/ciso/comments/1vxvqhp/how_should_cisos_evaluate_ai_soc_solutions/",
+   "author": "InfamousHistorian168",
+   "subreddit": "ciso",
+   "time": "2026-08-25T10:16:32+00:00",
+   "likes": 8,
+   "text": "How should CISOs evaluate AI SOC solutions without getting lost in the hype? Our alert backlog and investigation times have both crept up, and we're starting to miss things we shouldn't, so I've been taking vendor calls more seriously this quarter. Six demos in, and slide five is always some version of the same before and after chart mentioning faster investigations\\\\\" and \\\\\"AI-powered detection. At some point, all the pitches start to look the same. I know the underlying problem is real. What I don't know is how to differentiate real value from fluff and empty promises disguised as a good deck in a 30 minute call. So for the CISOs here who've gone through a real evaluation process, did you find a specific question that helps you understand whether a vendor can actually back up their claims? How do you tell apart the ones who deliver versus the ones who just repeat the same talking points when pushed? Any advice would be really helpful."
+  },
+  {
+   "uri": "https://reddit.com/r/SecOpsDaily/comments/1wdbzfd/how_much_should_alert_triage_tooling_actually/",
+   "author": "InfamousHistorian168",
+   "subreddit": "SecOpsDaily",
+   "time": "2026-09-11T10:07:01+00:00",
+   "likes": 1,
+   "text": "How much should alert triage tooling actually save you compared to just hiring more analysts? Every vendor pitch for alert triage tooling assumes it's cheaper than headcount, but I've never seen someone walk through the real total cost comparison including licensing, integration time, and the ongoing tuning the tool itself requires. Versus just hiring another analyst or two and letting the queue grow a bit slower but with a person who understands the full context of your environment. I suspect a lot of the automation is cheaper narrative survives mostly because nobody's actually done the three year total cost of ownership math out loud in front of a budget committee. Has anyone actually done this comparison with real numbers rather than assuming the automation option is obviously cheaper?"
+  },
+  {
+   "uri": "https://reddit.com/r/dfir/comments/1woy1oe/anyone_else_frustrated_trying_to_verify_a_vendors/",
+   "author": "Willingt_Atronaut744",
+   "subreddit": "dfir",
+   "time": "2026-09-24T10:30:53+00:00",
+   "likes": 1,
+   "text": "Anyone else frustrated trying to verify a vendor's AI SOC noise reduction number after actually running the pilot? Everyone claims a big noise reduction number in the sales deck. Almost nobody shows the actual before and after methodology, and I've started discounting any number that isn't accompanied by a clear explanation of what was measured and how. If you've run a real pilot of a continuous detection continuous response model against your existing alert volume, what did you actually measure, and did the number that came out match what you were promised going in, or was it different once you controlled for things like seasonal traffic changes or a one-time detection clean up that happened around the same time?"
+  },
+  {
+   "uri": "https://reddit.com/r/Information_Security/comments/1xbpk8h/biggest_headache_when_migrating_off_soar_to_an_ai/",
+   "author": "Only-Brain-8961",
+   "subreddit": "Information_Security",
+   "time": "2026-10-21T15:02:06+00:00",
+   "likes": 2,
+   "text": "Biggest headache when migrating off SOAR to an AI SOC platform. what broke first? We moved off XSOAR and shortlisted Torq, Dropzone, Prophet and Mate. Expected a fairly clean cutover with minimal disruption. Actual outcome was a rougher few weeks than planned, mostly because of things nobody flagged ahead of time. Root causes seemed to be incomplete documentation of what the old playbooks were actually doing versus what they were supposed to do, plus a couple of integrations that turned out more custom than anyone remembered building. What would you check first if you were walking into a similar migration???>"
+  },
+  {
+   "uri": "https://reddit.com/r/itboard/comments/1xaae9n/5_fully_remote_it_jobs_at_swiss_offices/",
+   "author": "Longjumping-Clue-529",
+   "subreddit": "itboard",
+   "time": "2026-10-19T21:57:33+00:00",
+   "likes": 2,
+   "text": "\ud83c\udfe0 5 Fully Remote IT Jobs at Swiss Offices \ud83d\udcbc Only **27 of 673** IT jobs on itboard.ch are fully remote (4 %). These stood out. # 1. Relational Foundation Model Engineer, Modern Data Stack * \ud83c\udfe2 **NVIDIA** \u00b7 \ud83d\udccd Z\u00fcrich \u00b7 Remote * \u23f1\ufe0f Pensum 100 % * \ud83d\udcbb Python \u2022 PyTorch \u2022 Transformer \u2022 GNN * \ud83d\udd17 [View job](https://www.itboard.ch/job/relational-foundation-model-engineer-modern-data-stack-at-nvidia-4162df37-f746-49a6-bd9d-da2714845f3f) # 2. Principal Software Engineer - Search Algorithms - Elasticsearch * \ud83c\udfe2 **Elastic** \u00b7 \ud83d\udccd Zug \u00b7 Remote * \u23f1\ufe0f Pensum 80\u2013100 % * \ud83d\udcbb Java \u2022 MySQL \u2022 Elasticsearch \u2022 Vector Similarity * \ud83d\udd17 [View job](https://www.itboard.ch/job/principal-software-engineer-search-algorithms-elasticsearch-at-elastic-b899f3c8-757f-42b9-877c-d24e6a7487da) # 3. Principal Software Engineer, Load Balancer - Isovalent * \ud83c\udfe2 **Cisco Systems, Inc.** \u00b7 \ud83d\udccd Z\u00fcrich \u00b7 Remote * \u23f1\ufe0f Pensum 100 % * \ud83d\udcbb Go * \ud83d\udd17 [View job](https://www.itboard.ch/job/principal-software-engineer-load-balancer-isovalent-at-cisco-systems-inc-840d4eed-0b84-491f-a236-ac59a752c232) # 4"
+  },
+  {
+   "uri": "https://reddit.com/r/Information_Security/comments/1xbq0c6/do_you_actually_use_autoclose_with_an_ai_soc_like/",
+   "author": "Just-Maximum-5679",
+   "subreddit": "Information_Security",
+   "time": "2026-10-21T15:18:58+00:00",
+   "likes": 7,
+   "text": "Do you actually use auto-close with an AI SOC like Mate or Dropzone for serious alerts? I wonder how many of you regularly let your AI SOC close alerts on its own. I find that I trust the verdicts much more when I review them. Reviewing lets me check the evidence and correct the call before anything gets closed, whereas auto-close tends to make me second-guess, re-open tickets, or lose track of what was actually decided. I'm also not sure whether all that extra review makes the AI less worth paying for. I feel that to use auto-close properly, I should likely take a moment to define which alert types are safe before turning it on, whereas when I review directly, I can fix the verdict before it's final. For those who use auto-close regularly, do you feel it improves your workflow, especially for phishing, identity, or endpoint alerts? Do you use full auto-close, approval before closing, or both? I'm curious whether anyone finds auto-close better than manual review for complex investigations."
+  },
+  {
+   "uri": "https://reddit.com/r/Infosec/comments/1xbp6ix/ai_soc_analyst_tools_6_months_in_did_any_of_them/",
+   "author": "Prestigious_Cat_6281",
+   "subreddit": "Infosec",
+   "time": "2026-10-21T14:47:38+00:00",
+   "likes": 2,
+   "text": "AI SOC analyst tools 6 months in: did any of them learn your environment? We run a six person SOC on Sentinel and CrowdStrike, and leadership wants an AI SOC analyst tool in next year\u2019s budget. I\u2019ve sat through demos from Dropzone, Prophet, 7AI and Mate, and on the canned phishing alert they all look great. Week six worries me more than the demo. Most of our noise comes from things only we know: a pentest window, a service account that logs in from three countries, a finance team that bulk downloads files at quarter end. A tool that doesn\u2019t know that will either close real incidents or keep escalating the same junk. If you run one in production, how long before its verdicts matched what your senior analysts would say? Did you have to feed it SOPs and asset owners by hand, or did it pick that up from tickets and past cases? Also like which alert types you let it close on its own, if any."
+  },
+  {
+   "uri": "https://reddit.com/r/contentrevops/comments/1xbo1y9/204_enterprise_agencies_checked_14_passed_at_this/",
+   "author": "Ok-Designer3784",
+   "subreddit": "contentrevops",
+   "time": "2026-10-21T14:04:09+00:00",
+   "likes": 1,
+   "text": "204 enterprise agencies checked, 14 passed. At this level the logo wall is worthless, so here is what we sorted on instead. **Before you read:** we are Content RevOps, we do this work, and we are on the list. Treat it as a shortlist you can check rather than a neutral ranking. 204 reviewed, 14 kept. The thing that broke our usual method: at enterprise level, everyone has the logos. AWS, Adobe, ServiceNow, Dell, Salesforce, Amazon, Google Cloud. Those names repeat across this list. On every other list we build, a named client separates the real from the claimed. Here it separates nothing. Not because anyone is lying. A large organisation runs dozens of marketing suppliers across regions and business units. Being one of them is genuine work, and it tells you nothing about depth. \\\\\"We worked with Adobe\\\\\" can mean a three-year global programme or one campaign for one product team in one country. Identical on a wall. ## The four questions that turn a logo back into information For any logo that matters to you, ask: 1. **Which region?** 2. **Which business unit?** 3. **How long did it run?** 4. **Who actually ran"
+  },
+  {
+   "uri": "https://reddit.com/r/cybersecurity_help/comments/1xblu54/how_are_you_guys_handling_ai_agents_that_can_take/",
+   "author": "Willingt_Atronaut744",
+   "subreddit": "cybersecurity_help",
+   "time": "2026-10-21T12:29:56+00:00",
+   "likes": 1,
+   "text": "How are you guys handling AI agents that can take actions in the SOC? I saw a few posts discussing how more SOCs are letting AI agents actually do stuff now, not just triage, and it got me thinking about how people are actually handling the risk side of it. We are evaluating a few right now (Mate, Dropzone, Prophet, also looked at Torq) and every demo looks great until you ask what happens when the agent is wrong. Personally I have been trying to understand the best way to let agents do things like disable accounts, isolate hosts, block IPs etc without giving them too much freedom. There are things like recommend only modes, approval gates, limiting what actions they can take, rolling back when they start getting things wrong etc. Mate for example has a recommend > supervised > auto-run setup but not sure what ppl are actually using in practice. I am wondering 3 main things: \\\\\\\\- People who are already using AI agents in their SOC - how are you limiting what they can do How are people testing or controlling agents once they are running in production OR ar"
+  }
+ ],
+ "accounts": {
+  "willingt_atronaut744": "2026-08-10",
+  "thecryptocaveman": null,
+  "frostvazmqnky_mp_417": "2026-08-01",
+  "only-brain-8961": "2025-10-22",
+  "maleficentcollege324": "2026-07-09",
+  "maleficent_wear422": "2026-07-10",
+  "lazylion_ca": null,
+  "rrmdp": null,
+  "zaki14_e": "2025-01-15",
+  "jobhuntify": "2025-06-23",
+  "falconupkid": "2021-02-01",
+  "brian-augustin": null,
+  "longjumping-clue-529": null,
+  "lynneux": null,
+  "secure_com_official": "2025-06-19",
+  "winmammoth": "2021-01-20",
+  "babypuzzleheaded7291": null,
+  "quietlychaotic2005": null,
+  "just-maximum-5679": "2025-10-06",
+  "prestigious_cat_6281": "2025-10-23",
+  "sarunas": null,
+  "fishful_revenge": null,
+  "ok-designer3784": null,
+  "infamoushistorian168": "2026-07-20",
+  "due_boysenberry3519": null
+ },
+ "groups": {
+  "mate": [
+   "frostvazmqnky_mp_417",
+   "just-maximum-5679",
+   "only-brain-8961",
+   "prestigious_cat_6281",
+   "willingt_atronaut744",
+   "winmammoth"
+  ],
+  "august": [
+   "infamoushistorian168",
+   "maleficent_wear422",
+   "maleficentcollege324"
+  ]
+ }
+}

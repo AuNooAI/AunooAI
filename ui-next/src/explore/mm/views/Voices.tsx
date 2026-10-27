@@ -9,6 +9,7 @@ import type { MmContext } from '../context';
 import { LinkButton, Missing, SortTable } from '../shared/SortTable';
 import { VendorSwatch } from '../shared/colours';
 import { FollowPanel } from './voices/FollowPanel';
+import { SeedingPanel } from './voices/SeedingPanel';
 import { clip, compact, keyOf, platformLabel, PROFILABLE, roleNote, roleOf, sentence, vendorTagText } from './voices/helpers';
 import { VoiceSheet } from './voices/VoiceSheet';
 import { AccountPhoto } from '../shared/RemoteImage';
@@ -274,6 +275,8 @@ export function Voices(ctx: MmContext) {
           </Stack>
         )}
       </Panel>
+
+      <SeedingPanel marketId={marketId} />
 
       <FollowPanel followed={followed} busy={followBusy} note={followNote} onFollow={follow} onUnfollow={(p, h) => void unfollow(p, h)} onCollect={() => void collectNow()} />
 

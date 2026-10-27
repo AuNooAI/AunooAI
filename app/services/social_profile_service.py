@@ -279,6 +279,85 @@ class SocialProfileService:
             except Exception:  # noqa: BLE001
                 pass
 
+    def fetch_identity(self, db, platform: str, handle: str) -> str:
+        """Look up only an account's identity (creation date), for the seeding
+        detector. One ``get_user`` call through the same guard and credit
+        record as a profile lookup, with no posts and no model call.
+
+        Returns "found", "not_found" or "rejected" (a malformed handle).
+        Raises :class:`ProfileLookupUnavailable` when Xpoz cannot answer, so
+        the caller records "not looked up", never "not found".
+
+        Writes narrowly: a profile's summary, topics, sample posts and brand
+        context are left as they are, which ``_upsert`` would overwrite.
+        """
+        from app.services import paid_call_guard, xpoz_budget
+        why = paid_call_guard.refuse("xpoz", self.api_key)
+        if why:
+            raise ProfileLookupUnavailable(why)
+        if not self._charge(platform, xpoz_budget.SEARCH_COST.get(platform, 2)):
+            raise ProfileLookupUnavailable(xpoz_budget.last_reason or f"{platform} daily allowance spent")
+        canon = norm_handle(platform, handle)
+        from xpoz import XpozClient
+        client = XpozClient(self.api_key, check_update=False)
+        try:
+            ns = getattr(client, platform, None)
+            if ns is None:
+                return "rejected"
+            try:
+                user = ns.get_user(handle, fields=_USER_FIELDS.get(platform))
+            except Exception as e:  # noqa: BLE001
+                msg = str(e)
+                if "Validation failed" in msg or "Invalid" in msg:
+                    return "rejected"
+                if "not found" in msg.lower() or getattr(e, "status_code", None) == 404:
+                    user = None
+                else:
+                    paid_call_guard.report("xpoz", self.api_key,
+                                           status=getattr(e, "status_code", None), body=msg)
+                    raise ProfileLookupUnavailable(msg) from e
+        finally:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+        # Xpoz answers a deleted or never-existing Reddit account with an empty
+        # record, every field None, rather than an error (WatestacyrDisal881,
+        # 27 Oct 2026).
+        if user is not None and not (getattr(user, "id", None) or getattr(user, "username", None)):
+            user = None
+
+        conn = db._temp_get_connection()
+        now = _now()
+        if user is None:
+            conn.execute(sql_text("""
+                INSERT INTO social_accounts (platform, handle, handle_canonical, created_at, metadata)
+                VALUES (:p, :h, :c, :now, jsonb_build_object('xpoz_not_found_at', CAST(:now AS text)))
+                ON CONFLICT (platform, handle_canonical) DO UPDATE SET
+                  metadata = COALESCE(social_accounts.metadata, '{}'::jsonb)
+                             || jsonb_build_object('xpoz_not_found_at', CAST(:now AS text))
+            """), {"p": platform, "h": handle, "c": canon, "now": now})
+            conn.commit()
+            return "not_found"
+        ident = self._map_identity(platform, user)
+        created = ident.get("account_created_at")
+        conn.execute(sql_text("""
+            INSERT INTO social_accounts (platform, handle, handle_canonical, profile_url,
+                                         account_created_at, created_at, metadata)
+            VALUES (:p, :h, :c, :url, :created, :now,
+                    jsonb_build_object('xpoz_identity_at', CAST(:now AS text)))
+            ON CONFLICT (platform, handle_canonical) DO UPDATE SET
+              handle = EXCLUDED.handle,
+              account_created_at = COALESCE(EXCLUDED.account_created_at,
+                                            social_accounts.account_created_at),
+              metadata = (COALESCE(social_accounts.metadata, '{}'::jsonb) - 'xpoz_not_found_at')
+                         || jsonb_build_object('xpoz_identity_at', CAST(:now AS text))
+        """), {"p": platform, "h": ident.get("handle") or handle, "c": canon,
+               "url": ident.get("profile_url"),
+               "created": str(created)[:10] if created else None, "now": now})
+        conn.commit()
+        return "found"
+
     def _map_identity(self, platform: str, u) -> Dict:
         g = lambda *names: next((getattr(u, n) for n in names if getattr(u, n, None) not in (None, "")), None)  # noqa: E731
         username = g("username") or ""

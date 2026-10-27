@@ -1556,9 +1556,14 @@ class KeywordMonitor:
             except (json.JSONDecodeError, TypeError):
                 logger.warning(f"Invalid social_platforms JSON for group '{group_settings.get('name')}': {raw_social!r}")
 
+        theme = self._reddit_theme(group_settings.get('id'))
+
         for provider in providers:
             try:
-                if provider == 'xpoz' and social_platforms:
+                if provider == 'xpoz' and theme:
+                    from app.collectors.xpoz_collector import XpozCollector
+                    collector = XpozCollector(platforms=['reddit'], theme=theme)
+                elif provider == 'xpoz' and social_platforms:
                     from app.collectors.xpoz_collector import XpozCollector
                     collector = XpozCollector(platforms=social_platforms)
                 else:
@@ -1570,6 +1575,34 @@ class KeywordMonitor:
                 logger.warning(f"Failed to initialize {provider} for group: {e}")
 
         return collectors
+
+    def _reddit_theme(self, group_id) -> Optional[Dict]:
+        """A Reddit theme group's subreddits, phrases and mapped market, or
+        None for an ordinary group (docs/SPEC_reddit_seeding_detection.md,
+        6.13). Read here rather than in the due-groups query, so a site
+        without the mm_044 columns is unaffected."""
+        if not group_id:
+            return None
+        try:
+            from sqlalchemy import text as _text
+            conn = self.db._temp_get_connection()
+            row = conn.execute(_text(
+                "SELECT subreddits, theme_market_id FROM keyword_groups WHERE id = :g"),
+                {"g": group_id}).first()
+            if not row or not row[0]:
+                return None
+            subs = row[0] if isinstance(row[0], list) else json.loads(row[0])
+            phrases = [r[0] for r in conn.execute(_text(
+                "SELECT keyword FROM monitored_keywords WHERE group_id = :g ORDER BY id"),
+                {"g": group_id}).fetchall()]
+            return {"subreddits": subs, "phrases": phrases, "market_id": row[1]}
+        except Exception as e:  # noqa: BLE001
+            try:
+                self.db._temp_get_connection().rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            logger.debug(f"No Reddit theme for group {group_id}: {e}")
+            return None
 
     def _get_effective_group_settings(self, group: Dict) -> Dict:
         """Get effective settings for a group, merging with global defaults.

@@ -89,6 +89,8 @@ SOURCE_SOCIAL_CHECK = "social_check"
 SOURCE_WIDER_REVIEW = "wider_review"
 # Each company an item is credited to must be one its sources say did it.
 SOURCE_ACTOR_REVIEW = "actor_review"
+# Reddit posts that look seeded (docs/SPEC_reddit_seeding_detection.md).
+SOURCE_SEEDING = "seeding_detection"
 
 PROVIDER_BRIGHTDATA = "brightdata"
 PROVIDER_INTERNAL = "internal"
@@ -208,6 +210,7 @@ def cadence(source: str) -> timedelta:
         SOURCE_SOCIAL_CHECK: timedelta(hours=4),  # with the corpus match
         SOURCE_WIDER_REVIEW: timedelta(hours=4),  # with the corpus match
         SOURCE_ACTOR_REVIEW: timedelta(hours=4),  # with the corpus match
+        SOURCE_SEEDING: slow,         # daily; local, plus a capped number of Xpoz lookups
         SOURCE_DISCOVERY: slow * 30,  # monthly, plus after a redirect
     }.get(source, slow)
 
@@ -606,6 +609,7 @@ async def _poll_market(conn, market: Dict[str, Any], now: datetime) -> int:
     # The corpus scan is synchronous SQL plus scoring over up to 50,000
     # articles; on the event loop it froze bugfixing for 69s (9 Oct 2026).
     runs += await asyncio.to_thread(_match_corpus, conn, market, now)
+    runs += await _detect_seeding(conn, market, now)
     runs += await _review_posts(conn, market, now)
     runs += _extract_events(conn, market, now)
     runs += await _collect_followed(conn, market, now)
@@ -1051,6 +1055,64 @@ async def _review_actors(conn, market: Dict[str, Any], now: datetime) -> int:
         mc.close_run(conn, run_id, status="failed", error=str(exc)[:500])
         conn.commit()
         logger.warning("market %s actor review failed: %s", market_id, exc)
+    return 1
+
+
+def _seeding_lookups() -> int:
+    """Xpoz account lookups per market per run (2 credits each); 0 turns them off."""
+    try:
+        return max(0, int(os.getenv("SEEDING_MAX_LOOKUPS", "") or 25))
+    except ValueError:
+        return 25
+
+
+async def _detect_seeding(conn, market: Dict[str, Any], now: datetime) -> int:
+    """Look for seeded Reddit posts in the market topic and its themes.
+
+    Daily. The detection is local arithmetic over stored posts, plus at most
+    SEEDING_MAX_LOOKUPS Xpoz account lookups. It changes market rows only when
+    SEEDING_WRITE=1; otherwise it stores the run and changes nothing else.
+    Runs in a thread on its own connection so it never blocks the loop.
+    """
+    market_id = market["id"]
+    if _is_due(conn, market_id, SOURCE_SEEDING, now) is None:
+        return 0
+    from app.services import market_seeding_store as mss
+
+    run_id = mc.open_run(conn, market_id=market_id, source=SOURCE_SEEDING,
+                         provider="xpoz")
+    conn.commit()
+
+    def _work() -> Dict[str, Any]:
+        own = get_database_instance()._temp_get_connection()
+        try:
+            return mss.run_seeding_detection(own, int(market_id),
+                                             write=mss.write_enabled(),
+                                             max_lookups=_seeding_lookups())
+        finally:
+            own.close()
+
+    try:
+        result = await asyncio.to_thread(_work)
+        groups = result.get("groups") or []
+        mc.close_run(conn, run_id,
+                     status="failed" if result.get("error") else "succeeded",
+                     received=int(result.get("posts_scanned") or 0),
+                     new=sum(1 for g in groups if g.get("grade") == "probable"),
+                     skipped=int(result.get("lookups_left") or 0),
+                     error=result.get("error"))
+        conn.commit()
+        if groups:
+            logger.info("market %s seeding: %d groups (%d probable), %d excluded, "
+                        "%d restored, %d lookups, write=%s", market_id, len(groups),
+                        sum(1 for g in groups if g.get("grade") == "probable"),
+                        result.get("excluded", 0), result.get("restored", 0),
+                        result.get("lookups_made", 0), result.get("wrote"))
+    except Exception as exc:  # noqa: BLE001
+        conn.rollback()
+        mc.close_run(conn, run_id, status="failed", error=str(exc)[:500])
+        conn.commit()
+        logger.warning("market %s seeding detection failed: %s", market_id, exc)
     return 1
 
 

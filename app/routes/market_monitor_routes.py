@@ -2667,6 +2667,81 @@ async def market_voices(market_id: int,
     return await asyncio.to_thread(_work)
 
 
+# ---------------------------------------------------------------------------
+# Suspected seeding (docs/SPEC_reddit_seeding_detection.md, 6.10-6.11).
+# Admin-only: a group names vendors and accounts, which is a claim about them.
+# ---------------------------------------------------------------------------
+
+def _require_admin(request: Request):
+    from app.security.session import require_admin
+    return require_admin(request)
+
+
+@router.get("/markets/{market_id}/seeding")
+async def market_seeding(market_id: int, session=Depends(_require_admin)):
+    """The latest seeding run: every probable and possible group with its
+    evidence, the published pieces that cited its posts, and any dismissal."""
+    from app.services import market_seeding_store as mss
+
+    def _work():
+        conn = _conn()
+        try:
+            _load_market(conn, market_id)
+            run = mss.latest_run(conn, market_id)
+            if not run:
+                return {"run": None, "groups": [], "write_enabled": mss.write_enabled()}
+            groups = run.get("groups") or []
+            for g in groups:
+                if g.get("grade") == "probable":
+                    g["citations"] = mss.published_citations(
+                        conn, market_id, [p["uri"] for p in g.get("seed_posts") or []])
+            excluded_total = conn.execute(text("""
+                SELECT COUNT(*) FROM bw_market_articles
+                 WHERE market_id = :m AND review_verdict = 'excluded'
+                   AND review_kind = 'seeding'
+            """), {"m": market_id}).scalar()
+            return {
+                "run": {k: (v.isoformat() if hasattr(v, "isoformat") else v)
+                        for k, v in run.items() if k != "groups"},
+                "groups": groups,
+                "excluded_now": int(excluded_total or 0),
+                "write_enabled": mss.write_enabled(),
+            }
+        finally:
+            conn.close()
+
+    return await asyncio.to_thread(_work)
+
+
+class SeedingDismiss(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=1000)
+
+
+@router.post("/markets/{market_id}/seeding/{group_key}/dismiss")
+async def market_seeding_dismiss(market_id: int, group_key: str, body: SeedingDismiss,
+                                 request: Request, session=Depends(_require_admin)):
+    """Undo a group: its posts get their earlier verdicts back at once, and
+    later runs leave them alone unless the group gains a new account."""
+    from app.security.session import get_current_username
+    from app.services import market_seeding_store as mss
+
+    user = get_current_username(request)
+
+    def _work():
+        conn = _conn()
+        try:
+            _load_market(conn, market_id)
+            return mss.dismiss_group(conn, market_id, group_key, user, body.reason)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        finally:
+            conn.close()
+
+    return await asyncio.to_thread(_work)
+
+
 class FollowRequest(BaseModel):
     platform: str = Field(..., pattern="^(twitter|bluesky|reddit)$")
     handle: str = Field(..., min_length=1, max_length=200)
