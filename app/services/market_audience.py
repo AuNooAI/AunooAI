@@ -218,7 +218,9 @@ def stats(conn, market_id: int, days: int = 30) -> Dict[str, Any]:
     first = conn.execute(text(
         "SELECT MIN(created_at) FROM bw_market_page_events WHERE market_id = :m"),
         {"m": market_id}).scalar()
+    clicks_all = _top("target", "click", n=1000)
     return {
+        "sponsors": _sponsor_clicks(conn, market_id, since, clicks_all),
         "log": _log_stats(conn, market_id, since, days),
         "days": days, "since": since.isoformat(),
         "counting_since": first.isoformat() if first else None,
@@ -233,6 +235,39 @@ def stats(conn, market_id: int, days: int = 30) -> Dict[str, Any]:
     }
 
 
+def _sponsor_clicks(conn, market_id: int, since, clicks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Clicks on each sponsored Featured item (market_featured) live in the
+    period, for the sponsor's monthly report. A click counts when the page
+    script's target matches the item's link (host and path). Views are the
+    confirmed page views of the front page while the item was live, because
+    the Featured card shows on every front page view."""
+    rows = [dict(r) for r in conn.execute(text("""
+        SELECT id, title, url, COALESCE(publisher, vendor, '') AS sponsor, kind,
+               created_at, starts_at, ends_at, active
+        FROM market_featured
+        WHERE market_id = :m AND sponsored
+          AND (ends_at IS NULL OR ends_at >= :since)
+        ORDER BY sort_order, id
+    """), {"m": market_id, "since": since}).mappings().all()]
+    by_target = {c["name"]: c["count"] for c in clicks}
+    out = []
+    for r in rows:
+        want = clean_target(r["url"]) or ""
+        n = sum(v for k, v in by_target.items() if k and (k == want or k.rstrip("/") == want.rstrip("/")))
+        live_from = max(filter(None, [r["starts_at"], r["created_at"]]))
+        views = conn.execute(text("""
+            SELECT COUNT(*) FROM bw_market_page_events
+            WHERE market_id = :m AND kind = 'view' AND page = '/'
+              AND created_at >= GREATEST(:f, CAST(:since AS date))
+              AND (CAST(:e AS timestamptz) IS NULL OR created_at <= :e)
+        """), {"m": market_id, "f": live_from, "since": since, "e": r["ends_at"]}).scalar() or 0
+        out.append({"id": r["id"], "title": r["title"], "sponsor": r["sponsor"], "kind": r["kind"],
+                    "url": r["url"], "clicks": int(n), "front_page_views": int(views),
+                    "live": bool(r["active"]),
+                    "ends": r["ends_at"].date().isoformat() if r["ends_at"] else None})
+    return out
+
+
 # Names scripts/aisocnews_weekly_visitors.py gives a visitor who came from an
 # AI assistant (its AI_SOURCES values).
 AI_SOURCE_NAMES = {"ChatGPT", "Perplexity", "Claude", "Gemini", "Copilot", "You.com", "Mistral",
@@ -245,22 +280,41 @@ def _log_stats(conn, market_id: int, since, days: int) -> Dict[str, Any]:
     is the headline figure: it covers every day the logs held, not only the
     days since the page script went in."""
     rows = conn.execute(text(
-        "SELECT day, visitors, page_views, sources, pages, ai_reads, ai_index FROM bw_market_log_visitors"
+        "SELECT day, visitors, page_views, sources, pages, ai_reads, ai_index,"
+        " automated, automated_by, regions, countries, business FROM bw_market_log_visitors"
         " WHERE market_id = :m AND day >= :since ORDER BY day"),
         {"m": market_id, "since": since}).mappings().all()
     by_day = {r["day"]: r for r in rows}
     series, sources, pages = [], collections.Counter(), collections.Counter()
     ai_reads, ai_index = collections.Counter(), collections.Counter()
+    automated_by, regions, countries, business = (collections.Counter(), collections.Counter(),
+                                                  collections.Counter(), collections.Counter())
+    weekday = weekend = 0
+    # Days written before mm_042 counted automated visits as people and have
+    # no regions; the network figures cover only the days that have them.
+    network_days = 0
     for i in range(days):
         d = since + timedelta(days=i)
         r = by_day.get(d)
         reads = {k: int(v) for k, v in ((r["ai_reads"] if r else None) or {}).items()}
         refs = {k: int(v) for k, v in ((r["sources"] if r else None) or {}).items() if k in AI_SOURCE_NAMES}
+        has_net = bool(r and (r["regions"] or r["automated"]))
         series.append({"day": d.isoformat(),
                        "visitors": int(r["visitors"]) if r else None,
                        "page_views": int(r["page_views"]) if r else None,
                        "ai_reads": sum(reads.values()) if r else None,
-                       "ai_referrals": sum(refs.values()) if r else None})
+                       "ai_referrals": sum(refs.values()) if r else None,
+                       "automated": int(r["automated"]) if has_net else None})
+        if has_net:
+            network_days += 1
+            automated_by.update({k: int(v) for k, v in (r["automated_by"] or {}).items()})
+            regions.update({k: int(v) for k, v in (r["regions"] or {}).items()})
+            countries.update({k: int(v) for k, v in (r["countries"] or {}).items()})
+            business.update({k: int(v) for k, v in (r["business"] or {}).items()})
+            if d.weekday() < 5:
+                weekday += int(r["visitors"])
+            else:
+                weekend += int(r["visitors"])
         if r:
             sources.update({k: int(v) for k, v in (r["sources"] or {}).items()})
             pages.update({k: int(v) for k, v in (r["pages"] or {}).items()})
@@ -272,8 +326,11 @@ def _log_stats(conn, market_id: int, since, days: int) -> Dict[str, Any]:
     if first:  # days before the site's first visitor are before launch, not zero
         for s_ in series:
             if s_["day"] < first.isoformat():
-                s_.update({"visitors": None, "page_views": None, "ai_reads": None, "ai_referrals": None})
+                s_.update({"visitors": None, "page_views": None, "ai_reads": None, "ai_referrals": None,
+                       "automated": None})
     have = [s for s in series if s["visitors"] is not None]
+    people = sum(regions.values())
+    share = lambda n: round(n / people, 3) if people else None  # noqa: E731
     return {
         "first_day": first.isoformat() if first else None,
         "days_with_data": len(have),
@@ -285,6 +342,26 @@ def _log_stats(conn, market_id: int, since, days: int) -> Dict[str, Any]:
         # AI traffic. referrals: people who clicked through from an AI
         # assistant. reads: pages an assistant fetched because a person asked
         # it something. index: pages AI search engines fetched for their index.
+        # Network figures (mm_042): who connects from where. ``people`` is the
+        # visitor count over the days that have them, the base for the shares.
+        "networks": {
+            "days": network_days,
+            "people": people,
+            "automated": sum(automated_by.values()),
+            "automated_by": [{"name": k, "count": v} for k, v in automated_by.most_common()],
+            "regions": [{"name": k, "count": v, "share": share(v)} for k, v in regions.most_common()],
+            "countries": [{"name": k, "count": v, "share": share(v)}
+                          for k, v in countries.most_common(15)],
+            "business": {
+                "work_network": business.get("gateway", 0),
+                "work_network_share": share(business.get("gateway", 0)),
+                "desktop": business.get("desktop", 0),
+                "desktop_share": share(business.get("desktop", 0)),
+                "mobile": business.get("mobile", 0),
+                "weekday_share": round(weekday / (weekday + weekend), 3)
+                if weekday + weekend else None,
+            },
+        },
         "ai": {
             "referrals": sum(v for k, v in sources.items() if k in AI_SOURCE_NAMES),
             "referrals_by": [{"name": k, "count": v} for k, v in sources.most_common() if k in AI_SOURCE_NAMES],
@@ -302,6 +379,7 @@ def stats_csv(result: Dict[str, Any]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["day", "visitors", "page_views", "visitors_from_ai", "ai_assistant_reads",
+                "automated_visits_left_out",
                 "confirmed_readers", "confirmed_views", "engaged_reads", "outside_link_clicks"])
     log = {s["day"]: s for s in (result.get("log") or {}).get("daily", [])}
     for s in result["daily"]:
@@ -310,6 +388,7 @@ def stats_csv(result: Dict[str, Any]) -> str:
                     "" if lg.get("page_views") is None else lg["page_views"],
                     "" if lg.get("ai_referrals") is None else lg["ai_referrals"],
                     "" if lg.get("ai_reads") is None else lg["ai_reads"],
+                    "" if lg.get("automated") is None else lg["automated"],
                     s["visitors"], s["page_views"], s["engaged"], s["clicks"]])
     return buf.getvalue()
 
@@ -372,6 +451,41 @@ def stats_html(result: Dict[str, Any], market_name: str, site: str = "") -> str:
                  f'Hover a day for its numbers.</p></section>')
 
     med = t.get("median_read_seconds")
+    net = log.get("networks") or {}
+    biz = net.get("business") or {}
+    pct = lambda x: "—" if x is None else f"{round(x * 100)}%"  # noqa: E731
+    shared = lambda rows: [{"name": f"{r['name']} ({pct(r.get('share'))})", "count": r["count"]}  # noqa: E731
+                           for r in rows]
+    sponsors = result.get("sponsors") or []
+    sponsor_rows = "".join(
+        f"<tr><td>{e(r['title'])}<div class=m>{e(r['sponsor'])} · {e(r['kind'])}"
+        f"{' · ends ' + e(r['ends']) if r.get('ends') else ''}</div></td>"
+        f"<td class=n>{r['front_page_views']:,}</td><td class=n>{r['clicks']:,}</td></tr>"
+        for r in sponsors)
+    sponsor_html = (
+        "<h2>Sponsored placements</h2>"
+        + ("<section><table><thead><tr><th>Placement</th><th class=n>Front page views while live</th>"
+           f"<th class=n>Clicks</th></tr></thead><tbody>{sponsor_rows}</tbody></table>"
+           "<p class=m>Page script: confirmed views of the front page, where the placement shows, "
+           "and clicks on its link, since the script went in.</p></section>"
+           if sponsors else "<p class=m>No sponsored placements in this period.</p>"))
+    network_html = ""
+    if net.get("days"):
+        network_html = (
+            f"<h2>Who reads</h2><p class=m>From the server log, {net['days']} days, "
+            f"{net['people']:,} visitors.</p>"
+            + tiles([("On a work network", pct(biz.get("work_network_share")),
+                      f"{biz.get('work_network', 0):,} visitors through a corporate security gateway"),
+                     ("On a desktop", pct(biz.get("desktop_share")),
+                      f"{biz.get('desktop', 0):,} desktop, {biz.get('mobile', 0):,} mobile"),
+                     ("On weekdays", pct(biz.get("weekday_share")), "share of visitors Monday to Friday"),
+                     ("Automated, left out", f"{net.get('automated', 0):,}",
+                      "cloud and hosting networks, China and Hong Kong")])
+            + '<div class="grid">'
+            + table("By region", "Region", shared(net.get("regions") or []))
+            + table("Top countries", "Country", shared(net.get("countries") or []))
+            + table("Automated visits left out", "Reason", net.get("automated_by") or [])
+            + "</div>")
     css = """
 :root{--bg:#fff;--fg:#0f172a;--mut:#64748b;--line:#e2e8f0;--c1:#0E7C86;--c2:#7c3aed;--card:#f8fafc}
 @media (prefers-color-scheme:dark){:root{--bg:#0b1120;--fg:#e5e7eb;--mut:#94a3b8;--line:#334155;--card:#111827}}
@@ -403,6 +517,7 @@ svg{width:100%;height:auto}svg text{fill:var(--mut);font-size:11px}.ax{stroke:va
                ("Engaged reads", f"{t['engaged']:,}",
                 f"20 seconds or half the page; median read {seconds_text(med)}")]),
         chart,
+        network_html,
         "<h2>AI</h2>",
         tiles([("Visitors from AI", f"{ai.get('referrals', 0):,}", "clicked through from an AI assistant"),
                ("AI assistant reads", f"{ai.get('reads', 0):,}", "an assistant read a page because a person asked"),
@@ -416,9 +531,15 @@ svg{width:100%;height:auto}svg text{fill:var(--mut);font-size:11px}.ax{stroke:va
         table("Pages opened", "Page", log.get("pages") or []),
         table("Outside links clicked", "Link", result.get("clicks") or []),
         "</div>",
+        sponsor_html,
         "<h2>How we count</h2><p class=m>A visitor is one address and browser on one day that "
         "opened a page in an ordinary browser and also opened a second page, came from another "
-        "site, or loaded the site icon. Crawlers, scripts and our own server are left out. "
+        "site, or loaded the site icon. Crawlers, scripts and our own server are left out, and "
+        "so are visits from cloud and hosting networks or from China and Hong Kong, which are "
+        "almost always automated; those are counted separately. Region, country and work "
+        "network come from the visitor's address, looked up on our own server with DB-IP's "
+        "free databases (IP geolocation by DB-IP, db-ip.com). A work network means the visit "
+        "came through a corporate security gateway such as Zscaler or Netskope. "
         "Confirmed readers come from a script on the page that counts only when someone has "
         "moved the mouse, typed or touched the screen. AI assistant reads are pages fetched by "
         "ChatGPT, Claude, Perplexity and similar assistants because a person asked them "

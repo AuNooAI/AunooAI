@@ -268,7 +268,9 @@ def write_note(week, prev, forms, first, last):
     paras.append("From the forms: " + ", ".join(bits[:-1]) + " and " + bits[-1] + ".")
     paras.append("A visitor here is a normal browser that opened a page and also viewed a second "
                  "page, came from another site, or loaded the site icon. Crawlers, scripts and "
-                 "our own server are left out.")
+                 "our own server are left out, and so are "
+                 f"{plural(week.get('automated', 0), 'visit')} from cloud and hosting networks or "
+                 "from China and Hong Kong, which are almost always automated.")
     return paras
 
 
@@ -300,13 +302,23 @@ def main():
     pfirst, plast = first - dt.timedelta(days=7), first - dt.timedelta(days=1)
 
     people, earliest = scan_logs(pfirst, last)
+    # People only: cloud, hosting and China/Hong Kong networks are counted
+    # apart (scripts/visitor_networks.py), as on the Readers tab since 27 Oct.
+    import visitor_networks as networks
+    automated = sum(1 for d, recs in people.items() if first <= d <= last
+                    for (ip, _ua) in recs if networks.lookup(ip)["automated"])
+    people = {d: {k: r for k, r in recs.items() if not networks.lookup(k[0])["automated"]}
+              for d, recs in people.items()}
     week = summarise(people, first, last)
+    week["automated"] = automated
     # The logs keep 14 days, so by Monday the week before is usually cut short.
     # Each run saves its week's total; compare with the saved one, or with the
     # logs when they still hold the whole week.
     hist = json.loads(HISTORY.read_text()) if HISTORY.exists() else {}
     prev = None
-    if str(plast) in hist:
+    # Weeks saved before 27 Oct 2026 counted automated visits too, so they
+    # are not compared with a people-only week.
+    if str(plast) in hist and hist[str(plast)].get("people_only"):
         prev = {"total": hist[str(plast)]["total"]}
     elif earliest and earliest <= pfirst:
         prev = summarise(people, pfirst, plast)
@@ -319,7 +331,8 @@ def main():
         return 0
     status, resp = send(env, a.to, subject, paras)
     hist[str(last)] = {"total": week["total"], "median": week["median"],
-                       "returning": week["returning"]}
+                       "returning": week["returning"], "automated": week["automated"],
+                       "people_only": True}
     HISTORY.write_text(json.dumps(hist, indent=1, sort_keys=True))
     print(f"{dt.datetime.now():%Y-%m-%d %H:%M} sent to {a.to}: {status} {resp}")
     return 0

@@ -2636,7 +2636,9 @@ export async function putAnalystFeeds(
 // ============================================================================
 
 export interface AudienceDay { day: string; visitors: number; page_views: number; engaged: number; clicks: number }
-export interface AudienceCount { name: string; count: number; ai?: boolean }
+export interface AudienceCount { name: string; count: number; ai?: boolean; share?: number | null }
+/** A sponsored Featured item and how it did: confirmed front-page views while live, clicks on its link. */
+export interface AudienceSponsor { id: number; title: string; sponsor: string; kind: string; url: string; clicks: number; front_page_views: number; live: boolean; ends: string | null }
 export interface MarketAudience {
   days: number;
   since: string;
@@ -2647,15 +2649,29 @@ export interface MarketAudience {
   sources: AudienceCount[];
   pages: AudienceCount[];
   clicks: AudienceCount[];
+  /** Sponsored Featured items live in the period. Absent on older backends. */
+  sponsors?: AudienceSponsor[];
   /** Visitors from the nginx log, the weekly visitor note's test. A day the
    *  logs did not cover has null. Absent on sites whose backend predates it. */
   log?: {
     first_day: string | null;
     days_with_data: number;
     totals: { visitors: number; page_views: number };
-    daily: { day: string; visitors: number | null; page_views: number | null; ai_reads?: number | null; ai_referrals?: number | null }[];
+    daily: { day: string; visitors: number | null; page_views: number | null; ai_reads?: number | null; ai_referrals?: number | null; automated?: number | null }[];
     sources: AudienceCount[];
     pages: AudienceCount[];
+    /** Who connects from where (mm_042), over the days that have it. Automated
+     *  visits (cloud and hosting networks, China and Hong Kong) are left out of
+     *  visitors and counted here. Absent on older backends. */
+    networks?: {
+      days: number;
+      people: number;
+      automated: number;
+      automated_by: AudienceCount[];
+      regions: AudienceCount[];
+      countries: AudienceCount[];
+      business: { work_network: number; work_network_share: number | null; desktop: number; desktop_share: number | null; mobile: number; weekday_share: number | null };
+    };
     /** referrals: people who clicked through from an AI assistant. reads:
      *  pages an assistant fetched because a person asked it something.
      *  index: pages AI search engines fetched for their index. */

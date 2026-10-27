@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aisocnews_weekly_visitors as weekly  # noqa: E402
+import visitor_networks as networks  # noqa: E402
 
 # Public host -> (customer site tree whose .env names the database, market id)
 SITES = {
@@ -96,20 +97,40 @@ def read_env(tree):
 
 
 def daily_rows(people, first, last, ai=None):
+    """One row per day. Visitors from cloud and hosting networks, or from China
+    and Hong Kong, are counted under ``automated`` and left out of everything
+    else (scripts/visitor_networks.py says why)."""
     ai = ai or {}
     rows = []
     d = first
     while d <= last:
         recs = people.get(d, {})
-        sources = collections.Counter(weekly.source_of(r["refs"]) for r in recs.values())
+        humans, automated_by = {}, collections.Counter()
+        regions, countries, business = (collections.Counter(), collections.Counter(),
+                                        collections.Counter())
+        for (ip, ua), r in recs.items():
+            net = networks.lookup(ip)
+            if net["automated"]:
+                automated_by[net["automated"]] += 1
+                continue
+            humans[(ip, ua)] = r
+            regions[net["region"]] += 1
+            countries[net["country"]] += 1
+            business[networks.device_of(ua)] += 1
+            if net["gateway"]:
+                business["gateway"] += 1
+        sources = collections.Counter(weekly.source_of(r["refs"]) for r in humans.values())
         pages = collections.Counter()
-        for r in recs.values():
+        for r in humans.values():
             pages.update(r["pages"])
-        rows.append({"day": d, "visitors": len(recs),
-                     "page_views": sum(r["views"] for r in recs.values()),
+        rows.append({"day": d, "visitors": len(humans),
+                     "page_views": sum(r["views"] for r in humans.values()),
                      "sources": dict(sources), "pages": dict(pages),
                      "ai_reads": dict(ai.get(d, {}).get("reads", {})),
-                     "ai_index": dict(ai.get(d, {}).get("index", {}))})
+                     "ai_index": dict(ai.get(d, {}).get("index", {})),
+                     "automated": sum(automated_by.values()), "automated_by": dict(automated_by),
+                     "regions": dict(regions), "countries": dict(countries),
+                     "business": dict(business)})
         d += dt.timedelta(days=1)
     return rows
 
@@ -123,15 +144,19 @@ def store(tree, market_id, rows):
         for r in rows:
             cur.execute(
                 "INSERT INTO bw_market_log_visitors (market_id, day, visitors, page_views, sources, pages,"
-                " ai_reads, ai_index, updated_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())"
+                " ai_reads, ai_index, automated, automated_by, regions, countries, business, updated_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())"
                 " ON CONFLICT (market_id, day) DO UPDATE SET visitors = EXCLUDED.visitors,"
                 " page_views = EXCLUDED.page_views, sources = EXCLUDED.sources,"
                 " pages = EXCLUDED.pages, ai_reads = EXCLUDED.ai_reads,"
-                " ai_index = EXCLUDED.ai_index, updated_at = NOW()",
+                " ai_index = EXCLUDED.ai_index, automated = EXCLUDED.automated,"
+                " automated_by = EXCLUDED.automated_by, regions = EXCLUDED.regions,"
+                " countries = EXCLUDED.countries, business = EXCLUDED.business, updated_at = NOW()",
                 (market_id, r["day"], r["visitors"], r["page_views"],
                  json.dumps(r["sources"]), json.dumps(r["pages"]),
-                 json.dumps(r["ai_reads"]), json.dumps(r["ai_index"])))
+                 json.dumps(r["ai_reads"]), json.dumps(r["ai_index"]),
+                 r["automated"], json.dumps(r["automated_by"]), json.dumps(r["regions"]),
+                 json.dumps(r["countries"]), json.dumps(r["business"])))
     conn.close()
 
 
@@ -148,7 +173,10 @@ def main():
         start = max(first, earliest + dt.timedelta(days=1)) if earliest else today
         ai = scan_ai(start, today, host, market_id)
         rows = daily_rows(people, start, today, ai)
-        print(host, ", ".join(f"{r['day']:%d %b} {r['visitors']}" for r in rows))
+        if not networks.available():
+            print("  geo databases missing; run scripts/update_geo_db.sh. Not writing.")
+            continue
+        print(host, ", ".join(f"{r['day']:%d %b} {r['visitors']}+{r['automated']}" for r in rows))
         tot = lambda k: sum((collections.Counter(r[k]) for r in rows), collections.Counter())
         refs = sum((collections.Counter({k: v for k, v in r["sources"].items()
                                          if k in set(weekly.AI_SOURCES.values())}) for r in rows),
