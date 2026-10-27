@@ -2431,13 +2431,24 @@ def _book_line(market_id: int) -> str:
             "proof of concept.</p>")
 
 
-def _data_line() -> str:
-    """One sentence in the contact panel offering data and MCP access. It
-    used to sell a monthly key by card; nobody bought one in six weeks, so
-    access is now arranged by request through the form below."""
+def _pricing_link(market: Dict[str, Any]) -> str:
+    """The "Pricing" link for the top bars, on a public market only: the
+    intelligence feed page with its two plans and request form."""
+    from app.services import market_subscription as msub
+
+    if not market.get("is_public"):
+        return ""
+    return f'<a href="{msub.subscribe_href(market["id"])}">Pricing</a>'
+
+
+def _data_line(market_id: int) -> str:
+    """One sentence in the contact panel offering the data feed. Access is
+    arranged by request, from the pricing page or the form below."""
+    from app.services import market_subscription as msub
+
     return ('<p>Everything here is open to read. If you want the data in your own tools, '
-            'through our MCP server or an export, <a href="#mm-data">ask about data '
-            "access</a>.</p>")
+            f'the <a href="{msub.subscribe_href(market_id)}">intelligence feed</a> starts at '
+            '$139 a month, or <a href="#mm-data">ask about data access</a> below.</p>')
 
 
 def _contact_panel(market_id: int, market_name: str, *, trial: bool,
@@ -2462,7 +2473,7 @@ def _contact_panel(market_id: int, market_name: str, *, trial: bool,
         f"<p>Send us a story about {esc(market_name)} that is not here, tell us your company "
         "belongs on the list" + (", or ask for the full report and data" if trial else "")
         + ". We read everything; what goes on the page is our call.</p>"
-        + _data_line() + (_book_line(market_id) if public else "")
+        + _data_line(market_id) + (_book_line(market_id) if public else "")
         + f'<form id="mm-contact-form" data-base="/api/market-monitor/markets/{int(market_id)}/">'
         '<div class="mm-c-kind"><label for="mm-c-kind">What is it about?</label>'
         f'<select id="mm-c-kind" name="kind">{"".join(opts)}</select></div>'
@@ -3075,7 +3086,7 @@ def build_market_news_page(conn, market: Dict[str, Any], *, days: int = 30,
             + '<nav class="n-pages" aria-label="Pages">'
             f'<a href="?{_relink(link_params, days=days, view="v2")}">Front page</a>'
             f'<a href="?{_relink(link_params, days=days, view="report")}">Analyst View</a>'
-            f'{rss}{_book_link(market)}{_theme_toggle()}</nav>'
+            f'{rss}{_pricing_link(market)}{_book_link(market)}{_theme_toggle()}</nav>'
             f'<span class="n-market">{esc(market["name"])}</span></div>',
             '<main class="n-river">',
             '<div class="n-head"><div>'
@@ -5554,7 +5565,7 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
               if section else "")
              + f'<a href="?{_relink(link_params, days=days, view="report")}">Analyst View</a>'
              f'<a href="?{_relink(link_params, days=days, view="news")}">News river</a>'
-             + rss + '<a class="n-tip" href="#mm-tip">Submit news</a>'
+             + rss + _pricing_link(market) + '<a class="n-tip" href="#mm-tip">Submit news</a>'
              + _book_link(market))
     periods = "".join(
         f'<a href="?{_relink(link_params, days=d, view="v2", section=section)}"'
@@ -6139,7 +6150,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                 f'<a href="?{_relink(link_params, days=days, view="v2")}">Front page</a>'
                 f'<a href="?{_relink(link_params, days=days, view="news")}">News river</a>'
                 + _feed_links(days, feed_params)
-                + _book_link(market) + _theme_toggle() + '</nav>'
+                + _pricing_link(market) + _book_link(market) + _theme_toggle() + '</nav>'
                 f'<span class="n-market">{esc(market["name"])}</span></div>')
 
     body.append('<main class="n-main"><span id="mm-overview"></span>')

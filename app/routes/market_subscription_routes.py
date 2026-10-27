@@ -28,22 +28,38 @@ def _market_or_404(c, market_id: int, *, public_only: bool = True):
     return market
 
 
-# Off since 21 Oct 2026: nobody bought the $139 key in six weeks, so data and
-# MCP access are now arranged by request through the front page form. The
-# form and checkout send people there; done, webhook, reissue and help stay
-# up for any key already sold. Set True to sell by card again.
+# Off since 21 Oct 2026: nobody bought the $139 key in six weeks. Since 27 Oct
+# the subscribe page shows the two plans (MCP feed, annual) with a request
+# form, and an old checkout link lands on it; done, webhook, reissue and help
+# stay up for any key already sold. Set True to sell by card again.
 ON_SALE = False
 
 
-def _to_request_form(front: str) -> RedirectResponse:
-    return RedirectResponse(f"{front}#mm-data", status_code=303, headers=_NO_STORE)
+def _to_request_form(market_id: int) -> RedirectResponse:
+    return RedirectResponse(f"{msub.subscribe_href(market_id)}#request", status_code=303,
+                            headers=_NO_STORE)
+
+
+def _pricing_html(market_id: int, front: str, about: str, *, error: str = None,
+                  values: dict = None) -> str:
+    c = msub.conn()
+    try:
+        market = _market_or_404(c, market_id)
+        totals = msub.roster_counts(c, market_id)
+    finally:
+        c.close()
+    return msub.build_pricing_page(market, front_href=front, about_href=about, totals=totals,
+                                   action=msub.subscribe_href(market_id),
+                                   error=error, values=values)
 
 
 @router.get("/markets/{market_id}/subscribe", response_class=HTMLResponse)
 async def subscribe_form(market_id: int, request: Request):
     front, about = _links(request, market_id)
     if not ON_SALE:
-        return _to_request_form(front)
+        # Card sales are off; the page shows the plans and a request form.
+        html = await asyncio.to_thread(_pricing_html, market_id, front, about)
+        return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
 
     def _work():
         c = msub.conn()
@@ -62,6 +78,61 @@ async def subscribe_form(market_id: int, request: Request):
     return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
 
 
+@router.post("/markets/{market_id}/subscribe")
+async def subscribe_request(market_id: int, request: Request,
+                            plan: str = Form("annual"),
+                            name: str = Form(""),
+                            email: str = Form(""),
+                            company: str = Form(""),
+                            note: str = Form(""),
+                            website: str = Form("")):
+    """A reader asks for one of the two plans. No payment: store it as a
+    data access request with the plan named, mail the editors, thank them.
+    Posted to the bare /subscribe path because nginx already passes it."""
+    from app.services import market_contact as mc
+
+    if website.strip():
+        return Response(status_code=204)   # honeypot
+    front, about = _links(request, market_id)
+    values = {"plan": plan if plan in msub.OFFERS else "annual",
+              "name": name.strip()[:200], "email": email.strip().lower()[:254],
+              "company": company.strip()[:200], "note": note.strip()[:1800]}
+
+    async def _error(msg: str, status: int):
+        html = await asyncio.to_thread(_pricing_html, market_id, front, about,
+                                       error=msg, values=values)
+        return HTMLResponse(html, status_code=status, headers=_NO_STORE)
+
+    if not values["name"]:
+        return await _error("Please give your name.", 422)
+    if not mc.EMAIL_RE.match(values["email"]):
+        return await _error("That email address does not look right.", 422)
+    ip, ua = msub.client_ip(request), msub.user_agent(request)
+    offer = msub.OFFERS[values["plan"]]
+    stored_note = f"Plan: {offer['label']} ({offer['price']} {offer['per']})" + (
+        f"\n{values['note']}" if values["note"] else "")
+
+    def _work():
+        c = msub.conn()
+        try:
+            market = _market_or_404(c, market_id)
+            if mc.too_many_today(c, ip):
+                return None
+            mc.store(c, market, kind="data", name=values["name"], email=values["email"],
+                     company=values["company"] or None, title=None, note=stored_note,
+                     ip=ip, ua=ua)
+            return msub.build_request_sent_page(market, plan=values["plan"],
+                                                email=values["email"],
+                                                front_href=front, about_href=about)
+        finally:
+            c.close()
+
+    html = await asyncio.to_thread(_work)
+    if html is None:
+        return await _error("Too many requests from this address today. Please try tomorrow.", 429)
+    return HTMLResponse(html, headers=_NO_STORE)
+
+
 @router.post("/markets/{market_id}/subscribe/checkout")
 async def subscribe_checkout(market_id: int, request: Request,
                              plan: str = Form(...),
@@ -74,7 +145,7 @@ async def subscribe_checkout(market_id: int, request: Request,
         return Response(status_code=204)
     front, about = _links(request, market_id)
     if not ON_SALE:
-        return _to_request_form(front)
+        return _to_request_form(market_id)
     values = {"plan": plan, "name": name.strip()[:200], "email": email.strip().lower()}
 
     def _page(error: str, status: int):
