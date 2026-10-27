@@ -163,6 +163,7 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date
             JOIN bw_brands b ON b.id = bac.brand_id
             JOIN bw_market_brands mb ON mb.brand_id = b.id
                                      AND mb.market_id = :m
+                                     AND mb.role <> 'excluded'
             WHERE ma.market_id = :m AND ma.review_verdict = 'signal'
               AND a.publication_date >= :d0 AND a.publication_date <= :d1
             ORDER BY a.uri, a.publication_date DESC NULLS LAST
