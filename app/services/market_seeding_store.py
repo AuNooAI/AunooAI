@@ -100,10 +100,19 @@ def load_posts(conn, market_id: int, topics: Sequence[str], *,
 
     now = now or _now()
     since = now - timedelta(days=days)
+    visible_sql = decision_sql('a')
+    try:
+        conn.execute(text(f"SELECT {visible_sql} FROM articles a LIMIT 0"))
+    except Exception:  # noqa: BLE001
+        # A site whose articles table predates a column the relevance decision
+        # reads (a sweep run from this tree against another site's database).
+        # Every post then counts as visible; nothing is written in a sweep.
+        conn.rollback()
+        visible_sql = "true"
     rows = conn.execute(text(f"""
         SELECT a.uri, a.title, a.summary, a.publication_date, a.social_meta,
                (ma.id IS NOT NULL) AS has_row,
-               ({decision_sql('a')}
+               ({visible_sql}
                 AND NOT (COALESCE(ma.review_verdict, '') = 'excluded'
                          AND COALESCE(ma.review_kind, '') <> 'seeding')) AS visible
           FROM articles a
@@ -273,6 +282,9 @@ def lookup_accounts(conn, det: ms.Detection, accounts: Dict[str, Dict[str, Any]]
 # ---------------------------------------------------------------------------
 
 def load_dismissals(conn, market_id: int) -> List[Dict[str, Any]]:
+    """Admin dismissals. A site without mm_043 (a read-only sweep) has none."""
+    if not conn.execute(text("SELECT to_regclass('market_seeding_dismissals')")).scalar():
+        return []
     rows = conn.execute(text("""
         SELECT id, group_key, post_uris, authors, dismissed_by, dismissed_at, reason
           FROM market_seeding_dismissals WHERE market_id = :m ORDER BY dismissed_at
