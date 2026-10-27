@@ -363,24 +363,6 @@ def _esc(s: str) -> str:
     return (s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def with_links(post: Dict[str, Any]) -> Tuple[str, str]:
-    """The post as plain text and HTML, with each bullet's source links on
-    the lines under it."""
-    links = {f"  - {b['text']}": list(dict.fromkeys(
-        s.get("uri") for s in b["sources"] if s.get("uri"))) for b in post["bullets"]}
-    text_lines, html_lines = [], []
-    for line in post["content"].splitlines():
-        text_lines.append(line)
-        html_lines.append(_esc(line))
-        for uri in links.get(line, []):
-            text_lines.append(f"      {uri}")
-            html_lines.append(f'&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;'
-                              f'<a href="{_esc(uri)}">{_esc(uri)}</a>')
-    html = ('<div style="font-family:inherit;line-height:1.5">'
-            + "<br>".join(html_lines) + "</div>")
-    return "\n".join(text_lines), html
-
-
 def mail(market: Dict[str, Any], post: Dict[str, Any]) -> bool:
     from app.services.email_service import EmailService
 
@@ -390,13 +372,13 @@ def mail(market: Dict[str, Any], post: Dict[str, Any]) -> bool:
         logger.warning("market %s: weekly post not mailed (no editors or no mail)",
                        market["id"])
         return False
-    text_body, html_body = with_links(post)
-    note = ("This week's LinkedIn post. Each bullet's sources are listed under "
-            "it. The movers, open roles and vendor count lines are written from "
-            "the data; the other bullets were written by an AI model from the "
-            "linked posts. Tag the vendors by hand.")
-    text_body = note + "\n\n---\n\n" + text_body
-    html_body = f"<p>{_esc(note)}</p><hr>" + html_body
+    note = ("This week's LinkedIn post, ready to paste. Tag the vendors by hand. "
+            "The movers, open roles and vendor count lines are written from the "
+            "data; the other bullets were written by an AI model from the "
+            "vendors' own posts.")
+    text_body = note + "\n\n---\n\n" + post["content"]
+    html_body = (f"<p>{_esc(note)}</p><hr><pre style=\"white-space:pre-wrap;"
+                 f"font-family:inherit\">{_esc(post['content'])}</pre>")
     subject = f"LinkedIn post: {market['name']}, week of {post['span']}"
     return svc.send_email(to, subject, html_body, text_body, ai_generated=True)
 
