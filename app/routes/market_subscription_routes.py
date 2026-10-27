@@ -80,13 +80,13 @@ async def subscribe_form(market_id: int, request: Request):
 
 @router.post("/markets/{market_id}/subscribe")
 async def subscribe_request(market_id: int, request: Request,
-                            plan: str = Form("annual"),
+                            plan: str = Form(msub.DEFAULT_OFFER),
                             name: str = Form(""),
                             email: str = Form(""),
                             company: str = Form(""),
                             note: str = Form(""),
                             website: str = Form("")):
-    """A reader asks for one of the two plans. No payment: store it as a
+    """A reader asks for a plan and billing period. No payment: store it as a
     data access request with the plan named, mail the editors, thank them.
     Posted to the bare /subscribe path because nginx already passes it."""
     from app.services import market_contact as mc
@@ -94,7 +94,7 @@ async def subscribe_request(market_id: int, request: Request,
     if website.strip():
         return Response(status_code=204)   # honeypot
     front, about = _links(request, market_id)
-    values = {"plan": plan if plan in msub.OFFERS else "annual",
+    values = {"plan": plan if plan in msub.OFFERS else msub.DEFAULT_OFFER,
               "name": name.strip()[:200], "email": email.strip().lower()[:254],
               "company": company.strip()[:200], "note": note.strip()[:1800]}
 

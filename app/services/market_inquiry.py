@@ -407,7 +407,7 @@ def build_inquiry_page(market: Dict[str, Any], *, front_href: str, about_href: s
             "</form></section>")
 
     inner = (
-        "<section><p>Buying an AI SOC product means comparing vendors whose claims are hard "
+        "<section><p>Buying a product in this market means comparing vendors whose claims are hard "
         "to test from the outside. I did research at Gartner, named the SOAR category there, "
         "and now track every vendor in this market for this site. I help security teams get "
         "from a long list to a decision they can defend.</p>"

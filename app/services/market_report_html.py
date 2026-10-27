@@ -2441,6 +2441,31 @@ def _pricing_link(market: Dict[str, Any]) -> str:
     return f'<a href="{msub.subscribe_href(market["id"])}">Pricing</a>'
 
 
+_FEED_STRIP_CSS = """<style>
+.mm-v2 .n-feed { display:flex; flex-wrap:wrap; align-items:baseline; gap:.25rem .75rem;
+  margin:var(--s-3, .75rem) 0 0; padding:.5rem .9rem; font-size:.875rem; line-height:1.4;
+  background:var(--wrap); border:1px solid var(--sidebar-border); border-left:3px solid var(--accent);
+  border-radius:var(--r-card, 6px); }
+.mm-v2 .n-feed strong { font-weight:600; }
+.mm-v2 .n-feed a { font-weight:600; white-space:nowrap; }
+</style>"""
+
+
+def _feed_strip(market: Dict[str, Any]) -> str:
+    """A one-line house ad under the front page top bar for the intelligence
+    feed (user, 27 Oct 2026: visible, not obtrusive). Public markets only.
+    Kept apart from the Featured slot, which carries sponsored partner items
+    and holds three at most."""
+    from app.services import market_subscription as msub
+
+    if not market.get("is_public"):
+        return ""
+    return (_FEED_STRIP_CSS + '<aside class="n-feed" aria-label="Intelligence feed">'
+            "<span><strong>The data behind this site, in your AI tools.</strong> "
+            "Curated weekly by former Gartner and IDC analysts, from $139 a month.</span>"
+            f'<a href="{msub.subscribe_href(market["id"])}">See plans and pricing</a></aside>')
+
+
 def _data_line(market_id: int) -> str:
     """One sentence in the contact panel offering the data feed. Access is
     arranged by request, from the pricing page or the form below."""
@@ -5577,7 +5602,8 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                        + '<nav class="n-jump" aria-label="Sections">'
                        '<span class="n-jump-label">Sections</span>' + jump + '</nav>'
                        f'<nav class="n-pages" aria-label="Pages">{pages}{_theme_toggle()}</nav>'
-                       f'<span class="n-market">{esc(market["name"])}</span></div>']
+                       f'<span class="n-market">{esc(market["name"])}</span></div>'
+                       + _feed_strip(market)]
     horizon_html = ""
 
     if page == "about":

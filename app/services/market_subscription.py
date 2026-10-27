@@ -553,18 +553,28 @@ def _agents_card() -> str:
             "</section>")
 
 
-# The two plans on the pricing page (user, 27 Oct 2026). Both are arranged by
-# request and invoiced: alerts and the monthly call are set up by hand, so
-# nothing here is sold by card. PLANS above is the old card checkout, kept
-# for any key already sold.
-OFFERS: Dict[str, Dict[str, str]] = {
-    "feed": {"label": "MCP feed", "price": "$139", "per": "per month",
+# The two products on the pricing page (user, 27 Oct 2026), each billed
+# monthly or yearly. The MCP feed's annual price is 20% off twelve months.
+# Both are arranged by request and invoiced: alerts and the monthly call are
+# set up by hand, so nothing here is sold by card. PLANS above is the old
+# card checkout, kept for any key already sold.
+PRODUCTS: Dict[str, Dict[str, str]] = {
+    "feed": {"label": "MCP feed", "monthly": "$139", "annual": "$1,334",
+             "saving": "20% off monthly",
              "blurb": "The curated dataset through our MCP server, for you and your team, "
                       "with the source on every finding."},
-    "annual": {"label": "Annual subscription", "price": "$7,200", "per": "per year",
-               "blurb": "The MCP feed, alerts tailored to the vendors and topics you track, "
-                        "and a 60 minute analyst inquiry every month."},
+    "advisory": {"label": "Advisory subscription", "monthly": "$700", "annual": "$7,200",
+                 "saving": "about 14% off monthly",
+                 "blurb": "The MCP feed, alerts tailored to the vendors and topics you track, "
+                          "and a 60 minute analyst inquiry every month."},
 }
+# What a reader can ask for: product and billing period.
+OFFERS: Dict[str, Dict[str, str]] = {
+    f"{k}-{period}": {"label": f"{p['label']}, {period}",
+                      "price": p[period], "per": "per month" if period == "monthly" else "per year"}
+    for k, p in PRODUCTS.items() for period in ("monthly", "annual")
+}
+DEFAULT_OFFER = "advisory-annual"
 
 _PRICING_CSS = """<style>
 .mm-v2 .v2-inq .plans { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:var(--s-4); margin:var(--s-4) 0 var(--s-6); }
@@ -586,11 +596,12 @@ def build_pricing_page(market: Dict[str, Any], *, front_href: str, about_href: s
     from app.services.market_inquiry import _field
 
     v = values or {}
-    chosen = v.get("plan") if v.get("plan") in OFFERS else "annual"
+    chosen = v.get("plan") if v.get("plan") in OFFERS else DEFAULT_OFFER
     cards = "".join(
-        f'<div class="plan"><h3>{esc(o["label"])}</h3>'
-        f'<p class="amt">{esc(o["price"])}</p><p class="per">{esc(o["per"])}</p>'
-        f'<p>{esc(o["blurb"])}</p></div>' for o in OFFERS.values())
+        f'<div class="plan"><h3>{esc(p["label"])}</h3>'
+        f'<p class="amt">{esc(p["monthly"])}</p><p class="per">per month</p>'
+        f'<p class="amt">{esc(p["annual"])}</p><p class="per">per year, {esc(p["saving"])}</p>'
+        f'<p>{esc(p["blurb"])}</p></div>' for p in PRODUCTS.values())
     radios = "".join(
         f'<label class="opt"><input type="radio" name="plan" value="{k}"'
         + (" checked" if k == chosen else "") + ">"
@@ -602,7 +613,8 @@ def build_pricing_page(market: Dict[str, Any], *, front_href: str, about_href: s
         + "<section><p>The news, charts and reports on this site stay free to read. The "
         "feed is the data underneath them, curated by research analysts who previously "
         "worked at Gartner and IDC. You can query it directly or through your own AI tools, "
-        "and the annual plan adds a monthly analyst inquiry to help you interpret it.</p>"
+        "and the advisory subscription adds a monthly analyst inquiry to help you interpret "
+        "it.</p>"
         "<h2>Who it is for</h2><ul>"
         "<li>Vendors in this market, above all their product marketing, product management, "
         "analyst relations and PR teams.</li>"
@@ -612,10 +624,12 @@ def build_pricing_page(market: Dict[str, Any], *, front_href: str, about_href: s
         "<p>This market is new and changes every week. There is little reliable competitive "
         "data, vendors describe similar products in different terms, and buyers are often "
         "unsure what the products actually do.</p>"
+        "<h2>Why not build it yourself?</h2>"
         "<p>Competitive intelligence teams try to build this dataset themselves. Keeping it "
         "accurate takes us two days of data quality work every week, which most internal "
         "teams cannot sustain.</p>"
-        "<p>The large analyst firms keep emerging vendors at arm's length and do not show the "
+        "<h2>Why not a large advisory firm?</h2>"
+        "<p>The large advisory firms keep emerging vendors at arm's length and do not show the "
         "data behind their positions, so clients have to take the opinion without the "
         "evidence. Every finding in the feed shows where it comes from.</p>"
         "<h2>What you get</h2><ul>"
@@ -623,13 +637,13 @@ def build_pricing_page(market: Dict[str, Any], *, front_href: str, about_href: s
         "<li>Access through our MCP server, so the data goes straight into Claude, ChatGPT, "
         "Copilot or your own agents. You can also read it directly.</li>"
         "<li>The source of every finding, so you can check it yourself.</li>"
-        "<li>Alerts tailored to the vendors and topics you track (annual plan).</li>"
+        "<li>Alerts tailored to the vendors and topics you track (advisory subscription).</li>"
         "<li>A 60 minute call each month with an analyst about what the data means for you "
-        "(annual plan).</li></ul>"
+        "(advisory subscription).</li></ul>"
         + _whats_inside(totals).replace("What the key adds", "What is in the data")
         + f'<h2 id="pricing">Pricing</h2><div class="plans">{cards}</div>'
         '<section id="request"><h2>Ask for access</h2>'
-        "<p>Tell us which plan you want. We will reply by email to set up your access and "
+        "<p>Tell us which plan and billing period you want. We will reply by email to set up your access and "
         "send an invoice.</p>"
         + (f'<p class="err" role="alert">{esc(error)}</p>' if error else "")
         + f'<form method="post" action="{esc(action)}">'
