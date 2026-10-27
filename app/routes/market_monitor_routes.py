@@ -1242,6 +1242,19 @@ async def market_dataset(
     return {"rows": len(rows), "columns": mp.DATASET_COLUMNS, "data": rows}
 
 
+# The free feed (user, 27 Oct 2026): an anonymous reader of a public market
+# gets the last 30 days and at most 50 items, so the history stays with the
+# paid key. A session or a signed link keeps the full range.
+FREE_FEED_DAYS = 30
+FREE_FEED_LIMIT = 50
+
+
+def _free_feed_window(days, limit, *, session, signed):
+    if session or signed:
+        return days, limit
+    return min(days or FREE_FEED_DAYS, FREE_FEED_DAYS), min(limit, FREE_FEED_LIMIT)
+
+
 @router.get("/markets/{market_id}/feed.xml")
 async def market_feed(
     market_id: int,
@@ -1291,9 +1304,10 @@ async def market_feed(
                 conn, market_id, entitlement.vendor_limit)
             ent.log_access(market_id=market_id, entitlement=entitlement,
                            surface="feed.xml")
+            win_days, win_limit = _free_feed_window(days, limit, session=session, signed=signed)
             return mp.build_feed(conn, market, base_url=base, kind=kind,
-                                 classes=picked or None, days=days,
-                                 limit=limit, allowed_brand_ids=allowed,
+                                 classes=picked or None, days=win_days,
+                                 limit=win_limit, allowed_brand_ids=allowed,
                                  public_base=public_base)
         finally:
             conn.close()
@@ -1342,9 +1356,10 @@ async def market_feed_json(
                 conn, market_id, entitlement.vendor_limit)
             ent.log_access(market_id=market_id, entitlement=entitlement,
                            surface="feed.json")
+            win_days, win_limit = _free_feed_window(days, limit, session=session, signed=signed)
             return mp.build_feed_json(conn, market, base_url=base, kind=kind,
-                                      classes=picked or None, days=days,
-                                      limit=limit, allowed_brand_ids=allowed,
+                                      classes=picked or None, days=win_days,
+                                      limit=win_limit, allowed_brand_ids=allowed,
                                       public_base=public_base)
         finally:
             conn.close()
