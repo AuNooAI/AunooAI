@@ -1374,14 +1374,24 @@ async def _discover_feeds(conn, market: Dict[str, Any], vendors: List[dict],
                 found += 1
 
             # Remember what is worth fetching so the page poll does not
-            # re-probe a whole site every twelve hours.
+            # re-probe a whole site every twelve hours. Pages added by hand
+            # ("manual": true) are kept: discovery cannot see a site that
+            # blocks it (avid.com) or pages at paths it does not try
+            # (dalet.com/customer-stories/), and used to wipe them weekly.
+            kept = conn.execute(text("""
+                SELECT baseline->'web_pages' FROM bw_market_brands
+                WHERE market_id = :m AND brand_id = :b
+            """), {"m": market["id"], "b": vendor["brand_id"]}).scalar() or []
+            manual = [p for p in kept if isinstance(p, dict) and p.get("manual")]
+            found_urls = {p.get("url") for p in manual}
+            pages_out = manual + [p for p in sources.pages if p.get("url") not in found_urls]
             conn.execute(text("""
                 UPDATE bw_market_brands
                 SET baseline = baseline || CAST(:p AS JSONB), updated_at = NOW()
                 WHERE market_id = :m AND brand_id = :b
             """), {"m": market["id"], "b": vendor["brand_id"],
                    "p": json.dumps({
-                       "web_pages": sources.pages,
+                       "web_pages": pages_out,
                        "web_feeds": sources.feeds,
                        "web_discovered_at": now.isoformat(),
                    }, default=str)})
