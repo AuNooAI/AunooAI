@@ -33,4 +33,5 @@ The front page shows the last 30 days by default; add `days=7` or `days=90` to a
 ## Optional
 
 - [Advisory](https://aisocnews.com/inquiry): work with the Cyberfuturists' analysts on this market
+- [Pricing](https://aisocnews.com/pricing): the intelligence feed. MCP feed $139 a month or $1,334 a year; advisory subscription (feed, tailored alerts, a monthly 60 minute analyst inquiry) $700 a month or $7,200 a year. Arranged by request
 - [MCP setup guide](https://aisocnews.com/mcp-help): connect an AI assistant to the dataset over MCP
