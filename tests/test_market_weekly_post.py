@@ -96,3 +96,13 @@ def test_parse_orders_by_kind_and_checks_summary():
     assert summary is None
     _, ok = mwp.parse(content.replace(" and the Middle East", ""), index, {"V1", "V2"})
     assert ok == "The specialists launched products in Japan."
+
+
+def test_with_links_puts_each_bullets_sources_under_it():
+    post = {"content": "M, last week:\n  - V1 shipped X.\n  - On the chart, V2 is #1.",
+            "bullets": [{"text": "V1 shipped X.", "sources": [
+                {"uri": "https://a"}, {"uri": "https://a"}, {"uri": "https://b"}]}]}
+    text, html = mwp.with_links(post)
+    assert text == ("M, last week:\n  - V1 shipped X.\n      https://a\n      https://b\n"
+                    "  - On the chart, V2 is #1.")
+    assert '<a href="https://b">' in html
