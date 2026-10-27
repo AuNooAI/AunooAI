@@ -1,17 +1,18 @@
 """The weekly LinkedIn post: what the market's vendors did last week.
 
 The post says what happened, not why. Its shape is the one the publisher
-wrote by hand on 2 October 2026: a line naming the market and the week, a
-handful of bullets that group the week's developments by kind (launches,
-open-source releases, partnerships, integrations, analyst mentions), the
-open-role count, the chart's movers, whether anything was acquired, one
-sentence on the pattern, and the link.
+publishes: a line naming the market and the week, a handful of bullets that
+group the week's developments by kind (launches, open-source releases,
+partnerships, integrations, analyst mentions), the chart's movers, the
+open-role count and the vendor count. No lead-in sentences, no closing
+summary and no link: the publisher cut all three from every post by hand
+(27 Oct 2026).
 
-The model writes only the development bullets and the pattern sentence, from
+The model writes only the development bullets, from
 the same stored facts the market briefing uses (``market_briefing.
 build_facts``), and it must cite a fact for every bullet. A bullet without a
 valid citation is dropped. Everything with a number in it that the code can
-state itself (open roles, the chart, acquisitions, vendor count) is written
+state itself (open roles, the chart, vendor count) is written
 by the code, so no figure in the post is the model's.
 
 Nothing posts to LinkedIn. The post is stored and mailed to the editors,
@@ -44,12 +45,11 @@ MAX_FACTS = 80
 
 # The publisher's own post of 2 October 2026, trimmed to the bullets. Given
 # to the model for shape and register only; its facts are from another week.
-EXAMPLE = """- The specialists shipped focused products. Strike48 launched an on-premises agentic SOC appliance that can run fully air-gapped, with local inference. AiStrike launched AiStrike for Insider Threat. Spectrum Security launched Detection Health, which checks every detection rule against the live environment, then generates and applies fixes with a human in the loop.
+EXAMPLE = """- Strike48 launched an on-premises agentic SOC appliance that can run fully air-gapped, with local inference. AiStrike launched AiStrike for Insider Threat. Spectrum Security launched Detection Health, which checks every detection rule against the live environment, then generates and applies fixes with a human in the loop.
 - Nebulock open-sourced its GATES Method, a framework for deciding when a threat hunt should become a detection.
-- Specialists signed channel partners. Exaforce signed KDDI America and KDDI Europe to reach multinational companies across the US and EMEA, with KDDI Corporation adding managed services. At GISEC, Aquila I signed Ampcus Cyber as a global MSSP partner and Virus Rescuers for the Middle East.
+- Exaforce signed KDDI America and KDDI Europe to reach multinational companies across the US and EMEA, with KDDI Corporation adding managed services. At GISEC, Aquila I signed Ampcus Cyber as a global MSSP partner and Virus Rescuers for the Middle East.
 - BlinkOps connected its agentic security operations to Microsoft Sentinel Data Lake.
-- Tuskira says it is named in Gartner's 2026 Emerging Tech Impact Radar for preemptive cybersecurity, the report that also lists Kai Security and Backline AI as Sample Vendors.
-SUMMARY: The specialists are shipping for specific settings, such as air-gapped sites, insider risk and broken detections, and signing partners to sell them."""
+- Tuskira says it is named in Gartner's 2026 Emerging Tech Impact Radar for preemptive cybersecurity, the report that also lists Kai Security and Backline AI as Sample Vendors."""
 
 _CITE = re.compile(r"\[([AC]\d+)\]")
 
@@ -111,10 +111,10 @@ Rules:
     4. funding
     5. analyst reports and awards that name a vendor
   Every sentence in a bullet is that bullet's kind. Never mix kinds.
-- A bullet covering several vendors may open with a short lead sentence
-  naming what they did, as the example's "Specialists signed channel
-  partners." does. A lead sentence needs no citation. After it, at most
-  three sentences.
+- No lead-in or framing sentence: every sentence starts with a vendor's
+  name and states one development. At most three sentences per bullet.
+- When two facts report the same development (a LinkedIn post and a blog
+  post about one award), write one sentence and cite both.
 - Each bullet names the vendor and the concrete thing: the product, the
   partner, the report. One to three short sentences. Pick the most
   significant developments; the post is short, so leave the minor ones out.
@@ -135,12 +135,7 @@ Rules:
 - Do not mention hiring, job counts, acquisitions or rankings: those lines are
   added separately.
 - No dashes of any kind as punctuation. Plain words, no hype.
-- Finish with one line starting "SUMMARY:" and one sentence describing what
-  the specialists did, in the style of the example's last line. It says what
-  happened, never why, and never characterises anyone's motives. It uses
-  only what your bullets say: no place, company, report or product that is
-  not in them.
-- Output only the bullets and the SUMMARY line.
+- Output only the bullets.
 
 FACTS:
 {_facts_block(facts, incumbents)}
@@ -175,17 +170,10 @@ def parse(content: str, citation_index: Dict[str, Any],
         kind_m = re.match(r"\((\d)\)\s*", line)
         kind = int(kind_m.group(1)) if kind_m else 9
         line = line[kind_m.end():] if kind_m else line
-        kept, sources, lead = [], {}, None
-        for n, sentence in enumerate(_sentences(line)):
+        kept, sources = [], {}
+        for sentence in _sentences(line):
             ids = [i for i in _CITE.findall(sentence) if i in citation_index]
             if not ids:
-                # Only the opening sentence may go uncited, as a lead naming
-                # what the bullet's vendors did; it may not name one.
-                body = _clean(_CITE.sub("", sentence))
-                if n == 0 and not any(re.search(
-                        r"(?<![\w])" + re.escape(v.lower()) + r"(?![\w])", body.lower())
-                        for v in vendors):
-                    lead = body
                 continue
             if len(kept) >= MAX_SENTENCES:
                 break
@@ -203,7 +191,7 @@ def parse(content: str, citation_index: Dict[str, Any],
             for i in ids:
                 sources[i] = dict(citation_index[i], id=i)
         if kept:
-            bullets.append({"text": " ".join(([lead] if lead else []) + kept),
+            bullets.append({"text": " ".join(kept),
                             "sources": list(sources.values()), "kind": kind})
     bullets.sort(key=lambda b: b["kind"])   # stable: the model's order within a kind
     bullets = bullets[:MAX_BULLETS]
@@ -315,7 +303,6 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     """), {"m": market["id"], "w": week_start}).scalar()
     hiring, open_roles = hiring_line(conn, market["id"], previous)
     movers = movers_line(market, mc.chart(conn, market["id"]))
-    acquisitions = int((facts.get("announcements_by_kind") or {}).get("acquisition", 0))
     registry = (facts.get("registry") or {}).get("watching")
     vendors = _vendor_names(conn, market["id"])
     conn.commit()  # the model call below can outlast an idle transaction
@@ -336,29 +323,15 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
             label=f"weekly post {market['name']} {week_start}")
         bullets, summary = parse(content, facts["citation_index"], vendors)
 
-    cfg = market.get("config") or {}
-    if isinstance(cfg, str):
-        cfg = json.loads(cfg or "{}")
-    url = ((cfg.get("chart") or {}).get("post_url") or "")
-    site = re.sub(r"^https?://", "", url).rstrip("/")
-
     lines = [f"{market['name']}, last week:"]
     lines += [f"  - {b['text']}" for b in bullets]
     if movers:
         lines.append(f"  - {movers}")
     if hiring:
         lines.append(f"  - {hiring}")
-    closing = []
-    if acquisitions == 0:
-        closing.append("No acquisitions this week.")
-    if summary and bullets:
-        closing.append(summary)
-    if closing:
-        lines.append("  " + " ".join(closing))
-    lines.append("")
-    lines.append((f"Tracking {registry} vendors based on scale and momentum. "
-                  if registry else "") + "Full market report is free to read:"
-                 + (f"\n{site}" if site else ""))
+    if registry:
+        lines.append("")
+        lines.append(f"Tracking {registry} vendors based on scale and momentum.")
     return {"content": "\n".join(lines), "bullets": bullets, "summary": summary,
             "open_roles": open_roles, "model": model, "span": span,
             "week_start": week_start}
@@ -410,14 +383,14 @@ def mail(market: Dict[str, Any], post: Dict[str, Any]) -> bool:
                             f'{_esc(s.get("title"))}</a></li>')
         src_html.append("</ul>")
     note = ("This week's LinkedIn post, ready to paste. Tag the vendors by hand. "
-            "The movers, open roles and acquisitions lines are written from the "
+            "The movers, open roles and vendor count lines are written from the "
             "data; the other bullets were written by an AI model from the facts "
             "listed under the post.")
-    text_body = (note + "\n\n---\n\n" + post["content"] + "\n\n---\nSources\n\n"
+    text_body = (note + "\n\n---\n\n" + post["content"] + "\n\n---\nSources, for checking. Not part of the post.\n\n"
                  + "\n".join(src_lines))
     html_body = (f"<p>{_esc(note)}</p><hr><pre style=\"white-space:pre-wrap;"
                  f"font-family:inherit\">{_esc(post['content'])}</pre><hr>"
-                 "<h3>Sources</h3>" + "".join(src_html))
+                 "<h3>Sources, for checking. Not part of the post.</h3>" + "".join(src_html))
     subject = f"LinkedIn post: {market['name']}, week of {post['span']}"
     return svc.send_email(to, subject, html_body, text_body, ai_generated=True)
 

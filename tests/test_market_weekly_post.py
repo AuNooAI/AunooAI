@@ -74,15 +74,15 @@ def test_parse_drops_a_sentence_naming_a_vendor_its_source_is_not_about():
     assert [s["id"] for s in bullets[0]["sources"]] == ["A3"]
 
 
-def test_parse_lead_sentence_and_sentence_cap():
+def test_parse_drops_uncited_leads_and_caps_sentences():
     index = {f"A{i}": {"uri": f"u{i}", "title": f"V{i} news", "vendor": f"V{i}"} for i in range(1, 6)}
     vendors = {f"V{i}" for i in range(1, 6)}
     content = ("- Specialists signed partners. V1 signed X. [A1] V2 signed Y. [A2] "
                "V3 signed Z. [A3] V4 signed W. [A4]\n"
                "- V5 is great. Then V5 shipped. [A5]")
     bullets, _ = mwp.parse(content, index, vendors)
-    assert bullets[0]["text"] == "Specialists signed partners. V1 signed X. V2 signed Y. V3 signed Z."
-    assert bullets[1]["text"] == "Then V5 shipped."   # an uncited lead may not name a vendor
+    assert bullets[0]["text"] == "V1 signed X. V2 signed Y. V3 signed Z."
+    assert bullets[1]["text"] == "Then V5 shipped."   # uncited sentences go
 
 
 def test_parse_orders_by_kind_and_checks_summary():
