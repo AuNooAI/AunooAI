@@ -96,4 +96,3 @@ def test_parse_orders_by_kind_and_checks_summary():
     assert summary is None
     _, ok = mwp.parse(content.replace(" and the Middle East", ""), index, {"V1", "V2"})
     assert ok == "The specialists launched products in Japan."
-

@@ -372,13 +372,25 @@ def mail(market: Dict[str, Any], post: Dict[str, Any]) -> bool:
         logger.warning("market %s: weekly post not mailed (no editors or no mail)",
                        market["id"])
         return False
+    src_lines, src_html = [], []
+    for i, b in enumerate(post["bullets"], 1):
+        src_lines.append(f"{i}. {b['text']}")
+        src_html.append(f"<p><strong>{i}.</strong> {_esc(b['text'])}</p><ul>")
+        for s in b["sources"]:
+            label = s.get("vendor") or s.get("source") or ""
+            src_lines.append(f"   [{s['id']}] {label}: {s.get('title')}\n   {s.get('uri')}")
+            src_html.append(f'<li>{_esc(label)}: <a href="{_esc(s.get("uri"))}">'
+                            f'{_esc(s.get("title"))}</a></li>')
+        src_html.append("</ul>")
     note = ("This week's LinkedIn post, ready to paste. Tag the vendors by hand. "
             "The movers, open roles and vendor count lines are written from the "
-            "data; the other bullets were written by an AI model from the "
-            "vendors' own posts.")
-    text_body = note + "\n\n---\n\n" + post["content"]
+            "data; the other bullets were written by an AI model from the facts "
+            "listed under the post.")
+    text_body = (note + "\n\n---\n\n" + post["content"] + "\n\n---\nSources, for checking. Not part of the post.\n\n"
+                 + "\n".join(src_lines))
     html_body = (f"<p>{_esc(note)}</p><hr><pre style=\"white-space:pre-wrap;"
-                 f"font-family:inherit\">{_esc(post['content'])}</pre>")
+                 f"font-family:inherit\">{_esc(post['content'])}</pre><hr>"
+                 "<h3>Sources, for checking. Not part of the post.</h3>" + "".join(src_html))
     subject = f"LinkedIn post: {market['name']}, week of {post['span']}"
     return svc.send_email(to, subject, html_body, text_body, ai_generated=True)
 
