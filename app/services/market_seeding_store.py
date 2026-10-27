@@ -224,6 +224,33 @@ def _needs_lookup(info: Optional[Dict[str, Any]], now: datetime) -> bool:
     return now - t > timedelta(days=LOOKUP_REFRESH_DAYS)
 
 
+#: One Xpoz lookup may take this long. A call that never returned held the
+#: whole run for over five minutes (27 Oct 2026).
+LOOKUP_TIMEOUT_SECONDS = 60
+
+
+def _with_timeout(fn, seconds: float):
+    """Run ``fn`` in a daemon thread and give up after ``seconds``. A hung
+    call is left to die with the process; the run carries on without it."""
+    import threading
+    box: Dict[str, Any] = {}
+
+    def _run():
+        try:
+            box["value"] = fn()
+        except BaseException as exc:  # noqa: BLE001
+            box["error"] = exc
+
+    th = threading.Thread(target=_run, daemon=True)
+    th.start()
+    th.join(seconds)
+    if th.is_alive():
+        raise TimeoutError(f"Xpoz lookup took longer than {seconds:.0f}s")
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
 class _OneConn:
     """What SocialProfileService expects of ``db``, over our connection."""
     def __init__(self, conn):
@@ -258,22 +285,28 @@ def lookup_accounts(conn, det: ms.Detection, accounts: Dict[str, Dict[str, Any]]
     if not svc.api_key:
         stats["left"] = len(todo)
         return stats
-    db = _OneConn(conn)
+    # Lookups write on their own connection: one that outlives its timeout
+    # must not write on the connection this run is still using.
+    lookup_conn = conn.engine.connect()
+    db = _OneConn(lookup_conn)
     for k, a in enumerate(todo):
         if stats["made"] >= max_lookups:
             stats["left"] = len(todo) - k
             break
         try:
-            svc.fetch_identity(db, "reddit", display.get(a) or a)
+            _with_timeout(lambda: svc.fetch_identity(db, "reddit", display.get(a) or a),
+                          LOOKUP_TIMEOUT_SECONDS)
             stats["made"] += 1
-        except ProfileLookupUnavailable as exc:
+        except (ProfileLookupUnavailable, TimeoutError) as exc:
             logger.info("seeding lookups stopped: %s", getattr(exc, "reason", exc))
             stats["unavailable"] = 1
             stats["left"] = len(todo) - k
             break
         except Exception as exc:  # noqa: BLE001
             logger.warning("seeding lookup for %s failed: %s", a, exc)
-            conn.rollback()
+            lookup_conn.rollback()
+    if not stats["unavailable"]:
+        lookup_conn.close()
     return stats
 
 
