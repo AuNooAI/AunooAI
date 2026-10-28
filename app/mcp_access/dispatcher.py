@@ -13,6 +13,16 @@ from typing import Any, Awaitable, Callable
 from . import config, store, tools
 from .auth import McpAuthContext
 from .errors import McpError, TimeoutToolError, ToolError
+from app.middleware.non_admin_read_only import read_only_enabled
+
+# MCP tools that change shared data. With NON_ADMIN_READ_ONLY=1 only admin
+# accounts may call them. A tool can also mark itself with writes=True on its
+# ToolSpec; the names here cover site-specific tools that predate that flag.
+WRITE_TOOLS = frozenset({"add_dalet_battlecard_note"})
+
+
+def is_write_tool(spec: Any) -> bool:
+    return bool(getattr(spec, "writes", False)) or getattr(spec, "name", "") in WRITE_TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +195,9 @@ async def dispatch(
     response_bytes: int | None = None
     try:
         spec, fn = tools.resolve(tool_name)
+        if is_write_tool(spec) and read_only_enabled() and (ctx.role or "user") != "admin":
+            raise ToolError(f"{tool_name} changes shared data, and this account can only read. "
+                            "Ask an administrator to make the change.")
         args = coerce_arguments(spec, arguments)
         args["ctx"] = ctx
         kwargs = filter_kwargs_to_signature(fn, args)

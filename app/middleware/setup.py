@@ -22,6 +22,12 @@ def setup_middleware(app):
             "and add it to .env."
         )
 
+    # Read-only rule for non-admin accounts (NON_ADMIN_READ_ONLY=1; a no-op
+    # otherwise). Added before SessionMiddleware so that the session wraps it
+    # and scope["session"] is filled when it runs.
+    from app.middleware.non_admin_read_only import NonAdminReadOnlyMiddleware
+    app.add_middleware(NonAdminReadOnlyMiddleware)
+
     # Add session middleware first
     app.add_middleware(
         SessionMiddleware,
