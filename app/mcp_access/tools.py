@@ -9,6 +9,7 @@ the service treats a missing topic as "all topics".
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -403,6 +404,13 @@ def get_spec(name: str) -> ToolSpec:
     return spec
 
 
+def _first_sentence(text: str | None, limit: int = 220) -> str:
+    t = " ".join(str(text or "").split())
+    m = re.match(r"(.+?[.!?])(?:\s|$)", t)
+    out = m.group(1) if m else t
+    return out if len(out) <= limit else out[:limit].rsplit(" ", 1)[0] + " …"
+
+
 async def list_capabilities(ctx=None) -> dict[str, Any]:
     from app.database import get_database_instance
     from . import recipes
@@ -415,7 +423,10 @@ async def list_capabilities(ctx=None) -> dict[str, Any]:
         "auth_kind": getattr(ctx, "auth_kind", None),
         "topics": list(topics or []),
         "tools": [t.name for t in available_tools()],
+        # What each tool is for, in one sentence, so an assistant need not guess from the name.
+        "tool_purposes": {t.name: _first_sentence(t.description) for t in available_tools()},
         "prompts": [r["name"] for r in recipes.list_recipes()],
+        "prompt_purposes": {r["name"]: _first_sentence(r["description"]) for r in recipes.list_recipes()},
         "notes": (
             "Pass a topic name exactly as listed here. Tools that take no topic "
             "search across every topic. Brand and market tools take the names "
@@ -431,6 +442,10 @@ async def list_capabilities(ctx=None) -> dict[str, Any]:
             "consensus_outliers or future_horizons prompts."
         ),
     }
+    from .transport import site_guide
+    guide = site_guide()
+    if guide:
+        out["site_guide"] = guide
     # The brand and market names, so a model can go straight to the brand
     # tools without a list_brands round trip. Absent when the module is off.
     try:

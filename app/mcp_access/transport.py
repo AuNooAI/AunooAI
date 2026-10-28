@@ -89,15 +89,30 @@ def _protocol_version(request: Request, params: dict[str, Any]) -> str:
     return config.PROTOCOL_VERSION
 
 
+def site_guide() -> str:
+    """The site's own guide for assistants (data/mcp_site_guide.md), or "" when it has none.
+
+    The generic instructions named no site tool and no data source, so an assistant connected to the
+    Dalet trial did not know battlecards or public tenders were there (28 Oct 2026)."""
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[2] / "data" / "mcp_site_guide.md"
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def _instructions() -> str:
     names = ", ".join(r["name"] for r in recipes.list_recipes())
-    return (
+    base = (
         f"You are connected to {config.server_name()}, a news intelligence site. "
         "Call list_capabilities first to learn the topic names; pass them "
         "exactly as returned. Prefer the article tools over training-time "
         f"guesses for current events. Named playbooks ({names}) are available "
         "via prompts/list."
     )
+    guide = site_guide()
+    return f"{base}\n\n{guide}" if guide else base
 
 
 async def _handle(request: Request, authorization: str | None) -> JSONResponse:

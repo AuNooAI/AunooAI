@@ -34,7 +34,7 @@ def _catalogue() -> list[dict[str, Any]]:
     from . import recipes, tools
     out = []
     for t in tools.available_tools():
-        if t.name in ("suggest_tool", "check_ai_tells"):
+        if t.name in ("suggest_tool", "check_ai_tells", "get_playbook"):
             continue
         out.append({"name": t.name, "kind": "tool", "description": t.description,
                     "arguments": sorted(t.properties.keys())})
@@ -164,6 +164,18 @@ def _suggest(request: str, ctx) -> dict[str, Any]:
         out["latency_ms"] = int((time.monotonic() - started) * 1000)
         return out
     if choice and choice != "none" and max(fits) >= FIT_MIN:
+        # A playbook (MCP prompt) is something the person inserts; an assistant can only call tools. When a
+        # tool fitted the request better than the playbook picked, suggest the tool (28 Oct 2026: the
+        # battlecard request ranked get_dalet_battlecard 0.58 and prompt:battlecard 0.42, then picked the
+        # prompt); otherwise say how to fetch the playbook through get_playbook.
+        if choice.startswith("prompt:"):
+            best = max(out["shortlist"], key=lambda e: e.get("p_fit") or 0.0)
+            prompt_fit = next((e.get("p_fit") or 0.0 for e in out["shortlist"] if e["tool"] == choice), 0.0)
+            if not best["tool"].startswith("prompt:") and (best.get("p_fit") or 0.0) > prompt_fit:
+                out["playbook_also"] = {"tool": "get_playbook", "name": choice.split(":", 1)[1]}
+                choice, pprob = best["tool"], float(best.get("p_fit") or 0.0)
+            else:
+                out["how_to_run"] = {"tool": "get_playbook", "arguments": {"name": choice.split(":", 1)[1]}}
         out["suggested"] = choice
         out["suggested_p"] = round(pprob, 4)
         out["reason"] = f"best fit {max(fits):.2f}; pick confidence {float(pick.get('confidence') or 0.0):.2f}"
@@ -182,7 +194,39 @@ async def suggest_tool(ctx=None, request: str | None = None) -> dict[str, Any]:
     return {k: v for k, v in row.items() if k != "request"}
 
 
+async def get_playbook(ctx=None, name: str | None = None, arguments: dict | None = None) -> dict[str, Any]:
+    """A playbook's instructions as text, filled in with the arguments, for an assistant to follow."""
+    from . import recipes
+    if not name:
+        raise ToolError("name is required: one of " + ", ".join(r["name"] for r in recipes.list_recipes()))
+    key = str(name).removeprefix("prompt:").strip()
+    recipe = recipes.get_recipe(key)
+    if recipe is None:
+        raise ToolError(f"unknown playbook {name!r}; choose from " + ", ".join(r["name"] for r in recipes.list_recipes()))
+    args = dict(arguments or {})
+    missing = [a.name for a in recipe.arguments if a.required and not args.get(a.name)]
+    if missing:
+        raise ToolError(f"playbook {key!r} needs: {', '.join(missing)}")
+    messages = recipes.render_recipe(key, args) or []
+    text = "\n\n".join(c.get("text", "") for m in messages for c in (m.get("content") or []) if isinstance(c, dict))
+    return {"name": key, "description": recipe.description, "arguments": args,
+            "instructions": text,
+            "how_to_use": "Follow these instructions yourself, calling this site's tools as they say."}
+
+
 SPECS: dict[str, ToolSpec] = {
+    "get_playbook": ToolSpec(
+        name="get_playbook",
+        description=(
+            "Fetch one of this site's playbooks (the same recipes listed under prompts) as instructions you can "
+            "follow with this site's tools. Use it when you cannot insert MCP prompts yourself, or when "
+            "suggest_tool points to a playbook."
+        ),
+        properties={"name": {"type": "string", "description": "Playbook name, e.g. battlecard, brand_briefing, deep_dive."},
+                    "arguments": {"type": "object", "description": "The playbook's arguments, e.g. {\"competitor\": \"Avid Technology\"}."}},
+        required=("name",),
+        timeout=15.0,
+    ),
     "suggest_tool": ToolSpec(
         name="suggest_tool",
         description=(
@@ -197,4 +241,4 @@ SPECS: dict[str, ToolSpec] = {
     ),
 }
 
-HANDLERS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {"suggest_tool": suggest_tool}
+HANDLERS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {"suggest_tool": suggest_tool, "get_playbook": get_playbook}
