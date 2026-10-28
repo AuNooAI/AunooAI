@@ -24,7 +24,7 @@ from typing import Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 #: news_source values of app-store review rows (bw_app_reviews.SOURCE_LABEL).
-APP_REVIEW_SOURCES = ("Google Play", "App Store")
+APP_REVIEW_SOURCES = ("Google Play", "App Store", "Amazon")  # product reviews: on-brand by construction
 
 DEFAULT_SOCIAL_EVAL_MODEL = "gemma3:4b"
 _CALL_TIMEOUT_S = 90  # hard cap per model call; wedged provider sockets must not stall batches

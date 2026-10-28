@@ -138,6 +138,20 @@ OFFICIAL_SOURCES: Dict[str, Dict[str, Any]] = {
         "factuality": "mixed",
         "credibility": "medium",
     },
+    # Amazon product reviews, fetched per product from config.amazon_targets
+    # by app.services.bw_amazon_reviews. Tied to the brand by ASIN, so no
+    # term gate: a review rarely repeats the brand name.
+    "amazon": {
+        "label": "Amazon reviews",
+        "description": "Customer reviews of the brand's products on Amazon (config.amazon_targets)",
+        "news_source": "Amazon",
+        "category": "Brand Sentiment & Perception",
+        "domain": "amazon.com",
+        "requires_key": "BRIGHTDATA_API_KEY",
+        "term_gate": False,
+        "factuality": "mixed",
+        "credibility": "medium",
+    },
 }
 
 
@@ -1085,6 +1099,59 @@ async def _poll_app_reviews(conn, brand: Dict[str, Any], cfg: Dict[str, Any],
     return True
 
 
+def _set_amazon_state(conn, brand_id: int, state: Dict[str, Any]) -> None:
+    """Replace config.source_state.amazon (cursor plus any pending batch)."""
+    conn.execute(text("""
+        UPDATE bw_brands
+        SET config = COALESCE(config, '{}'::jsonb)
+            || jsonb_build_object(
+                'source_state',
+                COALESCE(config->'source_state', '{}'::jsonb)
+                || jsonb_build_object('amazon', CAST(:st AS jsonb)))
+        WHERE id = :bid
+    """), {"bid": brand_id, "st": json.dumps(state)})
+
+
+async def _poll_amazon_reviews(conn, brand: Dict[str, Any], cfg: Dict[str, Any],
+                               source_state: Dict[str, Any], now: datetime,
+                               force: bool, risk_budget: List[int],
+                               summary: Dict[str, Any]) -> bool:
+    """One brand's Amazon reviews, in two steps a few polls apart: trigger a
+    Bright Data batch when due, then land its reviews once it is ready (see
+    bw_amazon_reviews.fetch_amazon_reviews). Only reviews posted in the last
+    few days are screened for risks. Returns whether anything was done."""
+    from app.services import bw_amazon_reviews as az
+    state = dict(source_state.get("amazon") or {})
+    pending = state.get("pending")
+    if not pending:
+        since = _due_since(source_state, "amazon", now, force=force)
+        if since is None or not az.targets_for(cfg):
+            return False
+    rows, outcome, new_pending = await az.fetch_amazon_reviews(conn, brand, cfg, pending, now)
+    if outcome == "waiting":
+        return False
+    landed = _land_and_attribute(conn, brand, "amazon", rows) if rows else []
+    recent = az.finish_landed(conn, landed, rows) if landed else []
+    flagged = await _risk_pass(conn, brand, recent, risk_budget)
+    state.pop("pending", None)
+    if new_pending:
+        state["pending"] = new_pending
+    else:
+        # Landed or failed: either way the next batch waits a day, so a
+        # persistent failure cannot re-trigger every few minutes.
+        state["last_polled_at"] = now.isoformat()
+    _set_amazon_state(conn, brand["id"], state)
+    conn.commit()
+    summary["polled"] += 1
+    summary["new_articles"] += len(landed)
+    summary["risk_flagged"] += flagged
+    if outcome == "failed":
+        summary["errors"] += 1
+    logger.info(f"official_sources: amazon {outcome} for {brand['display_name']}: "
+                f"{len(landed)} landed, {len(recent)} recent, {flagged} risk-flagged")
+    return True
+
+
 async def poll_official_sources(db, force: bool = False,
                                 only_brand_id: Optional[int] = None) -> Dict[str, Any]:
     """Poll every opted-in (brand, source) pair that is due. Safe to call often —
@@ -1109,6 +1176,16 @@ async def poll_official_sources(db, force: bool = False,
                      "brand_keywords": brand_keywords}
             source_state = cfg.get("source_state") or {}
             for source in enabled_sources:
+                if source == "amazon":
+                    try:
+                        if await _poll_amazon_reviews(conn, brand, cfg, source_state, now,
+                                                      force, risk_budget, summary):
+                            await asyncio.sleep(1)
+                    except Exception as e:
+                        conn.rollback()
+                        summary["errors"] += 1
+                        logger.error(f"official_sources: brand {bid} source amazon failed: {e}")
+                    continue
                 if source in APP_REVIEW_SOURCES:
                     try:
                         if await _poll_app_reviews(conn, brand, cfg, source_state, source,

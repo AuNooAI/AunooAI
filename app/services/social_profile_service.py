@@ -143,9 +143,9 @@ def _api_key() -> Optional[str]:
 def norm_handle(platform: str, handle: str) -> str:
     h = (handle or "").strip()
     h = re.sub(r"^https?://(www\.)?[^/]+/", "", h)      # strip profile URL prefix
-    h = h.lstrip("@").rstrip("/")
+    h = h.lstrip("@").lstrip("/").rstrip("/")   # "/u/name" from the Reddit RSS collector
     if platform == "reddit":
-        h = re.sub(r"^u/", "", h, flags=re.IGNORECASE)
+        h = re.sub(r"^(u|user)/", "", h, flags=re.IGNORECASE)
     return h.split("/")[0].lower()
 
 

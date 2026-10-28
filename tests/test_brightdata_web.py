@@ -296,3 +296,11 @@ def test_attempts_are_configurable(env, monkeypatch):
     t, calls = _sequence({"organic": []}, SERP)
     out = asyncio.run(bw.web_search("alpha", transport=t))
     assert out["articles"] == [] and len(calls) == 1
+
+
+def test_relative_goto_links_are_dropped(env):
+    """A result whose link is a relative "/goto?url=" redirect opens nowhere and is not returned (28 Oct 2026)."""
+    serp = {"organic": [{"title": "Fonn Reviews", "link": "/goto?url=CAESdwHrOzAV", "description": "x"},
+                        {"title": "Real page", "link": "https://example.com/real", "description": "y"}]}
+    out = asyncio.run(bw.web_search("alpha", transport=_transport({"search_engine": json.dumps(serp)})))
+    assert [a["url"] for a in out["articles"]] == ["https://example.com/real"]

@@ -622,7 +622,7 @@ def health_side_effect_events(conn, brand_id: int, window_hours: int) -> list:
         if len(quote) > 600:
             quote = quote[:600].rsplit(" ", 1)[0] + "…"
         body = (
-            f"A {channel} {'review' if source in ('Google Play', 'App Store') else 'post'} dated "
+            f"A {channel} {'review' if source in ('Google Play', 'App Store', 'Amazon') else 'post'} dated "
             f"{str(pub or '')[:10]}{f' ({stars}★)' if stars else ''} describes harm to the writer's health "
             f"that they link to the brand.\n\n"
             f"> {quote}\n\n"

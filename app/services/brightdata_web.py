@@ -273,12 +273,17 @@ async def web_search(query: str, max_results: int = 10, *, transport=None) -> Di
     articles = []
     for item in organic[:max_results]:
         link = item.get("link") or ""
-        if not link:
+        # Some results carry a relative "/goto?url=..." redirect instead of the page's address. It opens
+        # nowhere outside Bright Data, and a battlecard cited one as a source (28 Oct 2026), so it is dropped.
+        if not link.startswith(("http://", "https://")):
             continue
         articles.append({
             "title": item.get("title", ""),
             "url": link,
             "summary": item.get("description", ""),
+            # The result's own date or age, when the SERP carries one; the
+            # evidence search reads it to place the page in the window.
+            "date": item.get("date") or item.get("age") or None,
             "source": urlparse(link).netloc,
             "category": "Web Search",
             "sentiment": "neutral",

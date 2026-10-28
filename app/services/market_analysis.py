@@ -1406,7 +1406,15 @@ def top_voices(conn, market_id: int, days: Optional[int] = None,
     # `handle_canonical` is returned so a caller can hand it straight to
     # /accounts/profile, which is keyed on (platform, handle_canonical).
     if voices:
-        pairs = {(v["author"], v["platform"]) for v in voices}
+        # Accounts are keyed on the profile service's canonical handle, so
+        # "/u/name" from the Reddit RSS collector must become "name" here too,
+        # or a profiled Reddit account reads as unprofiled.
+        from app.services.social_profile_service import norm_handle
+
+        def _canon(v):
+            return (norm_handle(str(v["platform"]).lower(), str(v["author"])),
+                    str(v["platform"]).lower())
+        pairs = {_canon(v) for v in voices}
         accounts = {
             (r["handle_canonical"], r["platform"]): dict(r)
             for r in conn.execute(text("""
@@ -1430,8 +1438,7 @@ def top_voices(conn, market_id: int, days: Optional[int] = None,
                    "m": market_id}).mappings().all()
         }
         for v in voices:
-            hit = accounts.get((str(v["author"]).lower(),
-                                str(v["platform"]).lower()))
+            hit = accounts.get(_canon(v))
             # Absent is a real answer: an author we have seen posting but never
             # registered as an account. Saying so beats an empty dict that
             # reads as "profiled, and empty".

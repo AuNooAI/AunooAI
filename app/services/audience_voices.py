@@ -432,7 +432,7 @@ def _rows(conn, *, brand_id: int, display_name: str, days_back: int,
                    NULL AS channel, NULL AS platform
               FROM articles a
              WHERE a.topic = :t
-               AND (({src}) OR a.news_source IN ('Glassdoor', 'Google Play', 'App Store'))
+               AND (({src}) OR a.news_source IN ('Glassdoor', 'Google Play', 'App Store', 'Amazon'))
                AND a.topic_alignment_score >= :min_rel
                AND a.publication_date >= :sd AND a.publication_date <= :ed
                AND {fp}

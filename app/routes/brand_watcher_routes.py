@@ -6473,7 +6473,7 @@ async def get_perception_dimensions(
                          WHEN LOWER(a.news_source) = 'bluesky' OR LOWER(a.news_source) LIKE 'bsky%'
                               OR LOWER(a.news_source) LIKE 'xpoz:%' THEN 'social'
                          WHEN a.news_source = 'Glassdoor' THEN 'employee_reviews'
-                         WHEN a.news_source IN ('Google Play', 'App Store') THEN 'app_reviews'
+                         WHEN a.news_source IN ('Google Play', 'App Store', 'Amazon') THEN 'app_reviews'
                          ELSE 'media'
                        END AS dim,
                        COALESCE(l.sentiment, a.sentiment) AS sentiment
