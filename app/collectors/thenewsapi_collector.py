@@ -16,8 +16,10 @@ Spec: docs/COLLECTOR_DATA_QUALITY_SPEC.md, work packages 3, 8 and 20.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import time
 from datetime import datetime, date
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
@@ -36,6 +38,24 @@ logger = logging.getLogger(__name__)
 
 _FIELD_MAP = {"title": "title", "description": "description",
               "content": "main_text", "main_text": "main_text", "keywords": "keywords"}
+
+
+# TheNewsAPI caps every key at 30 requests a minute on top of the daily
+# allowance. A 429 with this code means "slow down", not "out of quota", so it
+# must not pause the shared key until the next day (checked 2026-10-30: the
+# daily allowance was 10,000 with 9,844 left while every site sat paused).
+_MINUTE_LIMIT_CODE = "rate_limit_reached"
+_MINUTE_LIMIT_WAIT = 61
+# The keyword monitor gives one search 120 seconds (SEARCH_TIMEOUT_SECONDS),
+# so the one wait only fits when the search started under 30 seconds ago.
+_MINUTE_LIMIT_RETRY_WINDOW = 30
+
+
+def _is_minute_limit(status: Optional[int], data: Any) -> bool:
+    if status != 429 or not isinstance(data, dict):
+        return False
+    err = data.get("error")
+    return isinstance(err, dict) and str(err.get("code") or "").lower() == _MINUTE_LIMIT_CODE
 
 
 def _session():
@@ -165,6 +185,7 @@ class TheNewsAPICollector(ArticleCollector):
         guard = QuotaGuard(self.provider_name, self.api_key, scope=query)
         seen = set()
         host = "api.thenewsapi.com"
+        minute_retries = 0
 
         def _carry(out: CollectionResult, cont: Optional[Dict[str, Any]]) -> CollectionResult:
             out.items, out.counts, out.started_at = res.items, res.counts, res.started_at
@@ -211,6 +232,17 @@ class TheNewsAPICollector(ArticleCollector):
                                                            continuation={"page": page})
                             return _carry(out, {"page": page})
                         continue
+
+                    if _is_minute_limit(status, data):
+                        if minute_retries < 1 and time.monotonic() - clock.started < _MINUTE_LIMIT_RETRY_WINDOW:
+                            minute_retries += 1
+                            logger.info("TheNewsAPI per-minute limit hit; waiting %ss (query='%s')",
+                                        _MINUTE_LIMIT_WAIT, query)
+                            await asyncio.sleep(_MINUTE_LIMIT_WAIT)
+                            continue
+                        until = guard.exhausted(retry_after=_MINUTE_LIMIT_WAIT, detail=message)
+                        out = guard.result_for_exhaustion(until, f"thenewsapi: {message} (per-minute limit)")
+                        return _carry(out, {"page": page})
 
                     if looks_exhausted(status, data):
                         until = guard.exhausted(retry_after=headers.get("Retry-After"), detail=message)
@@ -271,7 +303,9 @@ class TheNewsAPICollector(ArticleCollector):
                 status, data, headers = await get_json(
                     session, f"{self.base_url}/all", params={'api_token': self.api_key, 'url': url})
             if status != 200 or not isinstance(data, dict):
-                if looks_exhausted(status, data):
+                if _is_minute_limit(status, data):
+                    guard.exhausted(retry_after=_MINUTE_LIMIT_WAIT, detail=provider_message(data))
+                elif looks_exhausted(status, data):
                     guard.exhausted(retry_after=headers.get("Retry-After"), detail=provider_message(data))
                 else:
                     guard.error(provider_message(data, f"HTTP {status}"))
