@@ -53,6 +53,122 @@ EXAMPLE = """- Strike48 launched an on-premises agentic SOC appliance that can r
 
 _CITE = re.compile(r"\[([AC]\d+)\]")
 
+# A development already in an earlier week's post is not news again, but
+# the facts keep coming: a vendor posts its launch twice (TENEX.AI said
+# TENEXSignal was live on 23 and again on 30 Oct 2026), and a funding round
+# echoes on social media for a week after the press (Mave's $34M, reported
+# 22 Oct, came back as three Bluesky posts in the 26 Oct week). The model
+# wrote both into the next post. So a fact that matches one cited by a post
+# of the last REPEAT_WEEKS weeks, by uri, by funding figure, or by wording,
+# is held back from the model, and the previous posts are shown to it as
+# already published.
+REPEAT_WEEKS = 8
+# Two titles that share this much of their wording (Jaccard on the words
+# left after the stop list) report one development. "TENEXSignal is Live"
+# against "TENEXSignal is live!" is 1.0; 7AI's IDC MarketScape against its
+# ITMAP.AI leader placing, two different reports, is 0.5.
+REPEAT_SIMILARITY = 0.6
+_STOP = {"a", "an", "the", "and", "or", "of", "to", "in", "for", "on", "with",
+         "is", "it", "its", "has", "have", "had", "was", "were", "be", "been",
+         "by", "at", "as", "that", "this", "from", "we", "our", "new", "now",
+         "says", "said", "announced", "announces", "inc"}
+_MONEY = re.compile(r"\$\s?(\d+(?:\.\d+)?)\s*(million|billion|mn|bn|m|b|k)?\b", re.I)
+
+
+def _words(text_: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9]+", (text_ or "").lower())
+            if w not in _STOP and len(w) > 1}
+
+
+def _money(text_: str) -> set:
+    """The amounts in a text, in millions, so "$34M" and "$34 million" meet."""
+    out = set()
+    for num, unit in _MONEY.findall(text_ or ""):
+        n = float(num)
+        unit = (unit or "").lower()
+        if unit in ("billion", "bn", "b"):
+            n *= 1000
+        elif unit in ("k",):
+            n /= 1000
+        elif not unit:
+            n /= 1_000_000
+        out.add(round(n, 1))
+    return out
+
+
+def _named(text_: str, vendors: set) -> set:
+    low = (text_ or "").lower()
+    return {v for v in vendors if v and re.search(
+        r"(?<![\w])" + re.escape(v.lower()) + r"(?![\w])", low)}
+
+
+def published_before(conn, market_id: int, week_start: date) -> List[Dict[str, Any]]:
+    """Every source cited by this market's posts of the last REPEAT_WEEKS
+    weeks, and the posts' own development bullets."""
+    rows = conn.execute(text("""
+        SELECT week_start, sources FROM bw_market_weekly_posts
+        WHERE market_id = :m AND week_start < :w AND week_start >= :since
+        ORDER BY week_start
+    """), {"m": market_id, "w": week_start,
+           "since": week_start - timedelta(days=7 * REPEAT_WEEKS)}).fetchall()
+    out = []
+    for week, bullets in rows:
+        for b in (bullets or []):
+            for src in (b.get("sources") or []):
+                out.append({"week": week, "uri": src.get("uri"),
+                            "title": src.get("title"), "vendor": src.get("vendor"),
+                            "bullet": b.get("text")})
+    return out
+
+
+def repeat_of(fact: Dict[str, Any], prior: List[Dict[str, Any]],
+              vendors: set) -> Optional[str]:
+    """Why a fact is a repeat of something already published, or None.
+
+    The same uri; or, about the same vendor, the same funding figure or
+    nearly the same wording. "About the same vendor" means a tracked
+    vendor's name is in both texts, so a trade-press piece and a social post
+    on one round meet even though the post carries no vendor field."""
+    uri = fact.get("uri")
+    text_ = f"{fact.get('vendor') or ''} {fact.get('title') or ''}"
+    words, money, names = _words(text_), _money(text_), _named(text_, vendors)
+    for p in prior:
+        if uri and uri == p.get("uri"):
+            return f"same source as the post of {p['week']}"
+        ptext = f"{p.get('vendor') or ''} {p.get('title') or ''}"
+        if not names & _named(ptext, vendors):
+            continue
+        if money and money & _money(ptext):
+            return f"same funding figure as the post of {p['week']}"
+        pwords = _words(ptext)
+        if words and pwords:
+            shared = len(words & pwords) / len(words | pwords)
+            if shared >= REPEAT_SIMILARITY:
+                return f"same wording as a source of the post of {p['week']}"
+    return None
+
+
+def drop_repeats(facts: Dict[str, Any], prior: List[Dict[str, Any]],
+                 vendors: set) -> Dict[str, Any]:
+    """The facts without those already published, their citations gone too,
+    so a sentence the model still writes about one has nothing to cite and
+    is dropped by parse()."""
+    if not prior:
+        return facts
+    out = dict(facts, citation_index=dict(facts.get("citation_index") or {}))
+    for section in ("announcements", "coverage"):
+        kept = []
+        for fact in facts.get(section) or []:
+            why = repeat_of(fact, prior, vendors)
+            if why:
+                logger.info("weekly post: left out a fact already published (%s): %s",
+                            why, (fact.get("title") or "")[:100])
+                out["citation_index"].pop(fact.get("cite_id"), None)
+            else:
+                kept.append(fact)
+        out[section] = kept
+    return out
+
 
 def _incumbents(conn, market_id: int) -> set:
     return {r[0] for r in conn.execute(text("""
@@ -87,8 +203,28 @@ def _facts_block(facts: Dict[str, Any], incumbents: set) -> str:
     return "\n".join(lines)
 
 
+def _published_block(prior: List[Dict[str, Any]]) -> str:
+    """The development bullets of the last two posts, newest first, for the
+    prompt: what is already out, so the model does not write it again."""
+    by_week: Dict[Any, List[str]] = {}
+    for p in prior:
+        if p.get("bullet") and p["bullet"] not in by_week.setdefault(p["week"], []):
+            by_week[p["week"]].append(p["bullet"])
+    weeks = sorted(by_week, reverse=True)[:2]
+    if not weeks:
+        return ""
+    lines = ["ALREADY PUBLISHED in the last posts. A development here is not news",
+             "again: leave it out even if a fact below reports it again.", ""]
+    for w in weeks:
+        lines.append(f"Post for the week of {w}:")
+        lines += [f"- {b}" for b in by_week[w]]
+        lines.append("")
+    return "\n".join(lines)
+
+
 def build_prompt(market: Dict[str, Any], span: str, facts: Dict[str, Any],
-                 incumbents: set) -> str:
+                 incumbents: set, prior: Optional[List[Dict[str, Any]]] = None) -> str:
+    published = _published_block(prior or [])
     return f"""Write the bullets for this week's LinkedIn post about {market['name']}, covering {span}.
 
 The post says WHAT the vendors did. It does not explain why, rank them,
@@ -99,7 +235,7 @@ week and must not appear in yours:
 
 {EXAMPLE}
 
-Rules:
+{published}Rules:
 - Use only the facts below. No company, product, figure, partner or date that
   is not in them.
 - Write 3 to {MAX_BULLETS} bullets, each starting "- " and then the kind's
@@ -155,7 +291,11 @@ def parse(content: str, citation_index: Dict[str, Any],
     Checked sentence by sentence. A sentence that cites nothing we gave it
     is dropped, and so is one that names a tracked vendor none of its cited
     facts is about or mentions in its title: that is the model attaching one
-    vendor's news to another's name. A bullet left with no sentence goes.
+    vendor's news to another's name. When the tracked vendors are given, a
+    sentence naming none of them goes too ("Army via WWT in a named pilot.",
+    2 Nov 2026, written from a title cut short at "The U.S."): the post's
+    sentences each state what one vendor did. A bullet left with no
+    sentence goes.
     """
     vendors = vendors or set()
     bullets, summary = [], None
@@ -187,6 +327,11 @@ def parse(content: str, citation_index: Dict[str, Any],
                 logger.info("weekly post: dropped a sentence naming a vendor its "
                             "sources do not: %s", body[:120])
                 continue
+            if vendors and not named and not _first_words(vendors) & set(
+                    re.findall(r"[A-Z][\w.]+", body)):
+                logger.info("weekly post: dropped a sentence naming no vendor: %s",
+                            body[:120])
+                continue
             kept.append(body)
             for i in ids:
                 sources[i] = dict(citation_index[i], id=i)
@@ -196,6 +341,21 @@ def parse(content: str, citation_index: Dict[str, Any],
     bullets.sort(key=lambda b: b["kind"])   # stable: the model's order within a kind
     bullets = bullets[:MAX_BULLETS]
     return bullets, _checked_summary(summary, bullets)
+
+
+def _first_words(vendors: set) -> set:
+    """A vendor's first word stands for it ("Qevlar" for Qevlar AI, "Kai"
+    for Kai Security) when it is a name and not a common word."""
+    out = set()
+    for v in vendors:
+        first = v.split()[0] if v.split() else ""
+        if len(first) >= 3 and first[0].isupper() and first.lower() not in _COMMON:
+            out.add(first)
+    return out
+
+
+_COMMON = {"secure", "security", "the", "cyber", "cloud", "data", "ai", "next",
+           "simple", "alpha", "red", "blue", "vector", "signal", "prime"}
 
 
 def _checked_summary(summary: Optional[str], bullets: List[Dict[str, Any]]
@@ -296,6 +456,9 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     span = mc._span(week_start)
     facts = mb.build_facts(conn, market, week_start, end)
     incumbents = _incumbents(conn, market["id"])
+    vendors = _vendor_names(conn, market["id"])
+    prior = published_before(conn, market["id"], week_start)
+    facts = drop_repeats(facts, prior, vendors)
     previous = conn.execute(text("""
         SELECT open_roles FROM bw_market_weekly_posts
         WHERE market_id = :m AND week_start < :w AND open_roles IS NOT NULL
@@ -304,7 +467,6 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     hiring, open_roles = hiring_line(conn, market["id"], previous)
     movers = movers_line(market, mc.chart(conn, market["id"]))
     registry = (facts.get("registry") or {}).get("watching")
-    vendors = _vendor_names(conn, market["id"])
     conn.commit()  # the model call below can outlast an idle transaction
 
     from app.model_tiers import default_model
@@ -316,7 +478,7 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
             {"role": "system",
              "content": "You write short factual LinkedIn posts from supplied "
                         "evidence. You never add a fact that is not in the evidence."},
-            {"role": "user", "content": build_prompt(market, span, facts, incumbents)},
+            {"role": "user", "content": build_prompt(market, span, facts, incumbents, prior)},
         ]
         content = await _generate_report_with_retry(
             LiteLLMModel.get_instance(model), messages,

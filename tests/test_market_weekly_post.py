@@ -96,3 +96,88 @@ def test_parse_orders_by_kind_and_checks_summary():
     assert summary is None
     _, ok = mwp.parse(content.replace(" and the Middle East", ""), index, {"V1", "V2"})
     assert ok == "The specialists launched products in Japan."
+
+
+_VENDORS = {"TENEX.AI", "Mave", "7AI", "Mate Security", "Crogl"}
+
+
+def _prior():
+    # Sources the post of 19 Oct 2026 cited, as stored in bw_market_weekly_posts.
+    return [
+        {"week": date(2026, 10, 19), "uri": "li/tenex-23oct", "vendor": "TENEX.AI",
+         "title": "TENEX.AI: TENEXSignal is live!", "bullet": "TENEX.AI announced that TENEXSignal is live."},
+        {"week": date(2026, 10, 19), "uri": "techmeme/mave", "vendor": "Mate Security",
+         "title": "Mave, which is developing an AI-driven tool to automate security "
+                  "investigations, raised a $28M Series A led by Red Dot, bringing its "
+                  "total funding to $34M (Meir Orbach/CTech)",
+         "bullet": "Mave raised a $28M Series A led by Red Dot, bringing its total funding to $34M."},
+        {"week": date(2026, 10, 19), "uri": "li/7ai-idc", "vendor": "7AI",
+         "title": "7AI: 7AI has been named a Leader in the IDC MarketScape: Worldwide "
+                  "Standalone AI SOC Platforms 2026.",
+         "bullet": "7AI says it has been named a Leader in the IDC MarketScape."},
+    ]
+
+
+def test_repeat_of_catches_a_second_post_of_the_same_launch():
+    fact = {"uri": "li/tenex-30oct", "vendor": "TENEX.AI", "title": "TENEX.AI: TENEXSignal is Live"}
+    assert "same wording" in mwp.repeat_of(fact, _prior(), _VENDORS)
+
+
+def test_repeat_of_catches_a_social_echo_of_a_funding_round():
+    fact = {"uri": "bsky/x", "title": "@lotu.cc: Former Unit 8200 officers raised $34M for Mave, "
+                                       "an agentic SecOps startup that triages alerts"}
+    assert "same funding figure" in mwp.repeat_of(fact, _prior(), _VENDORS)
+    long_form = {"uri": "bsky/y", "title": "Mave raised $34 million in seed and Series A funding"}
+    assert "same funding figure" in mwp.repeat_of(long_form, _prior(), _VENDORS)
+
+
+def test_repeat_of_lets_a_different_report_and_another_vendor_through():
+    itmap = {"uri": "li/7ai-itmap", "vendor": "7AI",
+             "title": "7AI: 7AI was named a Leader in the ITMAP.AI for Autonomous SOC Platforms, October 2026."}
+    assert mwp.repeat_of(itmap, _prior(), _VENDORS) is None
+    other = {"uri": "news/crogl", "title": "Crogl raised $34M"}   # same figure, other vendor
+    assert mwp.repeat_of(other, _prior(), _VENDORS) is None
+    same_uri = {"uri": "li/7ai-idc", "vendor": "7AI", "title": "anything"}
+    assert "same source" in mwp.repeat_of(same_uri, _prior(), _VENDORS)
+
+
+def test_drop_repeats_removes_the_fact_and_its_citation():
+    facts = {"announcements": [
+                 {"cite_id": "A1", "uri": "li/tenex-30oct", "vendor": "TENEX.AI",
+                  "title": "TENEX.AI: TENEXSignal is Live"},
+                 {"cite_id": "A2", "uri": "li/tenex-spire", "vendor": "TENEX.AI",
+                  "title": "TENEX.AI: TENEX.AI is partnering with Spire Solutions."}],
+             "coverage": [{"cite_id": "C1", "uri": "bsky/x",
+                           "title": "Mave raised $34 million in seed and Series A funding"}],
+             "citation_index": {"A1": {}, "A2": {}, "C1": {}}}
+    out = mwp.drop_repeats(facts, _prior(), _VENDORS)
+    assert [a["cite_id"] for a in out["announcements"]] == ["A2"]
+    assert out["coverage"] == []
+    assert set(out["citation_index"]) == {"A2"}
+    assert set(facts["citation_index"]) == {"A1", "A2", "C1"}   # the input is untouched
+
+
+def test_prompt_shows_the_last_two_posts_as_already_published():
+    prior = _prior() + [{"week": date(2026, 10, 12), "uri": "u", "vendor": "7AI",
+                         "title": "t", "bullet": "7AI held #1."},
+                        {"week": date(2026, 10, 5), "uri": "v", "vendor": "7AI",
+                         "title": "t", "bullet": "Too old to show."}]
+    facts = {"announcements": [], "coverage": [], "citation_index": {}}
+    prompt = mwp.build_prompt(_MARKET, "26 October to 1 November", facts, set(), prior)
+    assert "ALREADY PUBLISHED" in prompt
+    assert prompt.count("TENEX.AI announced that TENEXSignal is live.") == 1
+    assert "7AI held #1." in prompt and "Too old to show." not in prompt
+    assert "ALREADY PUBLISHED" not in mwp.build_prompt(_MARKET, "span", facts, set())
+
+
+def test_parse_drops_a_sentence_naming_no_vendor():
+    index = {"A60": {"uri": "u", "title": "Crogl, Inc.: The U.S.", "vendor": "Crogl"},
+             "A39": {"uri": "v", "title": "TENEX.AI: TENEX.AI is partnering with Spire Solutions.",
+                     "vendor": "TENEX.AI"},
+             "A5": {"uri": "w", "title": "Qevlar AI raises a round", "vendor": "Qevlar AI"}}
+    vendors = {"Crogl", "TENEX.AI", "Qevlar AI"}
+    content = ("- (3) TENEX.AI is partnering with Spire Solutions. [A39] "
+               "Army via WWT in a named pilot. [A60] Qevlar raised a round. [A5]")
+    bullets, _ = mwp.parse(content, index, vendors)
+    assert bullets[0]["text"] == "TENEX.AI is partnering with Spire Solutions. Qevlar raised a round."
+    assert [s["id"] for s in bullets[0]["sources"]] == ["A39", "A5"]
