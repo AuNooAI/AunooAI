@@ -2462,7 +2462,7 @@ def _feed_strip(market: Dict[str, Any]) -> str:
         return ""
     return (_FEED_STRIP_CSS + '<aside class="n-feed" aria-label="Intelligence feed">'
             "<span><strong>All the data we collect and curate, in your AI tools.</strong> "
-            "Curated weekly by former Gartner and IDC analysts, from $139 a month.</span>"
+            "Curated weekly by former Gartner analysts, from $139 a month.</span>"
             f'<a href="{msub.subscribe_href(market["id"])}">See plans and pricing</a></aside>')
 
 

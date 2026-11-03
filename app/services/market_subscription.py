@@ -612,7 +612,7 @@ def build_pricing_page(market: Dict[str, Any], *, front_href: str, about_href: s
         _PRICING_CSS
         + "<section><p>The news, charts and reports on this site stay free to read. The "
         "feed is the data underneath them, curated by research analysts who previously "
-        "worked at Gartner and IDC. You can query it directly or through your own AI tools, "
+        "worked at Gartner. You can query it directly or through your own AI tools, "
         "and the advisory subscription adds a monthly analyst inquiry to help you interpret "
         "it.</p>"
         "<h2>Who it is for</h2><ul>"
