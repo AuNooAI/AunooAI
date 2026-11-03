@@ -2243,6 +2243,16 @@ def _story_evidence(f: Dict[str, Any]) -> str:
     return "".join(out)
 
 
+def _market_switch_nav(links: Optional[List[Dict[str, Any]]]) -> str:
+    """The global / Europe switch: one link per market scope, the current one
+    marked. Empty without at least two entries."""
+    if not links or len(links) < 2:
+        return ""
+    return ('<nav class="n-periods" aria-label="Market scope">' + "".join(
+        f'<a href="{esc(l["href"])}"' + (' aria-current="page"' if l.get("current") else "")
+        + f'>{esc(l["label"])}</a>' for l in links) + '</nav>')
+
+
 def _relink(params: Dict[str, Any], **overrides: Any) -> str:
     """The current query string with some values replaced.
 
@@ -5456,9 +5466,14 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                            topic: Optional[int] = None,
                            allowed_brand_ids: Optional[List[int]] = None,
                            link_params: Optional[Dict[str, Any]] = None,
-                           feed_params: Optional[Dict[str, Any]] = None
+                           feed_params: Optional[Dict[str, Any]] = None,
+                           market_switch: Optional[List[Dict[str, Any]]] = None
                            ) -> bytes:
     """The front page, or one of its sections as a page of its own.
+
+    ``market_switch``: links to the same market at another scope (global,
+    Europe only), shown beside the period links; see
+    ``market_monitor_routes._market_switch_links``.
 
     ``topic`` opens one subject from the stored "Being discussed" and
     "Emerging" run as a page of its articles; an id the newest run does
@@ -5760,7 +5775,8 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                     f'<div class="n-kicker">{esc(_v2_kicker(market))} · {esc(period_txt)}</div>'
                     f'<h1>{esc(market["name"])}</h1>'
                     f'<p class="n-sub">Market News and Trends for {esc(market["name"])}</p></div>'
-                    f'<div><nav class="n-periods" aria-label="Reporting period">{periods}</nav>'
+                    f'<div>{_market_switch_nav(market_switch)}'
+                    f'<nav class="n-periods" aria-label="Reporting period">{periods}</nav>'
                     f'<div class="n-period">Generated {generated.strftime("%d %B %Y, %H:%M UTC")}'
                     '</div></div></header>')
         body.append('<main class="v2-grid"><div class="v2-main">')

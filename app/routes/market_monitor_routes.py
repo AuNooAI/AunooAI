@@ -1394,6 +1394,40 @@ def _feed_signed(market_id: int, exp: Optional[int], token: Optional[str]) -> bo
                 and hmac.compare_digest(token, _market_report_token(market_id, exp)))
 
 
+def _market_switch_links(market: Dict[str, Any], *, days: int,
+                         signed_exp: Optional[int], full_view: bool) -> List[Dict[str, Any]]:
+    """The links of the market switch (``config.market_switch``): the same
+    market read at another scope, such as global and Europe only.
+
+    Each entry is ``{"label", "market_id"}`` with an optional ``public_href``,
+    the address on the public website, used once the market is public. On the
+    app's own address a signed link is signed again for the other market,
+    because a token opens only the market it was made for. Empty when the
+    market has no switch.
+    """
+    from urllib.parse import urlencode
+
+    out: List[Dict[str, Any]] = []
+    for entry in ((market.get("config") or {}).get("market_switch") or []):
+        try:
+            mid = int(entry["market_id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        current = mid == int(market["id"])
+        if market.get("is_public") and entry.get("public_href"):
+            href = str(entry["public_href"])
+        else:
+            q: Dict[str, Any] = {"days": days}
+            if signed_exp:
+                q.update(exp=signed_exp, token=_market_report_token(mid, signed_exp))
+            elif full_view:
+                q["full"] = 1
+            href = f"/api/market-monitor/markets/{mid}/report.html?{urlencode(q)}"
+        out.append({"label": str(entry.get("label") or mid), "href": href,
+                    "current": current})
+    return out if len(out) > 1 else []
+
+
 def _market_report_token(market_id: int, exp: int) -> str:
     import hashlib
     import hmac
@@ -1575,7 +1609,10 @@ async def market_report(
                     return build_market_report_v2(
                         conn, market, days=days, section=section, piece=piece, page=page,
                         sort=sort, topic=topic, allowed_brand_ids=allowed, link_params=params,
-                        feed_params=feed_params)
+                        feed_params=feed_params,
+                        market_switch=_market_switch_links(
+                            market, days=days, signed_exp=exp if signed else None,
+                            full_view=full_view))
                 except LookupError:
                     raise HTTPException(status_code=404, detail="Piece or topic not found")
             builder = (build_market_news_page if view == "news"
