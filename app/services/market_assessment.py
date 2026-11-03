@@ -3048,7 +3048,7 @@ def vendor_observation(conn, market_id: int, days: int = 30, *,
     changed_names = {(v.get("vendor") or "").lower() for d in events
                      for v in d["vendors"]}
 
-    from app.services.market_publish import is_acquired
+    from app.services.market_publish import is_unranked
     # Acquired vendors are no longer independent, so they get no observation
     # state and are not in ``total``, the denominator of the findings.
     vendors = [dict(r) for r in conn.execute(text(f"""
@@ -3056,7 +3056,7 @@ def vendor_observation(conn, market_id: int, days: int = 30, *,
                mb.collection_enabled
           FROM bw_market_brands mb JOIN bw_brands b ON b.id = mb.brand_id
          WHERE mb.market_id = :m AND mb.role <> 'excluded'
-           AND NOT {is_acquired("mb")}
+           AND NOT {is_unranked("mb")}
          ORDER BY b.display_name
     """), {"m": market_id}).mappings().all()]
     required = required_observation_sources()
@@ -3104,12 +3104,12 @@ def source_coverage(conn, market_id: int) -> List[Dict[str, Any]]:
     hides which of them is short."""
     from app.services import market_metrics as mmet
 
-    from app.services.market_publish import is_acquired
+    from app.services.market_publish import is_unranked
     # Acquired vendors are no longer independent, so not in scope.
     registry_total = conn.execute(text(f"""
         SELECT COUNT(*) FROM bw_market_brands mb
          WHERE market_id = :m AND role <> 'excluded'
-           AND NOT {is_acquired("mb")}
+           AND NOT {is_unranked("mb")}
     """), {"m": market_id}).scalar() or 0
     rows = [dict(r) for r in conn.execute(text("""
         SELECT p.source,

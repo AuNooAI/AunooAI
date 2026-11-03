@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import urlencode
 from xml.sax.saxutils import escape
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from app.services.market_corpus import earned_sql, own_voice_sql
 
@@ -81,6 +81,32 @@ def is_acquired(mb: str = "mb") -> str:
             f" AND vc.status = 'acquired')")
 
 
+#: Statuses that keep a vendor in the registry and its collection running, but
+#: out of every vendor count and ranking: bought (``acquired``), or selling
+#: next to this market rather than in it (``adjacent``). Added 3 Nov 2026 for
+#: the exposure management market, where bug bounty platforms, endpoint suites
+#: and threat intelligence feeds are worth following but are not the market.
+UNRANKED_STATUSES = ("acquired", "adjacent")
+
+
+def is_unranked(mb: str = "mb") -> str:
+    """SQL: the registry row ``mb`` is acquired or adjacent, so it is left out
+    of vendor counts, the chart and the map. Its collection is unchanged."""
+    statuses = ", ".join(f"'{s}'" for s in UNRANKED_STATUSES)
+    return (f"EXISTS (SELECT 1 FROM bw_market_vendor_controls vc"
+            f" WHERE vc.market_id = {mb}.market_id AND vc.brand_id = {mb}.brand_id"
+            f" AND vc.status IN ({statuses}))")
+
+
+def unranked_ids(conn, market_id: int) -> set:
+    """Brand ids marked acquired or adjacent on this market."""
+    return {int(r[0]) for r in conn.execute(text(
+        "SELECT brand_id FROM bw_market_vendor_controls"
+        " WHERE market_id = :m AND status IN :s").bindparams(
+            bindparam("s", expanding=True)),
+        {"m": market_id, "s": list(UNRANKED_STATUSES)}).fetchall()}
+
+
 def acquired_ids(conn, market_id: int) -> set:
     """Brand ids marked acquired on this market."""
     return {int(r[0]) for r in conn.execute(text(
@@ -109,10 +135,12 @@ def _vendor_coverage(conn, market_id: int) -> Dict[str, Any]:
                COUNT(*) FILTER (WHERE role = 'excluded') AS excluded,
                COUNT(*) FILTER (WHERE role <> 'excluded' AND {is_acquired("mb")})
                    AS acquired,
+               COUNT(*) FILTER (WHERE role <> 'excluded' AND {is_unranked("mb")}
+                                AND NOT {is_acquired("mb")}) AS adjacent,
                COUNT(*) FILTER (WHERE collection_enabled AND role <> 'excluded'
-                                AND NOT {is_acquired("mb")}) AS watching,
+                                AND NOT {is_unranked("mb")}) AS watching,
                COUNT(*) FILTER (WHERE NOT collection_enabled AND role <> 'excluded'
-                                AND NOT {is_acquired("mb")}) AS paused
+                                AND NOT {is_unranked("mb")}) AS paused
         FROM bw_market_brands mb WHERE market_id = :m
     """), {"m": market_id}).mappings().first() or {})
     row["vendors"] = (row.get("watching") or 0) + (row.get("paused") or 0)
@@ -1168,7 +1196,7 @@ def build_overview(conn, market: Dict[str, Any], *, days: int = 30
         JOIN bw_market_brands mb ON mb.brand_id = s.brand_id
                                  AND mb.market_id = :m
                                  AND mb.role <> 'excluded'
-                                 AND NOT {is_acquired("mb")}
+                                 AND NOT {is_unranked("mb")}
     """), {"m": market_id}).scalar() or 0
 
     funding = dict(conn.execute(text("""
@@ -1303,7 +1331,7 @@ def build_overview(conn, market: Dict[str, Any], *, days: int = 30
     # rather than `earned`: a vendor whose own posts are the only thing we saw
     # is not a vendor we saw nothing from.
     # Counted against coverage["vendors"], which leaves acquired vendors out.
-    _acq = acquired_ids(conn, market_id)
+    _acq = unranked_ids(conn, market_id)
     quiet = [r for r in activity
              if not r["posts"] and not r["jobs"] and not r["articles"]
              and r.get("brand_id") not in _acq]

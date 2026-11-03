@@ -101,14 +101,16 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "movement": {"large_shift": 10},
 }
 
-STATUSES = ("active", "acquired", "closed", "pivoted", "incumbent")
+STATUSES = ("active", "acquired", "closed", "pivoted", "incumbent", "adjacent")
 
 # Listed beside the map, never placed on it, and kept out of the cohort every
 # percentile is ranked in. An incumbent (CrowdStrike, Microsoft, Leidos) is in
 # the market and still collected, but its headcount and followers are a whole
 # company's, tens of times any startup's, so placing it would rank every other
 # vendor against a giant.
-LISTED_STATUSES = ("acquired", "closed", "pivoted", "incumbent")
+# An adjacent vendor sells next to the market rather than in it (a bug bounty
+# platform beside exposure management): followed for its news, not rated.
+LISTED_STATUSES = ("acquired", "closed", "pivoted", "incumbent", "adjacent")
 
 # The stages, largest first. The keys are older than the names and stay as
 # they are, because stored maps carry them; a vendor moves through them in
@@ -128,6 +130,10 @@ TIERS: Dict[str, Dict[str, str]] = {
     # Nor this: a vendor that left this market for another is listed, not placed.
     "pivoted": {"label": "Pivoted",
                 "means": "moved to another market, so no longer rated in this one"},
+    # Nor this: a vendor next to the market, followed but not rated in it.
+    "adjacent": {"label": "Adjacent",
+                 "means": "sells next to this market rather than in it, so "
+                          "followed for news, not rated"},
     # Nor this: a large company in the market, too big to compare on size.
     "incumbent": {"label": "Large incumbent",
                   "means": "a large company in this market whose size is not "

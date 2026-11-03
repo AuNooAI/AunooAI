@@ -1738,9 +1738,13 @@ def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
     # Incumbents are in the market, not gone from it: their own line, so a
     # reader never takes CrowdStrike for an exit.
     incumbents = [a for a in listed if a.get("status") == "incumbent"]
+    # Adjacent vendors sell next to the market, not in it: their own line too.
+    adjacent = sorted((a for a in listed if a.get("status") == "adjacent"),
+                      key=lambda a: a["vendor"].lower())
     # Oldest acquisition first, so the earliest exit in the market reads at the
     # front of the line (user, 15 Sep 2026). Undated entries go last.
-    acquired = sorted((a for a in listed if a.get("status") not in ("pivoted", "incumbent")),
+    acquired = sorted((a for a in listed
+                       if a.get("status") not in ("pivoted", "incumbent", "adjacent")),
                       key=lambda a: (a.get("status_date") is None, a.get("status_date") or ""))
     innovating = [r for r in rated if r.get("innovating")]
 
@@ -1873,6 +1877,11 @@ def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
         tiers_html.append('<p>' + "; ".join(
             esc(a["vendor"])
             for a in incumbents if names_allowed is None or a["vendor"] in names_allowed) + '</p>')
+    if adjacent:
+        tiers_html.append(f'<h3>Adjacent <span class="mm-src">({len(adjacent)}) — sell next to this market rather than in it; followed for news, not on the map or in the counts</span></h3>')
+        tiers_html.append('<p>' + ", ".join(
+            esc(a["vendor"])
+            for a in adjacent if names_allowed is None or a["vendor"] in names_allowed) + '</p>')
     tier_summary = ", ".join(
         f'{(horizon.get("tiers") or {}).get(t, {}).get("label", t)} {sum(1 for r in rated if r["tier"] == t)}'
         for t in _TIER_ORDER)
@@ -1890,7 +1899,8 @@ def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
                     + (f", moved {len(moves)}" if moves else "")
                     + (f", acquired {len(acquired)}" if acquired else "")
                     + (f", pivoted {len(pivoted)}" if pivoted else "")
-                    + (f", large incumbents {len(incumbents)}" if incumbents else ""),
+                    + (f", large incumbents {len(incumbents)}" if incumbents else "")
+                    + (f", adjacent {len(adjacent)}" if adjacent else ""),
                     marks_key + "".join(tiers_html)))
 
     if full_view:

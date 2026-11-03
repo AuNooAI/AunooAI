@@ -203,12 +203,12 @@ def signal_noise(conn, market_id: int, *, days: Optional[int] = None
         GROUP BY 1 ORDER BY n DESC, kind
     """), params).mappings().all()]
 
-    from app.services.market_publish import is_acquired
+    from app.services.market_publish import is_unranked
     # Acquired vendors are no longer independent, so not in scope.
     in_scope = conn.execute(text(f"""
         SELECT COUNT(*) FROM bw_market_brands mb
         WHERE market_id = :m AND role <> 'excluded'
-          AND NOT {is_acquired("mb")}
+          AND NOT {is_unranked("mb")}
     """), {"m": market_id}).scalar() or 0
 
     return {
@@ -349,7 +349,7 @@ def most_raised(conn, market_id: int, *, limit: int = 10) -> Dict[str, Any]:
     is counted under ``incumbents_left_out`` instead of topping the ranking.
     Acquired vendors are left out too, as in every other vendor count.
     """
-    from app.services.market_publish import is_acquired, not_incumbent
+    from app.services.market_publish import is_unranked, not_incumbent
 
     rows = [dict(r) for r in conn.execute(text(f"""
         SELECT b.id AS brand_id, b.display_name AS vendor,
@@ -360,7 +360,7 @@ def most_raised(conn, market_id: int, *, limit: int = 10) -> Dict[str, Any]:
         FROM bw_market_brands mb
         JOIN bw_brands b ON b.id = mb.brand_id
         WHERE mb.market_id = :m AND mb.role <> 'excluded'
-          AND NOT {is_acquired("mb")}
+          AND NOT {is_unranked("mb")}
     """), {"m": market_id}).mappings().all()]
 
     eligible = [r for r in rows if r["eligible_size"]]
@@ -708,12 +708,12 @@ def hiring(conn, market_id: int, *, days: Optional[int] = None) -> Dict[str, Any
         entry["by_function"][group] = entry["by_function"].get(group, 0) + 1
         entry["by_role"][role] = entry["by_role"].get(role, 0) + 1
 
-    from app.services.market_publish import is_acquired
+    from app.services.market_publish import is_unranked
     # Acquired vendors are no longer independent, so not in scope.
     in_scope = conn.execute(text(f"""
         SELECT COUNT(*) FROM bw_market_brands mb
         WHERE market_id = :m AND role <> 'excluded'
-          AND NOT {is_acquired("mb")}
+          AND NOT {is_unranked("mb")}
     """), {"m": market_id}).scalar() or 0
 
     return {
@@ -1071,12 +1071,12 @@ def share_of_voice(conn, market_id: int, days: Optional[int] = None,
         row["own_share"] = (round(row["own_posts"] / own_total, 4)
                             if own_total else None)
 
-    from app.services.market_publish import is_acquired
+    from app.services.market_publish import is_unranked
     # Acquired vendors are no longer independent, so not in scope.
     in_scope = conn.execute(text(f"""
         SELECT COUNT(*) FROM bw_market_brands mb
         WHERE market_id = :m AND role <> 'excluded'
-          AND NOT {is_acquired("mb")}
+          AND NOT {is_unranked("mb")}
     """), {"m": market_id}).scalar() or 0
 
     # Read once and reused by the quiet/unmeasured split and by the metric
@@ -1894,12 +1894,12 @@ def career_moves(conn, market_id: int, *, days: Optional[int] = None,
     """), params).mappings().all()]
     rows.sort(key=lambda r: r.get("published") or "", reverse=True)
 
-    from app.services.market_publish import is_acquired
+    from app.services.market_publish import is_unranked
     # Acquired vendors are no longer independent, so not in scope.
     in_scope = conn.execute(text(f"""
         SELECT COUNT(*) FROM bw_market_brands mb
         WHERE market_id = :m AND role <> 'excluded'
-          AND NOT {is_acquired("mb")}
+          AND NOT {is_unranked("mb")}
     """), {"m": market_id}).scalar() or 0
     vendors_with_moves = len({r["brand_id"] for r in rows})
 

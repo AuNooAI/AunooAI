@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
-from app.services.market_publish import acquired_ids
+from app.services.market_publish import unranked_ids
 
 logger = logging.getLogger(__name__)
 
@@ -109,13 +109,13 @@ def compute_week(conn, market_id: int, week_start: date,
     if row is None:
         return []
     # A frozen map run still lists a vendor removed from the market since, so
-    # skip excluded vendors here as well as acquired ones.
+    # skip excluded vendors here as well as acquired and adjacent ones.
     excluded = {int(b) for (b,) in conn.execute(text("""
         SELECT brand_id FROM bw_market_brands
         WHERE market_id = :m AND role = 'excluded'
     """), {"m": market_id}).fetchall()}
     rows = rank_rated(_rated_of(row["result"], variant),
-                      skip=set(acquired_ids(conn, market_id)) | excluded, size=size)
+                      skip=set(unranked_ids(conn, market_id)) | excluded, size=size)
     return [dict(r, horizon_id=row["id"]) for r in rows]
 
 
