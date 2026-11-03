@@ -14,6 +14,8 @@ import re
 import json
 import asyncio
 import logging
+import threading
+import concurrent.futures
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
@@ -195,6 +197,58 @@ def _audience_field() -> str:
         return _DEFAULT_AUDIENCE_FIELD
     roles = ", ".join(f"{k} ({v[0].lower() + v[1:]})" for k, v in alt.reasons.items())
     return '"audience": "<exactly one of: ' + roles + '>"'
+
+def lookup_timeout() -> float:
+    """How long one provider lookup may take, in seconds (env
+    XPOZ_LOOKUP_TIMEOUT, default 120: a profile is two Xpoz calls, and the
+    collector allows 25 for one search).
+
+    Before this cap a call that never answered waited forever. On aisecurity a
+    Twitter profile lookup started 31 Oct 2026 at 11:28 was still waiting on
+    3 Nov, and the market tick that awaited it waited with it: no map run, no
+    chart freeze and no weekly post for the week of 26 Oct. The lookup runs
+    in a thread the cap cannot stop, so the thread is left to the provider
+    and the caller moves on."""
+    try:
+        return float(os.getenv("XPOZ_LOOKUP_TIMEOUT") or 120)
+    except ValueError:
+        return 120.0
+
+
+async def _capped(fn, *args, what: str):
+    """``fn`` on a thread of its own, abandoned after ``lookup_timeout()``
+    seconds with ProfileLookupUnavailable.
+
+    Not ``asyncio.to_thread``: that uses the loop's default executor, and the
+    market tick runs each tick under ``asyncio.run``, whose shutdown joins
+    the default executor's threads. A hung lookup there would hold the tick
+    at shutdown (five minutes on Python 3.12) after the cap had already
+    fired. A daemon thread is left to the provider and holds nothing."""
+    cap = lookup_timeout()
+    done: concurrent.futures.Future = concurrent.futures.Future()
+
+    def _work() -> None:
+        try:
+            result = fn(*args)
+        except BaseException as exc:  # noqa: BLE001 - handed to the awaiter
+            try:
+                done.set_exception(exc)
+            except concurrent.futures.InvalidStateError:
+                pass
+            return
+        try:
+            done.set_result(result)
+        except concurrent.futures.InvalidStateError:
+            pass  # abandoned already
+
+    threading.Thread(target=_work, name="xpoz-lookup", daemon=True).start()
+    try:
+        return await asyncio.wait_for(asyncio.wrap_future(done), timeout=cap)
+    except asyncio.TimeoutError:
+        logger.warning("xpoz %s: no answer within %.0fs, giving up on it", what, cap)
+        raise ProfileLookupUnavailable(
+            f"The provider did not answer within {cap:.0f} seconds") from None
+
 
 class ProfileLookupUnavailable(RuntimeError):
     """The provider could not serve the lookup right now (quota, rate limit,
@@ -651,7 +705,8 @@ class SocialProfileService:
         if platform == "bluesky":
             ident = await self._bluesky_fetch(canon, cap)
         else:
-            ident = await asyncio.to_thread(self._fetch_sync, platform, canon, cap)
+            ident = await _capped(self._fetch_sync, platform, canon, cap,
+                                  what=f"get_user({platform}/{canon})")
         if not ident:
             return None
         ident.pop("connections", None)
@@ -927,7 +982,8 @@ class SocialProfileService:
             fetched = await self._bluesky_fetch(canon, cap, with_conns=True)
             data = {"posts": fetched.get("posts", []), "connections": fetched.get("connections", [])} if fetched else None
         else:
-            data = await asyncio.to_thread(self._deep_sync, platform, canon, cap)
+            data = await _capped(self._deep_sync, platform, canon, cap,
+                                 what=f"deep dive({platform}/{canon})")
         if not data:
             return None
         posts = data["posts"]
