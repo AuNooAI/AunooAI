@@ -595,7 +595,7 @@ async def _poll_market(conn, market: Dict[str, Any], now: datetime) -> int:
         SELECT mb.brand_id, b.display_name
         FROM bw_market_brands mb
         JOIN bw_brands b ON b.id = mb.brand_id
-        WHERE mb.market_id = :m AND mb.collection_enabled
+        WHERE mb.market_id = :m AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id))
           AND mb.role <> 'excluded'
         ORDER BY mb.sort_order
     """), {"m": market_id}).mappings().all()]
@@ -1338,7 +1338,7 @@ async def _discover_feeds(conn, market: Dict[str, Any], vendors: List[dict],
                   ON mb.brand_id = p.brand_id AND mb.market_id = :m
                 WHERE p.source = :s AND p.enabled AND p.eligible
                   AND p.last_attempt_at IS NULL AND p.consecutive_failures = 0
-                  AND mb.role = 'vendor' AND mb.collection_enabled
+                  AND mb.role = 'vendor' AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id))
             """), {"m": market["id"], "s": SOURCE_DISCOVERY}).fetchall()]
             if not fresh or _in_flight(conn, market["id"], SOURCE_DISCOVERY):
                 return 0
@@ -1675,7 +1675,7 @@ async def _poll_ats_jobs(conn, market: Dict[str, Any], now: datetime,
         JOIN bw_brands b ON b.id = mb.brand_id
         JOIN bw_vendor_identifiers i ON i.brand_id = mb.brand_id
              AND i.kind = :k AND i.valid_to IS NULL
-        WHERE mb.market_id = :m AND mb.collection_enabled
+        WHERE mb.market_id = :m AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id))
           AND mb.role <> 'excluded'
         ORDER BY mb.sort_order
     """), {"m": market["id"], "k": ats.IDENTIFIER_KIND}).mappings().all()]
@@ -1995,7 +1995,7 @@ async def _poll_dataset(conn, market: Dict[str, Any], source: str,
         rows = conn.execute(text("""
             SELECT b.display_name FROM bw_market_brands mb
             JOIN bw_brands b ON b.id = mb.brand_id
-            WHERE mb.market_id = :m AND mb.collection_enabled
+            WHERE mb.market_id = :m AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id))
               AND mb.role <> 'excluded'
               AND (:bid IS NULL OR mb.brand_id = :bid)
             ORDER BY mb.sort_order
@@ -2037,7 +2037,7 @@ async def _poll_dataset(conn, market: Dict[str, Any], source: str,
                    mb.baseline->>'hq_country' AS country
             FROM bw_market_brands mb
             JOIN bw_brands b ON b.id = mb.brand_id
-            WHERE mb.market_id = :m AND mb.collection_enabled
+            WHERE mb.market_id = :m AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id))
               AND mb.role <> 'excluded'
               AND (:bid IS NULL OR mb.brand_id = :bid)
             ORDER BY mb.sort_order
@@ -2233,7 +2233,7 @@ async def _poll_linkedin(conn, market: Dict[str, Any], source: str,
           JOIN bw_market_brands mb ON mb.brand_id = i.brand_id
                                    AND mb.market_id = :m
          WHERE i.kind = 'linkedin_company_url' AND i.valid_to IS NULL
-           AND mb.collection_enabled AND mb.role <> 'excluded'
+           AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id)) AND mb.role <> 'excluded'
            AND (:bid IS NULL OR mb.brand_id = :bid){where_claimed}
          ORDER BY mb.sort_order
     """), params).fetchall()

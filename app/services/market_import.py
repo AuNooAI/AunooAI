@@ -839,7 +839,7 @@ def commit_import(conn, *, market_id: int, parsed: ParsedWorkbook) -> dict[str, 
                      provider_item_id, observed_at, data, content_hash)
                 VALUES (:m, :b, 'workbook', 'metric', :pid, NOW(),
                         CAST(:d AS JSONB), :h)
-                ON CONFLICT (source, provider_item_id, content_hash) DO NOTHING
+                ON CONFLICT (market_id, source, provider_item_id, content_hash) DO NOTHING
             """), {"m": market_id, "b": brand_id,
                    "pid": f"{parsed.batch_id}:{v.row_number}", "d": blob,
                    "h": hashlib.sha256(blob.encode()).hexdigest()})

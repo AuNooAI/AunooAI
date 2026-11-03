@@ -201,8 +201,18 @@ def store_snapshot(conn, *, market_id: int, brand_id: int, source: str,
     A re-read does bump ``last_seen_at`` on the existing row. Without it a
     vendor whose profile never changes looks stale to every freshness check,
     because ``observed_at`` stays at the day we first stored it.
-    Returns True only when a new row was inserted.
+
+    The reading is stored for every market that holds the vendor, not only
+    the one that fetched it (mm_045). Each market's pages read their own
+    rows, so a vendor on two markets (the European exposure management
+    market and the global one) needs the reading on both; the copies carry
+    no run id, because the run belongs to the fetching market.
+    Returns True only when a new row was inserted for ``market_id``.
     """
+    params = {"m": market_id, "b": brand_id, "src": source, "st": snapshot_type,
+              "pid": provider_item_id, "obs": observed_at, "pub": published_at,
+              "d": json.dumps(data, default=str), "h": content_hash(data),
+              "run": run_id}
     row = conn.execute(text("""
         INSERT INTO bw_vendor_snapshots
             (market_id, brand_id, source, snapshot_type, provider_item_id,
@@ -210,13 +220,22 @@ def store_snapshot(conn, *, market_id: int, brand_id: int, source: str,
              last_seen_at)
         VALUES (:m, :b, :src, :st, :pid, COALESCE(:obs, NOW()), :pub,
                 CAST(:d AS JSONB), :h, :run, NOW())
-        ON CONFLICT (source, provider_item_id, content_hash)
+        ON CONFLICT (market_id, source, provider_item_id, content_hash)
             DO UPDATE SET last_seen_at = NOW()
         RETURNING (xmax = 0) AS inserted
-    """), {"m": market_id, "b": brand_id, "src": source, "st": snapshot_type,
-           "pid": provider_item_id, "obs": observed_at, "pub": published_at,
-           "d": json.dumps(data, default=str), "h": content_hash(data),
-           "run": run_id}).first()
+    """), params).first()
+    conn.execute(text("""
+        INSERT INTO bw_vendor_snapshots
+            (market_id, brand_id, source, snapshot_type, provider_item_id,
+             observed_at, published_at, data, content_hash, collection_run_id,
+             last_seen_at)
+        SELECT mb.market_id, :b, :src, :st, :pid, COALESCE(:obs, NOW()), :pub,
+               CAST(:d AS JSONB), :h, NULL, NOW()
+          FROM bw_market_brands mb
+         WHERE mb.brand_id = :b AND mb.market_id <> :m AND mb.role <> 'excluded'
+        ON CONFLICT (market_id, source, provider_item_id, content_hash)
+            DO UPDATE SET last_seen_at = NOW()
+    """), params)
     return bool(row and row[0])
 
 
@@ -355,7 +374,7 @@ def linkedin_url_map(conn, market_id: int) -> Tuple[Dict[str, int], Dict[int, st
                                  AND mb.market_id = :m
         JOIN bw_brands b ON b.id = i.brand_id
         WHERE i.kind = 'linkedin_company_url' AND i.valid_to IS NULL
-          AND mb.collection_enabled AND mb.role <> 'excluded'
+          AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id)) AND mb.role <> 'excluded'
     """), {"m": market_id}).fetchall()
     url_map: Dict[str, int] = {}
     names: Dict[int, str] = {}
@@ -868,7 +887,7 @@ def plan_market_keywords(conn, market_id: int,
                       ORDER BY i.id) AS search_names
         FROM bw_market_brands mb
         JOIN bw_brands b ON b.id = mb.brand_id
-        WHERE mb.market_id = :m AND mb.collection_enabled
+        WHERE mb.market_id = :m AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id))
           AND mb.role <> 'excluded'
         ORDER BY mb.sort_order
     """), {"m": market_id, "search_kind": SEARCH_NAME_KIND}).fetchall()
@@ -1183,7 +1202,7 @@ def crunchbase_url_map(conn, market_id: int) -> Dict[str, int]:
         FROM bw_vendor_identifiers i
         JOIN bw_market_brands mb ON mb.brand_id = i.brand_id AND mb.market_id = :m
         WHERE i.kind = 'crunchbase_url' AND i.valid_to IS NULL
-          AND mb.collection_enabled AND mb.role <> 'excluded'
+          AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id)) AND mb.role <> 'excluded'
     """), {"m": market_id}).fetchall()
     out: Dict[str, int] = {}
     for value, brand_id in rows:
@@ -1208,7 +1227,7 @@ def identifier_url_map(conn, market_id: int, kind: str) -> Dict[str, int]:
         FROM bw_vendor_identifiers i
         JOIN bw_market_brands mb ON mb.brand_id = i.brand_id AND mb.market_id = :m
         WHERE i.kind = :k AND i.valid_to IS NULL
-          AND mb.collection_enabled AND mb.role <> 'excluded'
+          AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id)) AND mb.role <> 'excluded'
     """), {"m": market_id, "k": kind}).fetchall()
     return {value: brand_id for value, brand_id in rows if value}
 
@@ -1531,7 +1550,7 @@ def seed_crunchbase_urls(conn, market_id: int) -> Dict[str, int]:
     rows = conn.execute(text("""
         SELECT mb.brand_id, b.name AS slug FROM bw_market_brands mb
         JOIN bw_brands b ON b.id = mb.brand_id
-        WHERE mb.market_id = :m AND mb.collection_enabled
+        WHERE mb.market_id = :m AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id))
           AND mb.role <> 'excluded'
           AND NOT EXISTS (SELECT 1 FROM bw_vendor_identifiers i
                           WHERE i.brand_id = mb.brand_id

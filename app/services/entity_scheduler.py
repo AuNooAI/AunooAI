@@ -340,7 +340,7 @@ def claim_due(conn, source: str, limit: Optional[int] = None,
         market_join = """
              JOIN bw_market_brands mb
                ON mb.brand_id = p.brand_id AND mb.market_id = :market
-              AND mb.collection_enabled AND mb.role <> 'excluded'"""
+              AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id)) AND mb.role <> 'excluded'"""
     if whole_market:
         due_clause = """(p.consecutive_failures = 0
                         OR p.next_due_at IS NULL OR p.next_due_at <= NOW())"""
