@@ -4109,11 +4109,56 @@ def _v2_bucket_of(dev: Dict[str, Any]) -> str:
     return "moves"
 
 
+def _voice_relevance(row: Dict[str, Any]) -> Optional[float]:
+    """The market relevance score the post check stored on a vendor post,
+    or None when the post has not been read."""
+    check = row.get("review_check")
+    if isinstance(check, str):
+        try:
+            check = json.loads(check)
+        except ValueError:
+            check = None
+    score = ((check or {}).get("relevance") or {}).get("score")
+    try:
+        return float(score) if score is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _limit_voices(rows: List[Dict[str, Any]], per_vendor: Optional[int],
+                  min_relevance: Optional[float]) -> List[Dict[str, Any]]:
+    """Vendor opinion posts cut to a market's limits: those at or above
+    ``min_relevance`` (an unread post stays), then the ``per_vendor`` most
+    relevant from each vendor. Both default to off. Added for the European
+    exposure management market (3 Nov 2026), where 90 vendors posting about
+    the same PHP flaw filled the section with 34 posts in a month."""
+    if min_relevance is not None:
+        rows = [r for r in rows
+                if (_voice_relevance(r) is None or _voice_relevance(r) >= min_relevance)]
+    if not per_vendor:
+        return rows
+    by_vendor: Dict[Any, List[Dict[str, Any]]] = {}
+    for r in rows:
+        vs = r.get("vendors") or []
+        key = vs[0].get("brand_id") if vs else r.get("news_source")
+        by_vendor.setdefault(key, []).append(r)
+    kept = []
+    for group in by_vendor.values():
+        # Most relevant first; among equals, the newest.
+        group.sort(key=lambda r: str(r.get("published") or ""), reverse=True)
+        group.sort(key=lambda r: -(_voice_relevance(r) or 0.0))
+        kept.extend(group[:int(per_vendor)])
+    keep_ids = {id(r) for r in kept}
+    return [r for r in rows if id(r) in keep_ids]
+
+
 def _v2_sections(developments: List[Dict[str, Any]],
                  corpus_rows: List[Dict[str, Any]],
                  discussion: List[Dict[str, Any]],
                  highlights: List[Dict[str, Any]], *,
-                 lead_from_developments: bool = True) -> Dict[str, Any]:
+                 lead_from_developments: bool = True,
+                 voices_per_vendor: Optional[int] = None,
+                 voices_min_relevance: Optional[float] = None) -> Dict[str, Any]:
     """Every development in exactly one place: the lead, or one section.
 
     The lead is the highest-ranked development that is not a hiring count.
@@ -4177,7 +4222,9 @@ def _v2_sections(developments: List[Dict[str, Any]],
     newest = sorted(voices.values(), key=lambda r: str(r.get("published") or ""),
                     reverse=True)
     buckets["social"] = [r for r in newest if r.get("article_class") == "discussion"]
-    buckets["voices"] = [r for r in newest if r.get("article_class") != "discussion"]
+    buckets["voices"] = _limit_voices(
+        [r for r in newest if r.get("article_class") != "discussion"],
+        voices_per_vendor, voices_min_relevance)
     shared = [h for h in (highlights or [])
               if h.get("uri") and h["uri"] not in used and h["uri"] not in voices]
     return {"lead": lead, "buckets": buckets, "highlights": shared[:_V2_HIGHLIGHTS]}
@@ -5521,9 +5568,18 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
             previous_counts = None
     lead_piece = pieces[0] if (pieces and section is None and piece_row is None
                                and _piece_is_fresh(pieces[0])) else None
+    _mcfg = market.get("config") or {}
+    if isinstance(_mcfg, str):
+        try:
+            _mcfg = json.loads(_mcfg)
+        except ValueError:
+            _mcfg = {}
+    _vcfg = _mcfg.get("thought_leadership") or {}
     parts = _v2_sections(developments, rows, assessment.get("discussion") or [],
                          highlights,
-                         lead_from_developments=lead_piece is None and section is None)
+                         lead_from_developments=lead_piece is None and section is None,
+                         voices_per_vendor=_vcfg.get("per_vendor"),
+                         voices_min_relevance=_vcfg.get("min_relevance"))
     buckets = parts["buckets"]
     buckets["analysis"] = [p for p in pieces if lead_piece is None or p["id"] != lead_piece["id"]]
     buckets["wider"] = list(assessment.get("wider") or [])
