@@ -836,9 +836,11 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
     tier_counts = {t: sum(1 for r in rated if r["tier"] == t) for t in TIERS}
     pivoted_n = sum(1 for a in acquired if a["status"] == "pivoted")
     incumbent_n = sum(1 for a in acquired if a["status"] == "incumbent")
-    tier_counts["acquired"] = len(acquired) - pivoted_n - incumbent_n
+    adjacent_n = sum(1 for a in acquired if a["status"] == "adjacent")
+    tier_counts["acquired"] = len(acquired) - pivoted_n - incumbent_n - adjacent_n
     tier_counts["pivoted"] = pivoted_n
     tier_counts["incumbent"] = incumbent_n
+    tier_counts["adjacent"] = adjacent_n
     try:
         hints = [h for h in acquisition_hints(conn, int(market["id"]))
                  if h["brand_id"] not in out_of_cohort]
@@ -865,10 +867,14 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
                     "hiring_bar": hiring_bar, "min_open_roles": int(min_roles),
                     "funded_days": int((markers_cfg.get("funded") or {}).get("days") or 365)},
         "acquisition_hints": hints,
-        "counts": {"eligible": len(eligible), "rated": len(rated),
+        # Eligible means could be placed: a vendor listed beside the map
+        # (acquired, adjacent, an unplaced incumbent) is not in the "of N".
+        "counts": {"eligible": sum(1 for b in eligible if b not in out_of_cohort),
+                   "rated": len(rated),
                    "not_rated": len(not_rated),
-                   "acquired": len(acquired) - pivoted_n - incumbent_n,
+                   "acquired": len(acquired) - pivoted_n - incumbent_n - adjacent_n,
                    "pivoted": pivoted_n, "incumbent": incumbent_n,
+                   "adjacent": adjacent_n,
                    "innovating": sum(1 for r in rated if r["innovating"]),
                    "hiring": len(hiring_list), "funded": len(funded_list)},
         "what_it_is_not": WHAT_IT_IS_NOT,
