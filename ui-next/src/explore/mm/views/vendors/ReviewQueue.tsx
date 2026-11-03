@@ -1,9 +1,6 @@
 import { useState } from 'react';
 import { Button, Chip, EmptyState, Panel, Skeleton, Stack, Text, TextField } from '@aunoo/ui';
-import {
-  addListingRequest, autoCloseReviewTasks, closeReviewTask, decideListingRequest, decideRegistryMatch, fixReviewTask,
-  type ReviewTask,
-} from '@monolith/marketMonitorApi';
+import { autoCloseReviewTasks, closeReviewTask, fixReviewTask, type ReviewTask } from '@monolith/marketMonitorApi';
 import { errorText } from '../../../../shell';
 import type { MmContext } from '../../context';
 import { LinkButton } from '../../shared/SortTable';
@@ -67,22 +64,6 @@ export function ReviewQueue({ ctx, tasks, onChanged }: { ctx: MmContext; tasks: 
                     </Text>
                   </Stack>
                   <Stack direction="row" gap="sm">
-                    {t.kind === 'listing_request' && typeof t.source_ref?.request_id === 'number' && (
-                      <>
-                        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(async () => {
-                          const r = await addListingRequest(marketId, t.source_ref.request_id as number);
-                          return `${t.message.split(': ').slice(1).join(': ') || 'Listing'} ${r.created ? 'added' : 'updated'}${r.warnings.length ? ` (${r.warnings.join('; ')})` : ''}.`;
-                        })}>Add to registry</Button>
-                        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(async () => void (await decideListingRequest(marketId, t.source_ref.request_id as number, 'declined')))}>Decline</Button>
-                        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(async () => void (await decideListingRequest(marketId, t.source_ref.request_id as number, 'duplicate')))}>Duplicate</Button>
-                      </>
-                    )}
-                    {t.kind === 'registry_match' && t.source_ref?.spec != null && (
-                      <>
-                        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(async () => void (await decideRegistryMatch(marketId, t.id, 'attach')))}>Same company: attach</Button>
-                        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(async () => void (await decideRegistryMatch(marketId, t.id, 'new')))}>Different company: list separately</Button>
-                      </>
-                    )}
                     {t.target_field && (
                       <Button variant="secondary" size="sm" onClick={() => setFixing(fixing?.id === t.id ? null : { id: t.id, value: t.current_value ?? '', source: '' })}>Correct it</Button>
                     )}

@@ -302,21 +302,8 @@ TOOLS: dict[str, ToolSpec] = {
             "market_id": {"type": "integer"},
             "role": {"type": "string", "description": "vendor, watch or excluded (default: all but excluded)"},
             "collecting_only": {"type": "boolean", "default": False},
-            "tags": {"type": "array", "items": {"type": "string"},
-                     "description": "Registry markets only: tag slugs, all must match (an area slug matches its capabilities)"},
-            "region": {"type": "string", "description": "Registry markets only: Europe, North America, Israel, Asia-Pacific or Other"},
-            "country": {"type": "string", "description": "Registry markets only: HQ country"},
         },
         timeout=60.0,
-    ),
-    "list_investors": ToolSpec(
-        name="list_investors",
-        description="Public investors in the Cybersecurity Vendor Registry and the vendors each backs (which ones it led a round in). Investors come from the old cyberfuturists.com list and Crunchbase.",
-        properties={
-            "market": {"type": "string", "description": "Registry market name (default: the registry)"},
-            "min_vendors": {"type": "integer", "default": 1},
-        },
-        timeout=30.0,
     ),
     "get_market_analysis": ToolSpec(
         name="get_market_analysis",
@@ -473,9 +460,7 @@ async def list_capabilities(ctx=None) -> dict[str, Any]:
                         "ORDER BY is_primary DESC, display_name")).fetchall()]
             if is_module_enabled("market_monitor"):
                 out["markets"] = [r[0] for r in conn.execute(_t(
-                    # A registry is a list-only market: never enabled, still queryable.
-                    "SELECT name FROM bw_markets WHERE enabled = true "
-                    "OR config->>'kind' = 'registry' ORDER BY name")).fetchall()]
+                    "SELECT name FROM bw_markets WHERE enabled = true ORDER BY name")).fetchall()]
         finally:
             conn.close()
     except Exception:  # noqa: BLE001 - the capability list stands without the names

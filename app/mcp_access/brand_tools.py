@@ -231,25 +231,12 @@ async def list_markets(ctx=None) -> dict[str, Any]:
 
 
 async def get_market_vendors(ctx=None, market: str | None = None, market_id: int | None = None,
-                             role: str | None = None, collecting_only: bool = False,
-                             tags: list[str] | None = None, region: str | None = None,
-                             country: str | None = None) -> dict[str, Any]:
+                             role: str | None = None, collecting_only: bool = False) -> dict[str, Any]:
     _module_on("market_monitor")
     from app.routes.market_monitor_routes import list_vendors
-    from app.services import registry as _reg
     conn = _conn()
     try:
         mid = _market_id(conn, market, market_id)
-        if _reg.load_registry(conn, mid, public_only=False):
-            # A registry returns its public allow-list, never the raw baseline.
-            res = _reg.directory(conn, mid, tags=list(tags or [])[:10], region=region, country=country,
-                                 logo_base=f"/api/market-monitor/markets/{mid}/registry/logos")
-            return {"market_id": mid, "vendors": _plain(res["data"]),
-                    "total": res["meta"]["pagination"]["total"],
-                    "note": ("Registry: a list of vendors, not a monitored market. Tags come from the "
-                             "vendor's category on its source market (source_map), its description "
-                             "(keyword), the vendor (vendor) or an analyst. `tracked_at` names the "
-                             "sites that cover a vendor in depth.")}
     finally:
         conn.close()
     if role not in (None, "vendor", "watch", "excluded"):
@@ -289,26 +276,6 @@ async def get_market_vendors(ctx=None, market: str | None = None, market_id: int
                  "independent and are left out of vendor counts. The funding analysis "
                  "(get_market_analysis name=funding, `raised`) already applies this."),
     }
-
-
-async def list_investors(ctx=None, market: str | None = None, min_vendors: int = 1) -> dict[str, Any]:
-    _module_on("market_monitor")
-    from app.services import registry as _reg
-    conn = _conn()
-    try:
-        if market:
-            mid = _market_id(conn, market, None)
-        else:
-            mid = conn.execute(text("SELECT id FROM bw_markets WHERE config->>'kind' = 'registry' "
-                                    "ORDER BY id LIMIT 1")).scalar()
-        if not mid or not _reg.load_registry(conn, mid, public_only=False):
-            raise ToolError("list_investors needs a registry market")
-        rows = [r for r in _reg.investors_public(conn, mid)["data"]
-                if len(r["vendors"]) >= max(1, int(min_vendors or 1))]
-        return {"market_id": mid, "investors": _plain(rows), "total": len(rows),
-                "note": "`vendors` are vendor slugs; `led` lists the ones where it led a round."}
-    finally:
-        conn.close()
 
 
 async def get_market_analysis(ctx=None, market: str | None = None, market_id: int | None = None,
@@ -517,7 +484,6 @@ HANDLERS = {
     "get_brand_alerts": get_brand_alerts,
     "list_markets": list_markets,
     "get_market_vendors": get_market_vendors,
-    "list_investors": list_investors,
     "get_market_analysis": get_market_analysis,
     "get_market_top_voices": get_market_top_voices,
     "get_market_horizon": get_market_horizon,

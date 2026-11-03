@@ -1795,40 +1795,6 @@ export async function closeReviewTask(
     }), 'Could not close the task');
 }
 
-/** Registry (config.kind = 'registry'): approve a listing request. */
-export async function addListingRequest(
-  marketId: number, requestId: number,
-): Promise<{ ok: boolean; brand_id: number; created: boolean; warnings: string[] }> {
-  return jsonOrThrow(
-    await fetch(`${BASE}/markets/${marketId}/listing-requests/${requestId}/add`, {
-      method: 'POST', credentials: 'include',
-    }), 'Could not add the listing');
-}
-
-/** Registry: decline a listing request, or mark it a duplicate. */
-export async function decideListingRequest(
-  marketId: number, requestId: number, status: 'declined' | 'duplicate',
-): Promise<{ ok: boolean; status: string }> {
-  return jsonOrThrow(
-    await fetch(`${BASE}/markets/${marketId}/listing-requests/${requestId}/decide`, {
-      method: 'POST', credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    }), 'Could not record the decision');
-}
-
-/** Registry: settle a same-name match the sync would not decide. */
-export async function decideRegistryMatch(
-  marketId: number, taskId: number, action: 'attach' | 'new',
-): Promise<{ ok: boolean; brand_id: number; created: boolean }> {
-  return jsonOrThrow(
-    await fetch(`${BASE}/markets/${marketId}/registry-match/${taskId}`, {
-      method: 'POST', credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action }),
-    }), 'Could not settle the match');
-}
-
 export async function autoCloseReviewTasks(
   marketId: number, dryRun = false,
 ): Promise<{ checked: number; closed: number; dry_run: boolean;
