@@ -404,7 +404,10 @@ async def tick() -> Dict[str, Any]:
         markets = conn.execute(text(
             # config is read by the foresight refresh (topic and profile);
             # without it that step found no topic and never ran.
-            "SELECT id, name, config FROM bw_markets WHERE enabled = TRUE ORDER BY id"
+            # A registry (config.kind = 'registry') is a list only: nothing is
+            # collected for it even if someone switches it on.
+            "SELECT id, name, config FROM bw_markets WHERE enabled = TRUE "
+            "AND COALESCE(config->>'kind', '') <> 'registry' ORDER BY id"
         )).mappings().all()
         now = datetime.now(timezone.utc)
         for market in markets:

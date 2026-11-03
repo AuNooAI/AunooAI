@@ -311,6 +311,13 @@ PUBLIC_MARKET_ROUTES = {
     # Front-page forms: honeypot field, then a rate limit on the writer.
     "/api/market-monitor/markets/{market_id}/trial-request",
     "/api/market-monitor/markets/{market_id}/vendor-request",
+    # Cyberfuturists registry: public JSON and the listing form (404 unless the
+    # market is a public registry).
+    "/api/market-monitor/markets/{market_id}/registry/directory.json",
+    "/api/market-monitor/markets/{market_id}/registry/tags.json",
+    "/api/market-monitor/markets/{market_id}/registry/investors.json",
+    "/api/market-monitor/markets/{market_id}/registry/logos/{slug}.png",
+    "/api/market-monitor/markets/{market_id}/registry/submit",
     "/api/market-monitor/markets/{market_id}/news-tip",
     "/api/market-monitor/markets/{market_id}/inquiry/checkout",
     "/api/market-monitor/markets/{market_id}/subscribe/checkout",

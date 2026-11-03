@@ -632,7 +632,13 @@ async def add_vendor(market_id: int, payload: AddVendor,
     def _work():
         conn = _conn()
         try:
-            _load_market(conn, market_id)
+            market = _load_market(conn, market_id)
+            from app.services.registry import is_registry
+            if is_registry(market):
+                # This route creates brands with collection switched on; a
+                # registry's vendors come in through the sync and the form.
+                raise HTTPException(409, "This market is a registry: add vendors through "
+                                         "the registry sync or a listing request")
             brand_id = conn.execute(text("""
                 SELECT id FROM bw_brands WHERE display_name = :n
             """), {"n": name}).scalar()
@@ -1289,6 +1295,10 @@ async def market_feed(
         conn = _conn()
         try:
             market = _load_market(conn, market_id)
+            from app.services.registry import is_registry as _is_registry
+            if _is_registry(market):
+                # A registry is published only as JSON (market_registry_routes).
+                raise HTTPException(status_code=404, detail="Market not found")
             signed = _feed_signed(market_id, exp, token)
             if not (market.get("is_public") or session or signed):
                 raise HTTPException(status_code=404, detail="Market not found")
@@ -1344,6 +1354,10 @@ async def market_feed_json(
         conn = _conn()
         try:
             market = _load_market(conn, market_id)
+            from app.services.registry import is_registry as _is_registry
+            if _is_registry(market):
+                # A registry is published only as JSON (market_registry_routes).
+                raise HTTPException(status_code=404, detail="Market not found")
             signed = _feed_signed(market_id, exp, token)
             if not (market.get("is_public") or session or signed):
                 raise HTTPException(status_code=404, detail="Market not found")
@@ -1497,6 +1511,10 @@ async def market_report(
         conn = _conn()
         try:
             market = _load_market(conn, market_id)
+            from app.services.registry import is_registry as _is_registry
+            if _is_registry(market):
+                # A registry is published only as JSON (market_registry_routes).
+                raise HTTPException(status_code=404, detail="Market not found")
             # A paying subscriber's key opens the full dataset without a
             # session. It is looked up by hash and dies with the Stripe
             # subscription, on the next request.
@@ -4565,3 +4583,6 @@ router.include_router(_subscription_router, prefix="")
 from app.routes.market_audience_routes import router as _audience_router  # noqa: E402
 
 router.include_router(_audience_router, prefix="")
+from app.routes.market_registry_routes import router as _registry_router  # noqa: E402
+
+router.include_router(_registry_router, prefix="")
