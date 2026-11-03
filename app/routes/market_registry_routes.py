@@ -52,7 +52,8 @@ async def registry_directory(market_id: int, request: Request,
                              region: Optional[str] = Query(None, max_length=40),
                              country: Optional[str] = Query(None, max_length=60),
                              q: Optional[str] = Query(None, max_length=100)):
-    logo_base = f"/api/market-monitor/markets/{market_id}/registry/logos"
+    # Absolute, because the landing page that reads this is on another host.
+    logo_base = f"{inq.base_url(request)}/api/market-monitor/markets/{market_id}/registry/logos"
 
     def _work():
         c = inq.conn()
