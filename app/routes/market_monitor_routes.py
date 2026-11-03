@@ -1643,6 +1643,12 @@ def _notify_trial_request(market: Dict[str, Any], row_id: int, name: str,
         return False
 
 
+def _client_ip(request: Request) -> Optional[str]:
+    """The reader's address for the per-IP limits (see market_inquiry.client_ip)."""
+    from app.services.market_inquiry import client_ip
+    return client_ip(request)
+
+
 @router.post("/markets/{market_id}/trial-request", status_code=201)
 async def market_trial_request(market_id: int, body: TrialRequest, request: Request):
     """A reader of the shared report asks for a trial.
@@ -1657,9 +1663,7 @@ async def market_trial_request(market_id: int, body: TrialRequest, request: Requ
     if not name or not _TRIAL_EMAIL_RE.match(email):
         raise HTTPException(status_code=422,
                             detail="A name and a valid email address are required")
-    forwarded = request.headers.get("x-forwarded-for", "")
-    ip = (forwarded.split(",")[0].strip() if forwarded
-          else (request.client.host if request.client else None)) or None
+    ip = _client_ip(request)
     agent = (request.headers.get("user-agent") or "")[:400]
 
     def _work():
@@ -1746,9 +1750,7 @@ async def market_vendor_request(market_id: int, body: VendorRequest, request: Re
     if not company or not _TRIAL_EMAIL_RE.match(email):
         raise HTTPException(status_code=422,
                             detail="A company name and a valid email address are required")
-    forwarded = request.headers.get("x-forwarded-for", "")
-    ip = (forwarded.split(",")[0].strip() if forwarded
-          else (request.client.host if request.client else None)) or None
+    ip = _client_ip(request)
     agent = (request.headers.get("user-agent") or "")[:400]
 
     def _work():
@@ -1807,9 +1809,7 @@ async def market_contact_request(market_id: int, body: ContactRequest, request: 
     if not name or not mc.EMAIL_RE.match(email):
         raise HTTPException(status_code=422,
                             detail="A name and a valid email address are required")
-    forwarded = request.headers.get("x-forwarded-for", "")
-    ip = (forwarded.split(",")[0].strip() if forwarded
-          else (request.client.host if request.client else None)) or None
+    ip = _client_ip(request)
     agent = request.headers.get("user-agent") or ""
 
     def _work():
@@ -1877,9 +1877,7 @@ async def market_news_tip(market_id: int, body: NewsTip, request: Request):
         raise HTTPException(status_code=422, detail="A link starting with http:// or https:// is required")
     if email and not _TRIAL_EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="That email address does not look right")
-    forwarded = request.headers.get("x-forwarded-for", "")
-    ip = (forwarded.split(",")[0].strip() if forwarded
-          else (request.client.host if request.client else None)) or None
+    ip = _client_ip(request)
     agent = (request.headers.get("user-agent") or "")[:400]
 
     def _work():

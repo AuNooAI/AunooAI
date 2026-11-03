@@ -102,9 +102,14 @@ def load_market(c, market_id: int, *, public_only: bool = True) -> Optional[Dict
 
 
 def client_ip(request: Request) -> Optional[str]:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return ((forwarded.split(",")[0].strip() if forwarded
-             else (request.client.host if request.client else None)) or None)
+    """The reader's address, as nginx saw it.
+
+    nginx sets X-Real-IP to the connecting address on every site. The first
+    X-Forwarded-For entry is not used: nginx appends to whatever the client
+    sent, so a client could put any address there and reset the per-IP limits.
+    """
+    real = (request.headers.get("x-real-ip") or "").strip()
+    return real or (request.client.host if request.client else None) or None
 
 
 def user_agent(request: Request) -> str:
