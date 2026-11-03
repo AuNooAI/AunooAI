@@ -4704,7 +4704,8 @@ def _v2_research(items: List[Dict[str, Any]], logos: Optional[Dict[str, str]] = 
             f'<a href="{esc(v["uri"])}">{_mark(logos, v["vendor"], 16)}{esc(v["vendor"])}'
             + (f' ({esc(v["position"])})' if v.get("position") else "") + "</a>"
             for v in citers)
-        out.append('<div class="n-social v2-rs">'
+        # The words are the report's own title: a publisher's text.
+        out.append('<div class="n-social v2-rs" data-src="publisher">'
                    f'<div class="n-social-meta">{esc(meta)}</div>'
                    f'<p class="n-quote"><a href="{esc(g["uri"])}">{esc(_clip(g["label"], 160))}</a></p>'
                    f'<p class="v2-rs-cited">{lead_word} {vendors}</p></div>')
@@ -4714,7 +4715,9 @@ def _v2_research(items: List[Dict[str, Any]], logos: Optional[Dict[str, str]] = 
         headline = r.get("title") or r["uri"]
         when = _day(r.get("published")) if r.get("published") else ""
         meta = " · ".join(x for x in (r.get("firm"), r.get("research_kind"), when) if x)
-        out.append('<div class="n-social">'
+        # The analyst firm's own headline: a publisher's text. Unmarked, the
+        # daily lint failed it (ctem, 3 Nov 2026).
+        out.append('<div class="n-social" data-src="publisher">'
                    f'<div class="n-social-meta">{esc(meta)}</div>'
                    f'<p class="n-quote"><a href="{esc(r["uri"])}">{esc(_clip(headline, 220))}</a></p>'
                    "</div>")
