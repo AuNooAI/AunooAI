@@ -2,8 +2,9 @@
 
 - **Date:** 2026-11-03. This version follows the second Goldfish review
   (`docs/egm-review/CYBERFUTURISTS_REGISTRY_SPEC/round2/`), mainly its stage 8 recommendations.
-- **Status:** Built on bugfixing on 2026-11-03 as registry market 2779, not yet public. Section 15
-  lists where the build differs from this document.
+- **Status:** Built on 2026-11-03 as its own site, `cyberfuturists.aunoo.ai` (registry market 1),
+  not yet public. Section 15 lists where the build differs from this document, including that it
+  is not on bugfixing as 4.1 proposed.
 - **Decision owner:** Oliver Rochford.
 - **Scope:** The backend and data behind the new cyberfuturists.com landing page: an international
   master list of cybersecurity vendors, tagged by what they do, and the investors that back them.
@@ -610,8 +611,17 @@ After phase 3 the list can be checked on the signed-in Market Monitor tab. Setti
 
 ## 15. As built (2026-11-03)
 
-Built on bugfixing as market 2779, "Cybersecurity Vendor Registry". The open questions in
-section 14 were taken at their stated assumptions, except Q4, which the DNS answered.
+The registry runs on its own site, as Oliver intended: `cyberfuturists.aunoo.ai`, app port
+10033, database `cyberfuturists`, service `cyberfuturists.aunoo.ai.service`, Market Monitor as
+the only module, paid-read budget 0. "Cybersecurity Vendor Registry" is market 1 there. It was
+first built on bugfixing as market 2779, then moved the same day; bugfixing keeps the code (the
+registry is generic) but none of the data. The open questions in section 14 were taken at their
+stated assumptions, except Q4, which the DNS answered.
+
+**Where it runs, instead of 4.1.** All three source sites, bugfixing included, are read through
+the read-only role `registry_reader` (`REGISTRY_AISOCNEWS_DSN`, `REGISTRY_AISECURITY_DSN`,
+`REGISTRY_CTEM_DSN` in the registry site's `.env`). Every vendor is a new, switched-off brand on
+the registry's own database, with its logo copied from its source site.
 
 **Where the build differs from the sections above:**
 
@@ -638,21 +648,24 @@ section 14 were taken at their stated assumptions, except Q4, which the DNS answ
   analyst removes stays removed.
 - **Lead investors.** Crunchbase lists every investor as a lead for 40 of 117 vendors with a
   funding record. Where the two lists are identical, no link is marked `lead`.
+- **Analyst decisions in code.** The tags, countries and Group Unit types set by hand on the first
+  import are kept in `scripts/registry_sync.py` (`ANALYST_TAGS`, `ANALYST_COUNTRIES`,
+  `GROUP_UNITS`), so a rebuild reproduces them.
 - **Counts.** 302 candidates became 285 companies. Binalyze and Sekoia merged with their
   aisocnews.com entries through their LinkedIn pages, which section 2.1 had counted as separate.
 
-**First import:** 285 vendors (163 new registry-only brands, 122 existing brands), 805 investors
-(70 public, from the old site), 962 investor links, 274 logos. No collection runs, no new brand
+**First import:** 285 vendors, 805 investors (70 public, from the old site), 962 investor links,
+275 logos. No collection runs, no new brand
 switched on. Six old-site vendors with no keyword match were tagged by hand. Red Hot Cyber, an
 Italian security community rather than a vendor, waits in the review queue.
 
 **Not done:**
 
 - The weekly cron entry, `/etc/cron.d/aunoo-cyberfuturists-registry`, running
-  `scripts/registry_sync.py --market 2779 --apply` on Mondays at 05:00 as orochford. Auto mode
-  blocked writing it.
-- Publishing: `UPDATE bw_markets SET is_public = TRUE WHERE id = 2779`. Until then every public
-  endpoint returns 404.
+  `scripts/registry_sync.py --market 1 --apply` from `/home/orochford/tenants/cyberfuturists.aunoo.ai`
+  on Mondays at 05:00 as orochford.
+- Publishing: `UPDATE bw_markets SET is_public = TRUE WHERE id = 1` on the `cyberfuturists`
+  database. Until then every public endpoint returns 404.
 - DNS for `registry.cyberfuturists.com`, then the nginx steps in the site file.
 - An investor admin screen. The routes exist (`GET .../registry/admin/investors`,
   `PUT /investors/{id}`, `POST /investors/{id}/merge`); the UI does not use them yet.

@@ -6,9 +6,10 @@
     python scripts/registry_sync.py --market 2779 --old-site /home/orochford/tenants/db_cluster-09-07-2026@03-47-07.backup.gz --apply
     python scripts/registry_sync.py --market 2779 --load-tags-only --apply
 
-Sources: aisocnews.com (market 2 on this database), aisecwire.com and CTEM Europe
-(market 1 on the aisecurity and ctem databases, read through REGISTRY_*_DSN), and
-once, the old cyberfuturists.com backup. Each run is one transaction: a failure
+Sources: aisocnews.com (market 2 on bugfixing's database), aisecwire.com and CTEM
+Europe (market 1 on the aisecurity and ctem databases), each read through a
+read-only REGISTRY_*_DSN, and once, the old cyberfuturists.com backup. The
+registry runs on its own site, cyberfuturists.aunoo.ai. Each run is one transaction: a failure
 changes nothing. Only empty fields of an existing listing are filled.
 """
 import argparse
@@ -90,6 +91,23 @@ CATEGORY_TAGS = {
 TRACKED = {"aisocnews": {"site": "aisocnews.com", "url": "https://aisocnews.com"},
            "aisecwire": {"site": "aisecwire.com", "url": "https://aisecwire.com"}}
 OLD_SITE_SKIP = {"ericsson enterprise", "ericsson"}
+SOURCES = (("aisocnews", "REGISTRY_AISOCNEWS_DSN", 2),
+           ("aisecwire", "REGISTRY_AISECURITY_DSN", 1),
+           ("ctem", "REGISTRY_CTEM_DSN", 1))
+
+# Analyst decisions made on the first import (3 Nov 2026), applied only where the
+# listing has no capability tag or no country, so a later edit wins.
+ANALYST_TAGS = {
+    "A-Irene - Cybersec, Anomaly Detection": ["security-operations"],
+    "Cymph": ["soc-automation"],
+    "HarfangLab": ["endpoint-security", "xdr"],
+    "Keepnet": ["training-cyber-ranges", "email-security"],
+    "Nord Security": ["zero-trust-sase", "iam"],
+    "Tines": ["soc-automation"],
+}
+ANALYST_COUNTRIES = {"Hornetsecurity": "Germany", "Thales Cyber Solutions": "France",
+                     "Nord Security": "Lithuania"}
+GROUP_UNITS = {"Thales Cyber Solutions", "Rohde & Schwarz Cybersecurity"}
 INVESTOR_FIXES = {"startup wiuse guys": "Startup Wise Guys", "dts global": "DST Global"}
 INVESTOR_SAME = {"sequoia": "Sequoia Capital", "a16z": "Andreessen Horowitz"}
 
@@ -249,8 +267,6 @@ def merge(into, other):
     into["company_type"] = into.get("company_type") or other.get("company_type")
     into["investors"] += other["investors"]
     into["sources"].append(other["source"])
-    if other["source"] == "aisocnews" and other.get("source_brand_id"):
-        into["local_brand_id"] = other["source_brand_id"]
     if other.get("old_request"):
         into["old_request"] = other["old_request"]
     if other["status"] == "acquired":
@@ -283,13 +299,13 @@ def main():
             return 0
         tags = reg.tag_index(conn)
 
-        cands = market_candidates(conn, "aisocnews", 2)
-        for source, env in (("aisecwire", "REGISTRY_AISECURITY_DSN"), ("ctem", "REGISTRY_CTEM_DSN")):
+        cands = []
+        for source, env, source_market in SOURCES:
             dsn = os.environ.get(env)
             if not dsn:
                 sys.exit(f"{env} is not set")
             with create_engine(dsn, pool_pre_ping=True).connect() as rc:
-                cands += market_candidates(rc, source, 1)
+                cands += market_candidates(rc, source, source_market)
         old_investors = []
         if args.old_site:
             oc, old_investors = old_site_candidates(args.old_site)
@@ -314,7 +330,6 @@ def main():
                 merge(hit, c)
                 continue
             c["sources"] = [c["source"]]
-            c["local_brand_id"] = c["source_brand_id"] if c["source"] == "aisocnews" else None
             merged.append(c)
             if dom:
                 by_dom[dom] = c
@@ -325,11 +340,17 @@ def main():
         stats = {"created": 0, "updated": 0, "held_for_review": 0, "untagged": 0, "warnings": 0}
         listed_ids, new_without_logo = set(), []
         for c in merged:
-            brand_id, how = c["local_brand_id"], "local" if c["local_brand_id"] else None
-            if not brand_id:
-                brand_id, how = reg.find_brand(conn, website=c.get("website"), linkedin_url=c.get("linkedin_url"),
-                                               name=c["name"])
+            brand_id, how = reg.find_brand(conn, website=c.get("website"), linkedin_url=c.get("linkedin_url"),
+                                           name=c["name"])
+            if c["name"] in GROUP_UNITS:
+                c["company_type"] = "group-unit"
+            if not c.get("hq_country") and c["name"] in ANALYST_COUNTRIES:
+                c["hq_country"] = ANALYST_COUNTRIES[c["name"]]
             tag_list = build_tags(c, tags)
+            if c["name"] in ANALYST_TAGS and not any(
+                    tags[t["slug"]]["facet"] == "capability" for t in tag_list if t["slug"] in tags):
+                tag_list = [{"slug": s, "source": "analyst", "primary": i == 0}
+                            for i, s in enumerate(ANALYST_TAGS[c["name"]])] + tag_list
             spec = {
                 "display_name": c["name"], "website": c.get("website"), "linkedin_url": c.get("linkedin_url"),
                 "crunchbase_url": c.get("crunchbase_url"), "hq_country": c.get("hq_country"),
