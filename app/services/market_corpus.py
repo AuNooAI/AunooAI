@@ -149,6 +149,7 @@ DEFAULT_CONTEXT_TERMS: List[str] = [
 # from another topic whose only matched phrase is one of these is kept only
 # when its text also carries cyber vocabulary. Articles collected for the
 # market's own topic are not affected: the topic's relevance check has read them.
+# Neither are vendors' own posts (Brand Watch topics, vendor LinkedIn).
 AMBIGUOUS_CONTEXT_TERMS = frozenset({"security operations"})
 _CYBER_CONTEXT = re.compile(
     r"(cyber|\bSOC\b|\bSIEM|\bSOAR\b|\bXDR\b|\bEDR\b|\bMDR\b|malware|ransomware|"
@@ -973,7 +974,7 @@ def scan(conn, market_id: int, *,
         params["since"] = _iso_days_ago(days)
 
     rows = conn.execute(text(f"""
-        SELECT a.uri, a.title, a.summary, a.topic, a.news_source,
+        SELECT a.uri, a.title, a.summary, a.topic, a.news_source, a.bias_source,
                COALESCE(a.publication_date, a.submission_date) AS published
         FROM articles a
         WHERE {' AND '.join(where)}
@@ -1005,7 +1006,10 @@ def scan(conn, market_id: int, *,
             below += 1
             continue
         origin = "collected" if (topic and row["topic"] == topic) else "corpus"
-        if origin == "corpus" and needs_cyber_context(terms_hit, content):
+        # A vendor's own post is about the vendor whatever words it uses.
+        own_post = (row["bias_source"] == "vendor:linkedin"
+                    or (row["topic"] or "").endswith(" - Brand Watch"))
+        if origin == "corpus" and not own_post and needs_cyber_context(terms_hit, content):
             excluded += 1
             continue
         matched += 1
