@@ -4610,7 +4610,7 @@ def _v2_investor_network(market: Dict[str, Any]) -> str:
             f'<p class="v2-subline">The investors behind the vendors on this page, and where the same money '
             f'sits behind competing products. From the Cyberfuturists investor database.</p>'
             f'<iframe src="{CF_SITE}/embed/investor-network?market={q}" title="Investor network: {esc(name)}" '
-            f'loading="lazy" style="display:block;width:100%;height:820px;border:0;border-radius:8px"></iframe>'
+            f'loading="lazy" style="display:block;width:100%;height:740px;border:0;border-radius:8px"></iframe>'
             f'</section>')
 
 
