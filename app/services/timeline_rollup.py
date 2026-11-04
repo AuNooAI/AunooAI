@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import time
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
@@ -34,6 +35,24 @@ MIN_EVENTS_FOR_ROLLUP = 3
 #: sources) rather than a development in the scope.
 COLLECTION_EVENT_TYPES = frozenset({"volume_spike", "source_shift"})
 STATE_DOC_STALE_DAYS = 8
+
+# A sentence that reports how many articles we collected. Collection grows as
+# we add vendors and sources, so these figures are not a market trend, and a
+# summary built on them reads our own growth as the market's (4 Nov 2026:
+# "coverage rising to 777 articles on October 1" was a back-fill).
+_VOLUME_SENTENCE = re.compile(
+    r"coverage volume|7-day average|\b\d[\d,.]* (?:articles|posts|recorded events)\b"
+    r"|coverage (?:rose|rising|fell|falling|spiked|jumped|grew|increased|declined)"
+    r"|volume spikes?", re.I)
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
+
+
+def strip_volume_sentences(text_in: Optional[str]) -> str:
+    """Drop the sentences of a summary that report article counts."""
+    if not text_in:
+        return text_in or ""
+    kept = [s for s in _SENTENCE_SPLIT.split(text_in.strip()) if not _VOLUME_SENTENCE.search(s)]
+    return " ".join(kept)
 
 
 # ---------------------------------------------------------------------------
@@ -179,7 +198,7 @@ def generate_weekly_rollup(conn, scope_type: str, scope_id: str, week_start: dat
     rollup_id = _insert_rollup(
         conn, scope_type, scope_id, "weekly_rollup",
         summary.get("title", f"Week of {week_start.isoformat()}"),
-        summary.get("description", ""),
+        strip_volume_sentences(summary.get("description", "")),
         "medium",
         {"key_developments": summary.get("key_developments", []),
          "overall_trend": None,
@@ -238,7 +257,7 @@ def generate_monthly_rollup(conn, scope_type: str, scope_id: str, month_start: d
     rollup_id = _insert_rollup(
         conn, scope_type, scope_id, "monthly_rollup",
         summary.get("title", f"{month_start.strftime('%B %Y')} summary"),
-        summary.get("description", ""),
+        strip_volume_sentences(summary.get("description", "")),
         "medium",
         {"key_developments": summary.get("key_developments", []),
          "overall_trend": None,
@@ -277,8 +296,9 @@ def refresh_state_doc(conn, scope_type: str, scope_id: str) -> Optional[dict]:
     monthly = _fetch_events(conn, scope_type, scope_id, "monthly", limit=3, exclude_stale=False)
     weekly = _fetch_events(conn, scope_type, scope_id, "weekly", limit=4)
     notes = _fetch_events(conn, scope_type, scope_id, "permanent", limit=10, exclude_stale=False)
-    daily = [] if (monthly or weekly) else _fetch_events(
+    daily = [] if (monthly or weekly) else [e for e in _fetch_events(
         conn, scope_type, scope_id, "daily", limit=15, exclude_superseded=True)
+        if e.get("event_type") not in COLLECTION_EVENT_TYPES]
     if not monthly and not weekly and not notes and not daily:
         return None
 
@@ -298,11 +318,11 @@ def refresh_state_doc(conn, scope_type: str, scope_id: str) -> Optional[dict]:
         return f" (entities: {names})" if names else ""
     if monthly:
         parts.append("Monthly rollups:\n" + "\n".join(
-            f"- {m['event_date']}: {m['title']} — {(m['description'] or '')[:400]}{_ents(m)}"
+            f"- {m['event_date']}: {m['title']} — {strip_volume_sentences(m['description'])[:400]}{_ents(m)}"
             for m in monthly))
     if weekly:
         parts.append("Weekly rollups:\n" + "\n".join(
-            f"- W/E {w['event_date']}: {w['title']} — {(w['description'] or '')[:250]}{_ents(w)}"
+            f"- W/E {w['event_date']}: {w['title']} — {strip_volume_sentences(w['description'])[:250]}{_ents(w)}"
             for w in weekly))
     if daily:
         parts.append("Recent events:\n" + _format_events_for_llm(daily))
@@ -333,12 +353,16 @@ def refresh_state_doc(conn, scope_type: str, scope_id: str) -> Optional[dict]:
         "- \"summary\": the paragraph\n"
         "- \"key_entities\": 5-10 most prominent entity names\n"
         "- \"current_trend\": one of \"escalating\", \"stable\", \"de-escalating\", \"emerging\", \"mixed\" — "
-        "this is the direction of coverage volume versus the prior period, "
-        "not a judgment of how bad things are"
+        "the direction of the storyline itself (more or fewer developments, "
+        "launches, incidents), not a judgment of how bad things are. "
+        "Do not report article or post counts, or say coverage rose or fell: "
+        "those figures grow whenever we add sources and vendors, so they "
+        "describe our collection, not the market."
     )
     summary = _llm_json(prompt)
     if not summary or not summary.get("summary"):
         return None
+    summary["summary"] = strip_volume_sentences(summary["summary"])
 
     n_events = conn.execute(text(
         "SELECT COUNT(*) FROM timeline_events WHERE scope_type = :st AND scope_id = :sid"),

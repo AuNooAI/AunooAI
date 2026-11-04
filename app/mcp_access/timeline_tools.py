@@ -45,6 +45,7 @@ MAX_ARTICLE_LOOKUP = 60
 DAILY_DESC_CHARS = 400
 ROLLUP_DESC_CHARS = 1500
 _RESPONSE_BYTES = 192 * 1024
+_COLLECTION_TYPES = frozenset({"volume_spike", "source_shift"})
 
 _EVENT_COLS = ("id, event_type, event_subtype, title, description, significance, "
                "entities, article_uris, article_count, event_date, last_seen_date, "
@@ -92,6 +93,9 @@ def _event(r) -> dict[str, Any]:
         "event_date": _iso(r[9]), "last_seen_date": _iso(r[10]),
         "occurrence_count": r[11], "granularity": r[12], "is_stale": bool(r[13]),
         "superseded": r[14] is not None,
+        # A count spike or a newly seen source describes what we collected,
+        # which grows as we add vendors and sources. It is not a development.
+        "about_collection": r[1] in _COLLECTION_TYPES,
     }
 
 
@@ -253,7 +257,10 @@ async def get_timeline(ctx=None, brand: str | None = None, brand_id: int | None 
                 out["articles"] = _articles_for(conn, out["events"] + out["weekly"])
             out["note"] = ("Events are ordered newest first, most significant first within a day. "
                            "occurrence_count > 1 means the same story resurfaced; article_uris are "
-                           "the evidence, fetch any with get_article_full.")
+                           "the evidence, fetch any with get_article_full. Events with "
+                           "about_collection true report article counts or newly seen "
+                           "sources; they grow when we add vendors and sources, so do not "
+                           "read them as a market trend.")
             return out
         finally:
             conn.close()

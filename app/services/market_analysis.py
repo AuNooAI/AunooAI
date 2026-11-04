@@ -82,19 +82,22 @@ def formation(conn, market_id: int) -> Dict[str, Any]:
     Announcements come from reviewed vendor posts, so they cover only the
     vendors whose LinkedIn page we collect — stated in ``coverage``.
     """
-    founded = [dict(r) for r in conn.execute(text("""
+    from app.services.market_publish import is_unranked
+    # Same vendor set as list_markets and the rankings (acquired and adjacent
+    # left out), so every tool gives one vendor count.
+    founded = [dict(r) for r in conn.execute(text(f"""
         SELECT (mb.baseline->>'founded_year')::int AS year, COUNT(*) AS vendors
         FROM bw_market_brands mb
-        WHERE mb.market_id = :m AND mb.role <> 'excluded'
-          AND mb.baseline->>'founded_year' ~ '^[0-9]{4}$'
+        WHERE mb.market_id = :m AND mb.role <> 'excluded' AND NOT {is_unranked("mb")}
+          AND mb.baseline->>'founded_year' ~ '^[0-9]{{4}}$'
         GROUP BY 1 ORDER BY 1
     """), {"m": market_id}).mappings().all()]
 
-    in_scope, with_year = conn.execute(text("""
+    in_scope, with_year = conn.execute(text(f"""
         SELECT COUNT(*),
-               COUNT(*) FILTER (WHERE baseline->>'founded_year' ~ '^[0-9]{4}$')
-        FROM bw_market_brands
-        WHERE market_id = :m AND role <> 'excluded'
+               COUNT(*) FILTER (WHERE mb.baseline->>'founded_year' ~ '^[0-9]{{4}}$')
+        FROM bw_market_brands mb
+        WHERE mb.market_id = :m AND mb.role <> 'excluded' AND NOT {is_unranked("mb")}
     """), {"m": market_id}).fetchone()
 
     # Announcements by month. Only rows with a parseable ISO date — a post with
@@ -557,7 +560,8 @@ _FUNCTION_GROUPS = (
     # roles were LinkedIn's "Health Care Provider" and all read as "other".
     ("clinical", ("health care", "healthcare", "medical", "clinical",
                   "nursing", "pharma", "pharmacy", "pharmacist")),
-    ("engineering", ("engineering", "information technology", "research")),
+    ("engineering", ("engineering", "information technology", "research",
+                     "product development", "r&d", "software")),
     ("sales", ("sales", "business development")),
     ("marketing", ("marketing", "product management", "product")),
     ("operations", ("management", "manufacturing", "administrative",
@@ -575,6 +579,32 @@ def _group_function(label: Optional[str]) -> str:
     return "other"
 
 
+# A title that names the role outright beats the department. Method Security
+# files its software and security engineers under "Product Development" and its
+# forward deployed engineer under "Business Development", so the department
+# alone counted them as marketing and sales (4 Nov 2026). Sales engineers are
+# pre-sales staff and count as sales wherever the board files them: LinkedIn
+# put 7AI's under "Sales" and D3 Security's under "Engineering".
+_PRESALES_TITLE = re.compile(
+    r"\b(?:sales|solutions?|pre-?sales|channel|customer) engineer|sales engineering"
+    r"|solutions? architect|\bpre-?sales\b", re.I)
+_ENGINEERING_TITLE = re.compile(
+    r"\bengineer(?:s|ing)?\b|\bdeveloper\b|\bscientist\b|\bprogrammer\b"
+    r"|\bdevops\b|\bSRE\b|\barchitect\b|\bresearcher\b", re.I)
+
+
+_NOT_ENGINEERING_TITLE = re.compile(r"recruit|talent|marketing|account executive", re.I)
+
+
+def _group_title(title: Optional[str]) -> Optional[str]:
+    t = title or ""
+    if _PRESALES_TITLE.search(t):
+        return "sales"
+    if _ENGINEERING_TITLE.search(t) and not _NOT_ENGINEERING_TITLE.search(t):
+        return "engineering"
+    return None
+
+
 def _group_listing(row: Dict[str, Any]) -> str:
     """The group for one listing: the board's own department first, then the
     collector's reading of the title when the department is a word no group
@@ -586,6 +616,9 @@ def _group_listing(row: Dict[str, Any]) -> str:
     7AI's engineering roles counted as "other" (4 Nov 2026). The ATS collector
     already reads the title into ``function_hint`` for this case.
     """
+    by_title = _group_title(row.get("title"))
+    if by_title:
+        return by_title
     group = _group_function(row.get("function"))
     if group == "other":
         hint = _group_function(row.get("function_hint"))
@@ -2178,6 +2211,13 @@ def collection_changes(conn, market_id: int, *, months: int = 6) -> Dict[str, An
     publications first matched to the market in that month, which raises
     coverage counts the same way.
     """
+    from app.services.market_publish import is_unranked
+    # The same vendors the market list and every ranking count: not excluded,
+    # not acquired or adjacent. Three tools used three rules and gave 125, 121
+    # and 119 for the same market (4 Nov 2026).
+    ranked = f"b.role <> 'excluded' AND NOT {is_unranked('b')}"
+    created = conn.execute(text("SELECT created_at FROM bw_markets WHERE id = :m"),
+                           {"m": market_id}).scalar()
     rows = conn.execute(text(f"""
         WITH m AS (
             SELECT generate_series(
@@ -2192,14 +2232,14 @@ def collection_changes(conn, market_id: int, *, months: int = 6) -> Dict[str, An
             GROUP BY 1
         ),
         posts AS (
-            SELECT DISTINCT a.uri, bac.brand_id, mb.created_at AS tracked_from,
+            SELECT DISTINCT a.uri, bac.brand_id, b.created_at AS tracked_from,
                    date_trunc('month', CAST(LEFT(COALESCE(a.publication_date,
                        a.submission_date::text), 10) AS date)) AS ms
             FROM bw_market_articles ma
             JOIN articles a ON a.uri = ma.article_uri
             JOIN bw_article_categories bac ON bac.article_uri = a.uri
-            JOIN bw_market_brands mb ON mb.brand_id = bac.brand_id
-                                     AND mb.market_id = :mid
+            JOIN bw_market_brands b ON b.brand_id = bac.brand_id
+                                    AND b.market_id = :mid AND {ranked}
             WHERE ma.market_id = :mid AND a.bias_source = 'vendor:linkedin'
               AND COALESCE(ma.review_verdict, '') <> 'excluded'
               AND {_OWN_VOICE}
@@ -2208,9 +2248,9 @@ def collection_changes(conn, market_id: int, *, months: int = 6) -> Dict[str, An
         )
         SELECT m.ms::date,
                (SELECT COUNT(*) FROM bw_market_brands b WHERE b.market_id = :mid
-                  AND b.created_at < m.ms) AS tracked_at_start,
+                  AND {ranked} AND b.created_at < m.ms) AS tracked_at_start,
                (SELECT COUNT(*) FROM bw_market_brands b WHERE b.market_id = :mid
-                  AND b.created_at >= m.ms
+                  AND {ranked} AND b.created_at >= m.ms
                   AND b.created_at < m.ms + interval '1 month') AS vendors_added,
                (SELECT COUNT(*) FROM first_src WHERE f >= m.ms
                   AND f < m.ms + interval '1 month') AS new_sources,
@@ -2219,16 +2259,28 @@ def collection_changes(conn, market_id: int, *, months: int = 6) -> Dict[str, An
                   AND p.tracked_from < m.ms) AS like_for_like
         FROM m ORDER BY 1
     """), {"mid": market_id, "n": max(1, min(int(months), 24)) - 1}).fetchall()
+    first_month = created.date().replace(day=1) if created else None
     out = []
     for r in rows:
-        out.append({"month": r[0].isoformat()[:7], "vendors_tracked_at_start": r[1],
-                    "vendors_added": r[2], "new_sources": r[3],
-                    "vendor_posts": r[4], "vendor_posts_like_for_like": r[5]})
+        # A month before the market existed holds posts we fetched later as
+        # history. Nobody was "tracked" then, so a 0 there read as a market
+        # with no vendors producing hundreds of posts.
+        before = bool(first_month and r[0] < first_month)
+        out.append({"month": r[0].isoformat()[:7],
+                    "before_market_existed": before,
+                    "vendors_tracked_at_start": None if before else r[1],
+                    "vendors_added": None if before else r[2], "new_sources": r[3],
+                    "vendor_posts": r[4],
+                    "vendor_posts_like_for_like": None if before else r[5]})
     return {
         "months": out,
         "counts": "vendor posts are the vendor's own posts; reshares are left out",
         "note": ("Counts rise when we add vendors or sources. Before calling a "
                  "month-on-month change a trend, compare vendor_posts_like_for_like "
                  "and check vendors_added and new_sources for both months. The "
-                 "current month is incomplete."),
+                 "current month is incomplete. Months with before_market_existed true "
+                 "hold history fetched after the market was set up; do not compare "
+                 "them with later months. Vendor counts are the ranked vendors, the "
+                 "same set list_markets and the rankings count."),
+        "market_created": created.date().isoformat() if created else None,
     }

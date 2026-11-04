@@ -351,11 +351,12 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "get_market_briefings": ToolSpec(
         name="get_market_briefings",
-        description="The most recent market briefings for a market: weekly and monthly reports, analyses and notes. Only status \"approved\" is published; a \"draft\" has not been read or approved and must not be quoted as published.",
+        description="The most recent market briefings for a market: weekly and monthly reports, analyses and notes, as titles, dates and status. Pass briefing_id (from the list) to read one briefing's full text and the facts it was written from. Only status \"approved\" is published; a \"draft\" has not been read or approved and must not be quoted as published.",
         properties={
             "market": {"type": "string"},
             "market_id": {"type": "integer"},
             "limit": {"type": "integer", "default": 5},
+            "briefing_id": {"type": "integer", "description": "Return this one briefing in full instead of the list."},
         },
         timeout=30.0,
         max_bytes=_ARTICLE_LIST_BYTES,

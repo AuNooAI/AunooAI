@@ -347,7 +347,7 @@ async def get_market_horizon(ctx=None, market: str | None = None, market_id: int
 
 
 async def get_market_briefings(ctx=None, market: str | None = None, market_id: int | None = None,
-                               limit: int = 5) -> dict[str, Any]:
+                               limit: int = 5, briefing_id: int | None = None) -> dict[str, Any]:
     _module_on("market_monitor")
     from app.routes.market_monitor_routes import market_briefings
     conn = _conn()
@@ -355,6 +355,27 @@ async def get_market_briefings(ctx=None, market: str | None = None, market_id: i
         mid = _market_id(conn, market, market_id)
     finally:
         conn.close()
+    if briefing_id is not None:
+        # One briefing in full: its text and the facts it was written from, so
+        # a reader can check a draft before anyone approves it. The listing
+        # alone gave titles and dates only (4 Nov 2026).
+        from fastapi import HTTPException
+        from app.routes.market_monitor_routes import market_briefing_detail
+        try:
+            row = _plain(await market_briefing_detail(market_id=mid, briefing_id=int(briefing_id),
+                                                      session=None))
+        except HTTPException:
+            raise ToolError(f"no briefing {briefing_id} on this market; list them without briefing_id")
+        if isinstance(row, dict):
+            # The facts run to 150-200 KB, past the tool's 64 KB cap. The text
+            # cites articles as [A12]; the facts stay on the Reports tab.
+            row.pop("facts", None)
+            row["cited_article_count"] = len(row.pop("article_uris", None) or [])
+            row.pop("config", None)
+        if isinstance(row, dict) and row.get("status") != "approved":
+            row["note"] = ("This briefing is a " + str(row.get("status")) + ": nobody has approved "
+                           "it, so do not quote it as published.")
+        return {"market_id": mid, "briefing": row}
     res = await market_briefings(market_id=mid, limit=max(1, min(int(limit), 120)), session=None)
     out = _plain(res)
     return out if isinstance(out, dict) else {"market_id": mid, "briefings": out}
