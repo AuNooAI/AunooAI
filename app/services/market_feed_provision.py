@@ -206,4 +206,22 @@ def health(c, market: Dict[str, Any]) -> Dict[str, Any]:
         "subscribers_active": _scalar(c, """SELECT COUNT(*) FROM market_subscriptions
                                              WHERE market_id = :m AND status IN ('active', 'past_due')""", m),
         "git_sha": _git_sha(),
+        **_developments_30d(c, market),
     }
+
+
+def _developments_30d(c, market: Dict[str, Any]) -> Dict[str, Any]:
+    """The market page's own count for the last 30 days: developments, plus hiring and
+    headcount signals. Cyberfuturists adds these up for its front page. None if it fails."""
+    try:
+        from app.services import market_assessment as ma
+        devs = ma.material_developments(c, market["id"], 30, market=market)["developments"]
+        signals = sum(1 for d in devs if ma.is_signal(d))
+        return {"developments_30d": len(devs) - signals, "signals_30d": signals}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("feed health: developments: %s", exc)
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return {"developments_30d": None, "signals_30d": None}
