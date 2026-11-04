@@ -30,6 +30,9 @@ from app.services.report_style import CLINICAL_STYLE
 logger = logging.getLogger(__name__)
 
 MIN_EVENTS_FOR_ROLLUP = 3
+#: Daily events that describe our collection (article counts, newly seen
+#: sources) rather than a development in the scope.
+COLLECTION_EVENT_TYPES = frozenset({"volume_spike", "source_shift"})
 STATE_DOC_STALE_DAYS = 8
 
 
@@ -75,9 +78,9 @@ def _llm_rollup(scope_name: str, period_label: str, events_text: str,
         f"- \"description\": 2-4 sentence narrative of the period, all about {scope_name}\n"
         "- \"key_developments\": 3-5 most important developments (strings)\n"
         "- \"entities_in_focus\": most prominent entity names (strings)\n"
-        "- \"overall_trend\": one of \"escalating\", \"stable\", \"de-escalating\", \"mixed\" — "
-        "this is the direction of event/article volume versus the prior period, "
-        "not a judgment of how bad things are"
+        "Do not write about how many articles or posts there were, or whether "
+        "coverage rose or fell: those counts move when sources are added and "
+        "say nothing about the subject."
     )
     return _llm_json(prompt)
 
@@ -154,8 +157,16 @@ def generate_weekly_rollup(conn, scope_type: str, scope_id: str, week_start: dat
         return None
 
     label = scope_label(conn, scope_type, scope_id)
+    # Spike and new-source events record what we collected, not what happened.
+    # Given to the model they came back as headlines: "coverage rises to 7
+    # articles", "Coverage Rises Sharply" (SOC market, Oct 2026). They stay on
+    # the timeline and are still absorbed below; the summary is written
+    # without them.
+    developments = [e for e in dailies if e.get("event_type") not in COLLECTION_EVENT_TYPES]
+    if not developments:
+        developments = dailies
     summary = _llm_rollup(label, f"{week_start.isoformat()} to {week_end.isoformat()}",
-                          _format_events_for_llm(dailies), len(dailies))
+                          _format_events_for_llm(developments), len(developments))
     if not summary:
         _record_run(conn, scope_type, scope_id, "weekly_rollup", week_start, "failed",
                     0, 0, 0, time.monotonic() - t0, "LLM returned empty/invalid")
@@ -171,7 +182,7 @@ def generate_weekly_rollup(conn, scope_type: str, scope_id: str, week_start: dat
         summary.get("description", ""),
         "medium",
         {"key_developments": summary.get("key_developments", []),
-         "overall_trend": summary.get("overall_trend", "stable"),
+         "overall_trend": None,
          "entities_in_focus": summary.get("entities_in_focus", []),
          "events_absorbed": len(dailies)},
         entities, uris, len(uris), chash, week_start, "weekly")
@@ -230,7 +241,7 @@ def generate_monthly_rollup(conn, scope_type: str, scope_id: str, month_start: d
         summary.get("description", ""),
         "medium",
         {"key_developments": summary.get("key_developments", []),
-         "overall_trend": summary.get("overall_trend", "stable"),
+         "overall_trend": None,
          "entities_in_focus": summary.get("entities_in_focus", []),
          "weeks_absorbed": len(weeklies)},
         entities, uris, len(uris), chash, month_start, "monthly")

@@ -307,7 +307,7 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "get_market_analysis": ToolSpec(
         name="get_market_analysis",
-        description="Cross-sectional market analyses: formation (founding years vs announcement volume), signal_noise (who announces vs who just posts), funding (stage mix, momentum, shared investors), hiring (what the market recruits for), share_of_voice. One by name, or all.",
+        description="Cross-sectional market analyses: formation (founding years vs announcement volume), signal_noise (who announces vs who just posts), funding (stage mix, momentum, shared investors), hiring (what the market recruits for), share_of_voice. One by name, or all. Every response also carries collection_changes: per month, the vendors and sources we added and vendor posts counted like for like. Read it before calling any rise or fall between periods a trend, because counts go up when we collect more. funding.data_changes lists Crunchbase score jumps that are Crunchbase's data changing, not the company; never report those as growth.",
         properties={
             "market": {"type": "string"},
             "market_id": {"type": "integer"},
@@ -351,7 +351,7 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "get_market_briefings": ToolSpec(
         name="get_market_briefings",
-        description="The most recent market briefings (monthly narrative reports) for a market.",
+        description="The most recent market briefings for a market: weekly and monthly reports, analyses and notes. Only status \"approved\" is published; a \"draft\" has not been read or approved and must not be quoted as published.",
         properties={
             "market": {"type": "string"},
             "market_id": {"type": "integer"},

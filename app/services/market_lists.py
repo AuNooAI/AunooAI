@@ -484,6 +484,7 @@ def jobs(conn, market_id: int, *, brand_id: Optional[int] = None,
                -- own wording where it exists.
                COALESCE(MAX(s.data->>'function'),
                         MAX(s.data->>'function_hint')) AS function,
+               MAX(s.data->>'function_hint') AS function_hint,
                MAX(s.data->>'employment_type') AS employment_type,
                MAX(s.data->>'url') AS url,
                MAX(s.data->>'observed_source') AS observed_source,
@@ -500,7 +501,7 @@ def jobs(conn, market_id: int, *, brand_id: Optional[int] = None,
          GROUP BY s.provider_item_id, s.brand_id, s.source, b.display_name
     """), params).mappings().all()]
 
-    from app.services.market_analysis import _group_function
+    from app.services.market_analysis import _group_listing
 
     out: List[Dict[str, Any]] = []
     for row in rows:
@@ -555,7 +556,7 @@ def jobs(conn, market_id: int, *, brand_id: Optional[int] = None,
             state = "first_observation"
 
         row["status"] = state
-        row["function_group"] = _group_function(row.get("function"))
+        row["function_group"] = _group_listing(row)
         row["runs_covering_vendor"] = len(runs)
         row.pop("seen_in_runs", None)
         out.append(row)

@@ -334,6 +334,8 @@ def funding(conn, market_id: int) -> Dict[str, Any]:
         "shared_investors_total": investors_total,
         "by_month": mom["by_month"],
         "momentum_events": mom["momentum_events"],
+        # Score jumps that are Crunchbase's data changing, not the company.
+        "data_changes": mom["data_changes"],
         "coverage": _coverage(read or 0, with_url or 0,
                               "vendors with a Crunchbase page have been read"),
     }
@@ -402,6 +404,11 @@ def funding_momentum(conn, market_id: int, *, months: int = 12) -> Dict[str, Any
     and ZoomInfo (snapshot_type='firmographic') are manual-only and never
     contribute here. momentum_events is where the real signal is: only the
     vendor snapshots where a score genuinely moved from the one before it.
+
+    data_changes holds the moves that are not a trend: a reading of a
+    different Crunchbase profile, or a jump of SCORE_JUMP_DATA_CHANGE points
+    or more with no new funding round beside it. Readers must not present
+    these as growth or decline (see _score_data_change).
     """
     # bw_vendor_snapshots cannot predate bw_market_brands, which is created
     # with the market — see market_publish.headcount_trend for the same fix
@@ -456,7 +463,14 @@ def funding_momentum(conn, market_id: int, *, months: int = 12) -> Dict[str, Any
                    LAG((s.data->>'growth_score')::numeric) OVER w AS prev_growth,
                    LAG(s.observed_at) OVER w AS prev_observed_at,
                    s.data->>'name' AS cb_name,
-                   LAG(s.data->>'name') OVER w AS prev_cb_name
+                   LAG(s.data->>'name') OVER w AS prev_cb_name,
+                   s.data->>'crunchbase_id' AS cb_id,
+                   LAG(s.data->>'crunchbase_id') OVER w AS prev_cb_id,
+                   CONCAT_WS('|', s.data->>'num_funding_rounds',
+                             s.data->>'last_funding_type') AS cb_round,
+                   LAG(CONCAT_WS('|', s.data->>'num_funding_rounds',
+                                 s.data->>'last_funding_type')) OVER w
+                       AS prev_cb_round
             FROM bw_vendor_snapshots s
             JOIN bw_market_brands mb ON mb.brand_id = s.brand_id
                                      AND mb.market_id = :m AND mb.role <> 'excluded'
@@ -466,14 +480,13 @@ def funding_momentum(conn, market_id: int, *, months: int = 12) -> Dict[str, Any
         )
         SELECT vendor, observed_at, prev_observed_at,
                heat_score - prev_heat AS heat_delta,
-               growth_score - prev_growth AS growth_delta
+               growth_score - prev_growth AS growth_delta,
+               COALESCE(cb_name, '') <> COALESCE(prev_cb_name, '')
+                   OR COALESCE(cb_id, '') <> COALESCE(prev_cb_id, '')
+                   AS profile_changed,
+               cb_round IS DISTINCT FROM prev_cb_round AS round_changed
         FROM ordered
         WHERE prev_heat IS NOT NULL
-          -- Two readings of two different Crunchbase entities are not a
-          -- change. "Andesite" (heat 89) followed by "Andesite AI" (heat 5)
-          -- reported as attention falling 84 points, when what happened was
-          -- the lookup resolving to a different profile.
-          AND COALESCE(cb_name, '') = COALESCE(prev_cb_name, '')
           AND (heat_score IS DISTINCT FROM prev_heat
                OR growth_score IS DISTINCT FROM prev_growth)
         ORDER BY observed_at DESC LIMIT 50
@@ -488,7 +501,46 @@ def funding_momentum(conn, market_id: int, *, months: int = 12) -> Dict[str, Any
         row["growth_delta"] = (round(float(row["growth_delta"]), 1)
                                 if row["growth_delta"] is not None else None)
 
-    return {"by_month": by_month, "momentum_events": momentum_events}
+    data_changes = []
+    for row in momentum_events:
+        reason = _score_data_change(row)
+        row.pop("profile_changed", None)
+        row.pop("round_changed", None)
+        if reason:
+            row["reason"] = reason
+            data_changes.append(row)
+    momentum_events = [r for r in momentum_events if "reason" not in r]
+
+    return {"by_month": by_month, "momentum_events": momentum_events,
+            "data_changes": data_changes}
+
+
+# A one-reading move this large is a change in Crunchbase's data, not in the
+# company. On AI in the SOC (540 week-to-week moves to 4 Nov 2026) the median is
+# 1 point and 99 in 100 are under 24; the four of 40 or more came with no new
+# round, and one (Artemis Security, growth 20 -> 91 on 1 Nov) followed a single
+# press release while the other 77 vendors read that day moved 2 on average.
+SCORE_JUMP_DATA_CHANGE = 40
+
+
+def _score_data_change(row: Dict[str, Any]) -> Optional[str]:
+    """Why a Crunchbase score move is a data change, or None if it is a move.
+
+    Two readings of two different Crunchbase entities are not a change.
+    "Andesite" (heat 89) followed by "Andesite AI" (heat 5) read as
+    attention falling 84 points, when the lookup had resolved to a different
+    profile. A jump of SCORE_JUMP_DATA_CHANGE or more counts as a move only
+    when a new funding round arrived in the same reading.
+    """
+    if row.get("profile_changed"):
+        return "different Crunchbase profile"
+    if row.get("round_changed"):
+        return None
+    jump = max(abs(row.get("growth_delta") or 0), abs(row.get("heat_delta") or 0))
+    if jump >= SCORE_JUMP_DATA_CHANGE:
+        return (f"score moved {jump:g} points in one reading with no new "
+                "funding round")
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -521,6 +573,25 @@ def _group_function(label: Optional[str]) -> str:
         if any(n in text_label for n in needles):
             return name
     return "other"
+
+
+def _group_listing(row: Dict[str, Any]) -> str:
+    """The group for one listing: the board's own department first, then the
+    collector's reading of the title when the department is a word no group
+    knows.
+
+    ATS boards name departments in their own words, and the department wins
+    over the title in ``market_lists.jobs``. 7AI files its engineers under
+    "R&D" and TENEX.AI under "FDE", neither matches a group, so all eleven of
+    7AI's engineering roles counted as "other" (4 Nov 2026). The ATS collector
+    already reads the title into ``function_hint`` for this case.
+    """
+    group = _group_function(row.get("function"))
+    if group == "other":
+        hint = _group_function(row.get("function_hint"))
+        if hint != "not stated":
+            group = hint
+    return group
 
 
 # Job locations arrive as free text — "Tel Aviv District, Israel", "Paris,
@@ -682,7 +753,7 @@ def hiring(conn, market_id: int, *, days: Optional[int] = None) -> Dict[str, Any
     function_by_region: Dict[str, Dict[str, int]] = {}
     per_vendor: Dict[int, Dict[str, Any]] = {}
     for row in rows:
-        group = _group_function(row["function"])
+        group = _group_listing(row)
         by_function[group] = by_function.get(group, 0) + 1
         role = _role_of(row.get("title"))
         by_role[role] = by_role.get(role, 0) + 1
@@ -896,7 +967,7 @@ def job_postings(conn, market_id: int,
     for row in rows:
         row.setdefault("posted_date", row.get("posted_at"))
         row.setdefault("observed_at", row.get("last_seen"))
-        row["function_group"] = _group_function(row.get("function"))
+        row["function_group"] = _group_listing(row)
     rows.sort(key=lambda r: (r["vendor"], r["title"] or ""))
     return rows
 
@@ -2086,4 +2157,78 @@ def channel_mix(conn, market_id: int, days: Optional[int] = None
         "by_month": series,
         "total": len(rows),
         "days": days,
+    }
+
+
+def collection_changes(conn, market_id: int, *, months: int = 6) -> Dict[str, Any]:
+    """What we changed in collection each month, beside what it produced.
+
+    A count that rises across a month in which we added vendors or sources
+    is partly our own doing. On AI in the SOC, October 2026 had 1,575 vendor
+    posts (own posts, reshares left out) against 793 in September, which read
+    as the market doubling its output. Twenty-five vendors joined the
+    registry in October. Counting only vendors already tracked when each
+    month began, the figures are 894 against 639: a rise of two fifths, not a
+    doubling. Months before collection began hold backlog fetched later and
+    are not comparable at all.
+
+    So each month carries ``vendor_posts`` (everything collected) and
+    ``vendor_posts_like_for_like`` (posts from vendors already tracked when
+    the month began). Compare months on the second. ``new_sources`` counts
+    publications first matched to the market in that month, which raises
+    coverage counts the same way.
+    """
+    rows = conn.execute(text(f"""
+        WITH m AS (
+            SELECT generate_series(
+                date_trunc('month', now()) - make_interval(months => :n),
+                date_trunc('month', now()), interval '1 month') AS ms
+        ),
+        first_src AS (
+            SELECT a.news_source, MIN(ma.matched_at) AS f
+            FROM bw_market_articles ma JOIN articles a ON a.uri = ma.article_uri
+            WHERE ma.market_id = :mid AND a.news_source IS NOT NULL
+              AND COALESCE(a.bias_source, '') <> 'vendor:linkedin'
+            GROUP BY 1
+        ),
+        posts AS (
+            SELECT DISTINCT a.uri, bac.brand_id, mb.created_at AS tracked_from,
+                   date_trunc('month', CAST(LEFT(COALESCE(a.publication_date,
+                       a.submission_date::text), 10) AS date)) AS ms
+            FROM bw_market_articles ma
+            JOIN articles a ON a.uri = ma.article_uri
+            JOIN bw_article_categories bac ON bac.article_uri = a.uri
+            JOIN bw_market_brands mb ON mb.brand_id = bac.brand_id
+                                     AND mb.market_id = :mid
+            WHERE ma.market_id = :mid AND a.bias_source = 'vendor:linkedin'
+              AND COALESCE(ma.review_verdict, '') <> 'excluded'
+              AND {_OWN_VOICE}
+              AND COALESCE(a.publication_date, a.submission_date::text)
+                  ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}'
+        )
+        SELECT m.ms::date,
+               (SELECT COUNT(*) FROM bw_market_brands b WHERE b.market_id = :mid
+                  AND b.created_at < m.ms) AS tracked_at_start,
+               (SELECT COUNT(*) FROM bw_market_brands b WHERE b.market_id = :mid
+                  AND b.created_at >= m.ms
+                  AND b.created_at < m.ms + interval '1 month') AS vendors_added,
+               (SELECT COUNT(*) FROM first_src WHERE f >= m.ms
+                  AND f < m.ms + interval '1 month') AS new_sources,
+               (SELECT COUNT(DISTINCT uri) FROM posts p WHERE p.ms = m.ms) AS vendor_posts,
+               (SELECT COUNT(DISTINCT uri) FROM posts p WHERE p.ms = m.ms
+                  AND p.tracked_from < m.ms) AS like_for_like
+        FROM m ORDER BY 1
+    """), {"mid": market_id, "n": max(1, min(int(months), 24)) - 1}).fetchall()
+    out = []
+    for r in rows:
+        out.append({"month": r[0].isoformat()[:7], "vendors_tracked_at_start": r[1],
+                    "vendors_added": r[2], "new_sources": r[3],
+                    "vendor_posts": r[4], "vendor_posts_like_for_like": r[5]})
+    return {
+        "months": out,
+        "counts": "vendor posts are the vendor's own posts; reshares are left out",
+        "note": ("Counts rise when we add vendors or sources. Before calling a "
+                 "month-on-month change a trend, compare vendor_posts_like_for_like "
+                 "and check vendors_added and new_sources for both months. The "
+                 "current month is incomplete."),
     }

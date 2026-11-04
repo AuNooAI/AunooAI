@@ -141,6 +141,32 @@ DEFAULT_CONTEXT_TERMS: List[str] = [
 ]
 
 
+# Phrases that mean something else outside cyber security. "Security
+# operations" is also what armies and police run: on the SOC market it matched
+# 33 Geopolitical Hotspots stories ("17 TTP militants killed in security
+# operations", Nigerian forest rangers, a Trump rally security bill) and the
+# timeline served them as market coverage (week of 26 Oct 2026). An article
+# from another topic whose only matched phrase is one of these is kept only
+# when its text also carries cyber vocabulary. Articles collected for the
+# market's own topic are not affected: the topic's relevance check has read them.
+AMBIGUOUS_CONTEXT_TERMS = frozenset({"security operations"})
+_CYBER_CONTEXT = re.compile(
+    r"(cyber|\bSOC\b|\bSIEM|\bSOAR\b|\bXDR\b|\bEDR\b|\bMDR\b|malware|ransomware|"
+    r"phishing|vulnerabilit|\bexploit|\bCVE-|threat intel|threat detection|threat hunt|"
+    r"incident response|infosec|\bCISO|endpoint|security analyst|data breach|hacker|"
+    r"\bIT security|network security|cloud security|security operations cent|"
+    r"security operations team)", re.I)
+
+
+def needs_cyber_context(terms_hit: Sequence[str], content: str) -> bool:
+    """True when every matched phrase is ambiguous and the text has no cyber word."""
+    if not terms_hit:
+        return False
+    if not all(t.lower() in AMBIGUOUS_CONTEXT_TERMS for t in terms_hit):
+        return False
+    return not _CYBER_CONTEXT.search(content or "")
+
+
 def context_terms(conn, market_id: int) -> List[str]:
     """The market's context phrases, from config or the default list."""
     cfg = conn.execute(text(
@@ -978,8 +1004,11 @@ def scan(conn, market_id: int, *,
         if score < min_score:
             below += 1
             continue
-        matched += 1
         origin = "collected" if (topic and row["topic"] == topic) else "corpus"
+        if origin == "corpus" and needs_cyber_context(terms_hit, content):
+            excluded += 1
+            continue
+        matched += 1
         if len(samples) < 25:
             samples.append({
                 "uri": row["uri"], "title": row["title"],

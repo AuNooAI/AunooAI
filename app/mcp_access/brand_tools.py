@@ -297,6 +297,15 @@ async def get_market_analysis(ctx=None, market: str | None = None, market_id: in
                 out["analyses"][n] = await asyncio.to_thread(man.run, conn, mid, n, days=days)
             except Exception as exc:  # noqa: BLE001 - one failing analysis must not blank the rest
                 out["analyses"][n] = {"error": str(exc)}
+        # Every count here moves when we add vendors or sources. An assistant
+        # comparing October with September read 25 new vendors as the market
+        # doubling its output (4 Nov 2026), so the collection record travels
+        # with the figures.
+        try:
+            out["collection_changes"] = await asyncio.to_thread(
+                man.collection_changes, conn, mid)
+        except Exception as exc:  # noqa: BLE001
+            out["collection_changes"] = {"error": str(exc)}
         return _plain(out)
     finally:
         conn.close()

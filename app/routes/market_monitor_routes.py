@@ -1157,7 +1157,8 @@ async def get_sources(market_id: int, session=Depends(verify_session_api)):
             for src in sorted(KNOWN_SOURCES | {mm.SOURCE_CANDIDATES,
                                               mm.SOURCE_CORPUS,
                                               mm.SOURCE_POST_REVIEW,
-                                              mm.SOURCE_BRIEFING}):
+                                              mm.SOURCE_BRIEFING,
+                                              mm.SOURCE_WEEKLY_BRIEFING}):
                 entry = overrides.get(src) if isinstance(overrides.get(src), dict) else {}
                 out.append({
                     "source": src,

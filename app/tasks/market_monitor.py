@@ -80,6 +80,10 @@ SOURCE_POST_REVIEW = "post_review"
 SOURCE_EVENTS = "entity_events"
 # Writes the previous month's briefing, once that month is over.
 SOURCE_BRIEFING = "monthly_briefing"
+# Writes the previous week's (Monday to Sunday) briefing, once that week is
+# over. Until 4 November 2026 only the monthly one was scheduled, so every
+# "Week of" row was written by hand from the Reports tab, days late or never.
+SOURCE_WEEKLY_BRIEFING = "weekly_briefing"
 # Profiles the most active voices that have no profile yet, a few a day.
 # Each one is two xpoz calls and one short model call.
 SOURCE_VOICE_PROFILES = "voice_profiles"
@@ -206,6 +210,7 @@ def cadence(source: str) -> timedelta:
         SOURCE_POST_REVIEW: slow,     # daily — reads what posts arrived
         SOURCE_EVENTS: slow,          # daily — after the review, reads what it judged
         SOURCE_BRIEFING: slow,        # daily check; writes once a month
+        SOURCE_WEEKLY_BRIEFING: slow, # daily check; writes once a week
         SOURCE_VOICE_PROFILES: slow,  # daily, capped by MARKET_PROFILE_DAILY
         SOURCE_SOCIAL_CHECK: timedelta(hours=4),  # with the corpus match
         SOURCE_WIDER_REVIEW: timedelta(hours=4),  # with the corpus match
@@ -846,20 +851,30 @@ async def _collect_followed(conn, market: Dict[str, Any], now: datetime) -> int:
 
 
 async def _write_briefing(conn, market: Dict[str, Any], now: datetime) -> int:
-    """Write last month's briefing, once, after the month has ended.
+    """Write last month's and last week's briefings, each once, after its
+    period has ended. Both stay drafts until an analyst approves them."""
+    runs = await _write_period_briefing(conn, market, now, SOURCE_BRIEFING, "month")
+    runs += await _write_period_briefing(conn, market, now,
+                                         SOURCE_WEEKLY_BRIEFING, "week")
+    return runs
 
-    The cadence check is daily but the work happens once a month: the row for a
-    period is unique, so a period already written is skipped without a model
-    call. Scheduling it monthly instead would mean a missed run waits thirty
-    days for the next attempt.
+
+async def _write_period_briefing(conn, market: Dict[str, Any], now: datetime,
+                                 source: str, kind: str) -> int:
+    """Write the last complete ``kind`` period's briefing, once.
+
+    The cadence check is daily but the work happens once a period: the row for
+    a period is unique, so a period already written is skipped without a model
+    call. Scheduling it weekly or monthly instead would mean a missed run waits
+    a whole period for the next attempt.
     """
     market_id = market["id"]
-    if _is_due(conn, market_id, SOURCE_BRIEFING, now) is None:
+    if _is_due(conn, market_id, source, now) is None:
         return 0
 
     from app.services import market_briefing as mbr
 
-    start, end, label = mbr.month_bounds(*mbr.previous_month(now.date()))
+    start, end, label = mbr.period_bounds(kind, mbr.default_ref(kind, now.date()))
 
     existing = conn.execute(text("""
         SELECT id FROM bw_market_briefings
@@ -870,7 +885,7 @@ async def _write_briefing(conn, market: Dict[str, Any], now: datetime) -> int:
         # doing nothing makes source health unreadable.
         return 0
 
-    run_id = mc.open_run(conn, market_id=market_id, source=SOURCE_BRIEFING,
+    run_id = mc.open_run(conn, market_id=market_id, source=source,
                          provider="local")
     conn.commit()
     try:
@@ -890,7 +905,7 @@ async def _write_briefing(conn, market: Dict[str, Any], now: datetime) -> int:
         conn.rollback()
         mc.close_run(conn, run_id, status="failed", error=str(exc)[:500])
         conn.commit()
-        logger.warning("market %s briefing failed: %s", market_id, exc)
+        logger.warning("market %s briefing %s failed: %s", market_id, label, exc)
     return 1
 
 

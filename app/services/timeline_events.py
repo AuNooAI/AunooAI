@@ -106,7 +106,33 @@ def _day_bounds(target: date) -> Dict[str, str]:
 
 
 _ARTICLE_COLS = ("a.uri, a.title, LEFT(COALESCE(NULLIF(a.summary,''), a.title, ''), 300), "
-                 "a.news_source, a.sentiment, COALESCE(a.topic_alignment_score, 0)")
+                 "a.news_source, a.sentiment, COALESCE(a.topic_alignment_score, 0), "
+                 "CASE WHEN jsonb_typeof(a.social_meta) = 'object' "
+                 "THEN a.social_meta->>'author' END")
+
+
+def _collapse_crossposts(arts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """One author posting one title in several places is one post.
+
+    Copy detection leaves social posts alone, because two accounts posting
+    the same news are two voices. One account cross-posting is not: WebLinkr
+    put "Can AI SOC Triage Without Humans?" in five YouTube promotion
+    subreddits on 21 Oct 2026 and "The AI SOC Market" in four, and the SOC
+    market's weekly summary for 19 Oct cited all nine as separate coverage.
+    Keeps the first (highest-scored) copy.
+    """
+    from app.services.story_identity import normalize_title
+    seen = set()
+    out = []
+    for a in arts:
+        author = (a.get("author") or "").strip().lower()
+        if author:
+            key = (author, normalize_title(a["title"]) or a["title"].strip().lower())
+            if key in seen:
+                continue
+            seen.add(key)
+        out.append(a)
+    return out
 
 
 def _market_corpus_available(conn) -> bool:
@@ -137,21 +163,36 @@ def _topic_scope_sql(conn) -> str:
     days with an average lower than the article count that supposedly fed it
     (see docs/changes.md 2026-08-24).
     """
+    from app.services.article_visibility import decision_sql
+    from app.services.market_post_relevance import PASSES_SQL
+    # The relevance decision applies to both branches. Without it the market
+    # branch let in whatever the phrase scan matched, including articles the
+    # relevance check had rejected for their own topic: the SOC market's week
+    # of 26 Oct 2026 cited 51 articles, among them Nigerian forest loss,
+    # Cambodian floods and a Trump rally security bill, each filed
+    # filtered_relevance under Geopolitical Hotspots or AI and Machine Learning
+    # and matched here on one phrase ("security operations", "SIEM"). The
+    # market page has always applied this rule (market_corpus.articles).
+    decided = decision_sql("a")
     if not _market_corpus_available(conn):
-        return "(a.topic = :t AND COALESCE(a.topic_alignment_score, 0) >= 0.4)"
-    return """(
+        return f"(a.topic = :t AND COALESCE(a.topic_alignment_score, 0) >= 0.4 AND {decided})"
+    return f"""(
+        {decided}
+        AND (
         (a.topic = :t AND COALESCE(a.topic_alignment_score, 0) >= 0.4)
         OR EXISTS (
             SELECT 1 FROM bw_market_articles ma
             JOIN bw_markets m ON m.id = ma.market_id
             WHERE ma.article_uri = a.uri
               AND (ma.score >= 12 OR ma.review_verdict = 'signal')
+              AND COALESCE(ma.review_verdict, '') <> 'excluded'
+              AND {PASSES_SQL}
               AND (COALESCE(a.bias_source, '') <> 'vendor:linkedin'
                    OR ma.review_verdict = 'signal')
               AND COALESCE(
                   m.config->'collection'->>'topic_name',
                   'Market Monitoring ' || m.name) = :t
-        )
+        ))
     )"""
 
 
@@ -189,9 +230,9 @@ def _fetch_day_articles(conn, scope_type: str, scope_id: str, target: date) -> L
               AND {_topic_scope_sql(conn)}
         """), {**p, "t": scope_id}).fetchall()
     arts = [{"uri": r[0], "title": r[1] or "", "summary": r[2] or "", "source": r[3] or "",
-             "sentiment": r[4] or "", "score": float(r[5] or 0)} for r in rows]
+             "sentiment": r[4] or "", "score": float(r[5] or 0), "author": r[6]} for r in rows]
     arts.sort(key=lambda a: -a["score"])
-    return arts
+    return _collapse_crossposts(arts)
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +298,37 @@ def upsert_event(conn, scope_type: str, scope_id: str, evt: Dict[str, Any],
 # SQL detectors (no LLM)
 # ---------------------------------------------------------------------------
 
-def _detect_volume_spike(conn, scope_type, scope_id, target, day_count) -> Optional[Dict]:
+def _prior_sources(conn, scope_type, scope_id, target) -> set:
+    """Sources that carried in-scope articles in the 30 days before ``target``."""
+    p = {"d0": (target - timedelta(days=30)).isoformat(), "d1": target.isoformat()}
+    if scope_type == "brand":
+        rows = conn.execute(text("""
+            SELECT DISTINCT a.news_source FROM articles a
+            JOIN bw_article_categories bac ON bac.article_uri = a.uri AND bac.brand_id = :bid
+            WHERE a.submission_date >= :d0 AND a.submission_date < :d1
+        """), {**p, "bid": int(scope_id)}).fetchall()
+    else:
+        rows = conn.execute(text(f"""
+            SELECT DISTINCT a.news_source FROM articles a
+            WHERE a.submission_date >= :d0 AND a.submission_date < :d1
+              AND {_topic_scope_sql(conn)}
+        """), {**p, "t": scope_id}).fetchall()
+    return {r[0] for r in rows if r[0]}
+
+
+def _detect_volume_spike(conn, scope_type, scope_id, target, day_count,
+                         day_articles: Optional[List[Dict]] = None) -> Optional[Dict]:
+    """A day with at least twice the 7-day average, counted like for like.
+
+    Only today's articles from sources already seen in the prior 30 days
+    count. A source we started collecting this week raises the count without
+    the market doing anything: the SOC market's weekly summaries read
+    "coverage rises sharply" and "coverage surge" off days like that, after
+    we added 25 vendors and 58 publications in October 2026.
+    """
+    if day_articles is not None:
+        known = _prior_sources(conn, scope_type, scope_id, target)
+        day_count = sum(1 for a in day_articles if a.get("source") in known)
     p = {"d0": (target - timedelta(days=7)).isoformat(), "d1": target.isoformat()}
     if scope_type == "brand":
         prior = conn.execute(text("""
@@ -277,7 +348,8 @@ def _detect_volume_spike(conn, scope_type, scope_id, target, day_count) -> Optio
     return {
         "event_type": "volume_spike",
         "title": f"Coverage spike: {day_count} articles (7-day avg {avg:.1f})",
-        "description": f"{day_count} on-scope articles arrived today against a 7-day daily average of {avg:.1f}.",
+        "description": (f"{day_count} on-scope articles from already-collected sources "
+                        f"arrived today against a 7-day daily average of {avg:.1f}."),
         "significance": "high" if day_count >= avg * 3 else "medium",
         "event_data": {"today": day_count, "avg_7d": round(avg, 2)},
     }
@@ -336,20 +408,7 @@ def _detect_source_shift(conn, scope_type, scope_id, target, day_articles) -> Op
     today_sources = {a["source"] for a in day_articles if a["source"]}
     if not today_sources:
         return None
-    p = {"d0": (target - timedelta(days=30)).isoformat(), "d1": target.isoformat()}
-    if scope_type == "brand":
-        rows = conn.execute(text("""
-            SELECT DISTINCT a.news_source FROM articles a
-            JOIN bw_article_categories bac ON bac.article_uri = a.uri AND bac.brand_id = :bid
-            WHERE a.submission_date >= :d0 AND a.submission_date < :d1
-        """), {**p, "bid": int(scope_id)}).fetchall()
-    else:
-        rows = conn.execute(text(f"""
-            SELECT DISTINCT a.news_source FROM articles a
-            WHERE a.submission_date >= :d0 AND a.submission_date < :d1
-              AND {_topic_scope_sql(conn)}
-        """), {**p, "t": scope_id}).fetchall()
-    prior = {r[0] for r in rows if r[0]}
+    prior = _prior_sources(conn, scope_type, scope_id, target)
     new_sources = sorted(today_sources - prior)
     if len(new_sources) < 2:
         return None
@@ -600,7 +659,8 @@ def extract_daily_events(conn, scope_type: str, scope_id: str, target: date,
     undated: List[Dict] = []    # story events — hash excludes the date
 
     if day_articles:
-        for det in (_detect_volume_spike(conn, scope_type, scope_id, target, len(day_articles)),
+        for det in (_detect_volume_spike(conn, scope_type, scope_id, target, len(day_articles),
+                                         day_articles),
                     _detect_sentiment_shift(conn, scope_type, scope_id, target, day_articles),
                     _detect_source_shift(conn, scope_type, scope_id, target, day_articles)):
             if det:
