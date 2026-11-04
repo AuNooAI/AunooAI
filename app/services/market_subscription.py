@@ -254,6 +254,52 @@ def _mint_mcp_key(row_id: int, email: str) -> Tuple[str, int]:
     return plaintext, int(key_row["id"])
 
 
+def issue_credentials(c, row: Dict[str, Any], *, revoke_old: bool = False
+                      ) -> Tuple[str, Optional[str]]:
+    """Give a live row a new access token and, on the MCP plan, a new MCP key.
+
+    Returns the plaintexts, which exist nowhere else. With ``revoke_old``
+    the previous MCP key is revoked once the new one is stored, which is
+    what a rotation needs.
+    """
+    access_token = _new_access_token()
+    c.execute(text("""
+        UPDATE market_subscriptions
+           SET access_token_hash = :h, access_token_prefix = :p WHERE id = :i
+    """), {"h": hash_key(access_token), "p": access_token[:12], "i": row["id"]})
+    c.commit()
+
+    mcp_key = None
+    if row["plan"] == "mcp":
+        old_key_id = row.get("mcp_key_id")
+        try:
+            mcp_key, key_id = _mint_mcp_key(int(row["id"]), row["email"])
+            c.execute(text("UPDATE market_subscriptions SET mcp_key_id = :k WHERE id = :i"),
+                      {"k": key_id, "i": row["id"]})
+            c.commit()
+            if revoke_old and old_key_id:
+                from app.mcp_access import store as mcp_store
+                mcp_store.revoke_api_key(int(old_key_id))
+        except Exception:  # noqa: BLE001 — the access link still works
+            logger.exception("subscription %s: MCP key minting failed; "
+                             "mint one by hand for %s", row["id"], row["email"])
+    return access_token, mcp_key
+
+
+def cancel_row(c, row_id: int) -> bool:
+    """End a subscription: its link stops resolving and its MCP key is
+    revoked. True when this call did the cancelling."""
+    got = c.execute(text("""
+        UPDATE market_subscriptions SET status = 'cancelled', cancelled_at = NOW()
+         WHERE id = :i AND status <> 'cancelled' RETURNING mcp_key_id
+    """), {"i": row_id}).mappings().first()
+    c.commit()
+    if got and got["mcp_key_id"]:
+        from app.mcp_access import store as mcp_store
+        mcp_store.revoke_api_key(int(got["mcp_key_id"]))
+    return got is not None
+
+
 def activate(c, session: Dict[str, Any]
              ) -> Tuple[Optional[Dict[str, Any]], Optional[str], Optional[str]]:
     """Flip our row to ``active`` once and mint its credentials.
@@ -291,23 +337,7 @@ def activate(c, session: Dict[str, Any]
     row = dict(row)
     c.commit()
 
-    access_token = _new_access_token()
-    c.execute(text("""
-        UPDATE market_subscriptions
-           SET access_token_hash = :h, access_token_prefix = :p WHERE id = :i
-    """), {"h": hash_key(access_token), "p": access_token[:12], "i": row["id"]})
-    c.commit()
-
-    mcp_key = None
-    if row["plan"] == "mcp":
-        try:
-            mcp_key, key_id = _mint_mcp_key(int(row["id"]), row["email"])
-            c.execute(text("UPDATE market_subscriptions SET mcp_key_id = :k WHERE id = :i"),
-                      {"k": key_id, "i": row["id"]})
-            c.commit()
-        except Exception:  # noqa: BLE001 — the dataset half still works
-            logger.exception("subscription %s: MCP key minting failed; "
-                             "mint one by hand for %s", row["id"], row["email"])
+    access_token, mcp_key = issue_credentials(c, row)
     logger.info("subscription %s activated (%s, %s)",
                 row["id"], row["plan"], row.get("stripe_subscription_id"))
     return row, access_token, mcp_key
@@ -336,29 +366,10 @@ def reissue(c, session: Dict[str, Any]
         return (dict(row) if row else None), None, None
     row = dict(row)
 
-    access_token = _new_access_token()
-    c.execute(text("""
-        UPDATE market_subscriptions
-           SET access_token_hash = :h, access_token_prefix = :p,
-               notified_buyer = false
-         WHERE id = :i
-    """), {"h": hash_key(access_token), "p": access_token[:12], "i": row["id"]})
+    c.execute(text("UPDATE market_subscriptions SET notified_buyer = false WHERE id = :i"),
+              {"i": row["id"]})
     c.commit()
-
-    mcp_key = None
-    if row["plan"] == "mcp":
-        old_key_id = row.get("mcp_key_id")
-        try:
-            mcp_key, key_id = _mint_mcp_key(int(row["id"]), row["email"])
-            c.execute(text("UPDATE market_subscriptions SET mcp_key_id = :k WHERE id = :i"),
-                      {"k": key_id, "i": row["id"]})
-            c.commit()
-            if old_key_id:
-                from app.mcp_access import store as mcp_store
-                mcp_store.revoke_api_key(int(old_key_id))
-        except Exception:  # noqa: BLE001 — the dataset half still rotates
-            logger.exception("subscription %s: MCP key rotation failed; "
-                             "mint one by hand for %s", row["id"], row["email"])
+    access_token, mcp_key = issue_credentials(c, row, revoke_old=True)
     logger.info("subscription %s credentials re-issued", row["id"])
     return row, access_token, mcp_key
 
@@ -393,14 +404,7 @@ def apply_lifecycle(c, subscription: Dict[str, Any], *, deleted: bool) -> Option
     if target == row["status"]:
         return None
     if target == "cancelled":
-        got = c.execute(text("""
-            UPDATE market_subscriptions SET status = 'cancelled', cancelled_at = NOW()
-             WHERE id = :i AND status <> 'cancelled' RETURNING mcp_key_id
-        """), {"i": row["id"]}).mappings().first()
-        c.commit()
-        if got and got["mcp_key_id"]:
-            from app.mcp_access import store as mcp_store
-            mcp_store.revoke_api_key(int(got["mcp_key_id"]))
+        cancel_row(c, row["id"])
         logger.info("subscription %s cancelled (stripe %s)", row["id"], subscription.get("id"))
         return "cancelled"
     # active <-> past_due: visibility only; nothing is revoked in the

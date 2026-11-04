@@ -4599,6 +4599,9 @@ router.include_router(_inquiry_router, prefix="")
 from app.routes.market_subscription_routes import router as _subscription_router  # noqa: E402
 
 router.include_router(_subscription_router, prefix="")
+from app.routes.market_feed_provision_routes import router as _feed_provision_router  # noqa: E402
+
+router.include_router(_feed_provision_router, prefix="")
 from app.routes.market_audience_routes import router as _audience_router  # noqa: E402
 
 router.include_router(_audience_router, prefix="")
