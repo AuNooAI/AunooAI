@@ -41,8 +41,9 @@ STATE_DOC_STALE_DAYS = 8
 # summary built on them reads our own growth as the market's (4 Nov 2026:
 # "coverage rising to 777 articles on October 1" was a back-fill).
 _VOLUME_SENTENCE = re.compile(
-    r"coverage volume|7-day average|\b\d[\d,.]* (?:articles|posts|recorded events)\b"
-    r"|coverage (?:rose|rising|fell|falling|spiked|jumped|grew|increased|declined)"
+    r"coverage volume|7-day (?:daily )?average|coverage spike"
+    r"|\b\d[\d,.]*\s+(?:[\w-]+\s+)?(?:articles|posts|recorded events)\b"
+    r"|\bcoverage\b[^.]{0,60}?\b(?:rose|rising|fell|falling|spiked|jumped|grew|increased|declined|surged)\b"
     r"|volume spikes?", re.I)
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 
