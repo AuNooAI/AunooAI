@@ -323,10 +323,50 @@ async def group(result: Dict[str, Any], market_name: str,
 # Ranking
 # ---------------------------------------------------------------------------
 
+# "What the market is talking about" needs more than one voice. On the
+# Exposure Management market (4 Nov 2026) two of the five "Being discussed"
+# subjects were one vendor's own blog: 10 of 13 UpGuard posts on AI
+# governance, and 9 CrowdStrike Falcon posts on its SIEM. A subject where one
+# source supplies more than this share of the articles is left off both lists;
+# the vendor's posts still show under its developments.
+MAX_SOURCE_SHARE = 0.5
+_SOCIAL_AUTHOR = {
+    "bsky.app": re.compile(r"^/profile/([^/]+)"),
+    "x.com": re.compile(r"^/([^/]+)/status"),
+    "twitter.com": re.compile(r"^/([^/]+)/status"),
+    "linkedin.com": re.compile(r"^/(?:posts/([^/_]+)_|company/([^/]+)|in/([^/]+))"),
+    "reddit.com": re.compile(r"^/(?:r|user|u)/([^/]+)"),
+}
+
+
+def source_key(uri: str) -> str:
+    """Who published an article: the website, or the author on a social site.
+    Feed names are no use here, several vendors' feeds are all called "Blog"."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(uri or "")
+    host = (parts.hostname or "").lower()
+    host = host[4:] if host.startswith("www.") else host
+    for site, rx in _SOCIAL_AUTHOR.items():
+        if host == site or host.endswith("." + site):
+            m = rx.match(parts.path or "")
+            author = next((g for g in (m.groups() if m else ()) if g), "")
+            return f"{site}/{author.lower()}"
+    return host
+
+
+def one_source_share(cluster: Dict[str, Any]) -> float:
+    """The share of a subject's articles that its biggest source supplies."""
+    uris = cluster.get("uris") or []
+    if not uris:
+        return 0.0
+    return max(Counter(source_key(u) for u in uris).values()) / len(uris)
+
+
 def rank(result: Dict[str, Any]) -> Dict[str, Any]:
     """Pick the two lists. Pure: reads the clusters, writes two id lists."""
     eligible = [c for c in result.get("clusters") or []
-                if c.get("name") and int(c.get("n_recent") or 0) >= MIN_RECENT]
+                if c.get("name") and int(c.get("n_recent") or 0) >= MIN_RECENT
+                and one_source_share(c) <= MAX_SOURCE_SHARE]
     discussed = sorted(eligible, key=lambda c: (-c["n_recent"], -c["n_total"]))[:PANEL_SIZE]
     taken = {c["id"] for c in discussed}
     rising = sorted((c for c in eligible if float(c.get("rise") or 0) >= MIN_RISE),

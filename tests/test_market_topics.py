@@ -109,3 +109,23 @@ def test_listed_returns_clusters_in_stored_order():
     assert [c["id"] for c in out["being_discussed"]] == [1, 0]
     assert [c["id"] for c in out["emerging"]] == [0]
     assert mt.listed(None) == {"being_discussed": [], "emerging": []}
+
+
+def test_source_key_is_the_site_or_the_social_author():
+    assert mt.source_key("https://www.upguard.com/blog/a") == "upguard.com"
+    assert mt.source_key("https://bsky.app/profile/undercode.bsky.social/post/3m") == "bsky.app/undercode.bsky.social"
+    assert mt.source_key("https://x.com/TenableSecurity/status/1") == "x.com/tenablesecurity"
+    assert mt.source_key("https://www.linkedin.com/posts/acronis_bto-activity-7") == "linkedin.com/acronis"
+    assert mt.source_key("https://reddit.com/r/netsec/comments/x/y/") == "reddit.com/netsec"
+
+
+def test_rank_leaves_out_a_subject_one_source_supplies():
+    one_blog = _cluster(0, 9, 9, 1.0, name="CrowdStrike Falcon updates")
+    one_blog["uris"] = [f"https://www.crowdstrike.com/blog/{i}" for i in range(9)]
+    many = _cluster(1, 4, 6, 1.0, name="Binance theft")
+    many["uris"] = ["https://www.darkreading.com/a", "https://socradar.io/b", "https://phoenix.security/c",
+                    "https://www.aikido.dev/d", "https://socradar.io/e", "https://darknetsearch.com/f"]
+    half = _cluster(2, 4, 4, 1.0, name="Half from one source")
+    half["uris"] = ["https://a.com/1", "https://a.com/2", "https://b.com/1", "https://c.com/1"]
+    r = mt.rank({"clusters": [one_blog, many, half]})
+    assert r["being_discussed"] == [1, 2]   # exactly half is still more than one voice
