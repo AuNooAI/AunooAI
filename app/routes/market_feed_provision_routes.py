@@ -77,3 +77,17 @@ async def feed_health(market_id: int, request: Request):
             c.close()
 
     return JSONResponse(await asyncio.to_thread(_work), headers=_NO_STORE)
+
+
+@router.get("/markets/{market_id}/developments")
+async def developments(market_id: int, request: Request, days: int = 180):
+    await _verified_body(request)
+
+    def _work():
+        c = conn()
+        try:
+            return prov.developments(c, _market(c, market_id), days)
+        finally:
+            c.close()
+
+    return JSONResponse(await asyncio.to_thread(_work), headers=_NO_STORE)

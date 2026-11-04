@@ -210,6 +210,26 @@ def health(c, market: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def developments(c, market: Dict[str, Any], days: int = 180) -> Dict[str, Any]:
+    """The market page's curated developments for the last ``days``, compact, for Cyberfuturists' vendor
+    pages: the same list the page shows, so a vendor page never says more than the market page does."""
+    from app.services import market_assessment as ma
+    days = max(1, min(int(days or 180), 365))
+    out = []
+    for d in ma.material_developments(c, market["id"], days, market=market)["developments"]:
+        out.append({
+            "date": d.get("date"),
+            "event_type": d.get("event_type"),
+            "type_label": d.get("event_type_label"),
+            "headline": d.get("headline"),
+            "dek": d.get("dek"),
+            "url": d.get("headline_uri"),
+            "provenance": d.get("provenance_label"),
+            "vendors": [v.get("vendor") for v in d.get("vendors") or [] if v.get("vendor")],
+        })
+    return {"market_id": market["id"], "market_name": market["name"], "days": days, "developments": out}
+
+
 def _developments_30d(c, market: Dict[str, Any]) -> Dict[str, Any]:
     """The market page's own count for the last 30 days: developments, plus hiring and
     headcount signals. Cyberfuturists adds these up for its front page. None if it fails."""
