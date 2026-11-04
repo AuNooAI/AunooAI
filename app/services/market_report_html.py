@@ -4582,6 +4582,38 @@ def _v2_section(key: str, inner: str, *, count: int, days: int,
             + inner + "</section>")
 
 
+CF_SITE = "https://cyberfuturists.aunoo.ai"
+
+
+def _cf_network_market(market_id: Any) -> Optional[str]:
+    """The Cyberfuturists market this market's vendors are filed under, from CF_INVESTOR_NETWORK
+    ("2:AI and Agentic SOC; 3:..."). Unset or unmapped: no investor network section."""
+    for part in (os.getenv("CF_INVESTOR_NETWORK") or "").split(";"):
+        mid, _, name = part.partition(":")
+        if mid.strip() == str(market_id) and name.strip():
+            return name.strip()
+    return None
+
+
+def _v2_investor_network(market: Dict[str, Any]) -> str:
+    """Who backs the market: the Cyberfuturists investor graph for this market, embedded. One
+    implementation lives on Cyberfuturists; the market page frames it and links to the full view."""
+    name = _cf_network_market(market.get("id"))
+    if not name:
+        return ""
+    from urllib.parse import quote
+    q = quote(name)
+    return (f'<section class="v2-sec v2-wide" id="v2-investors" style="--sec:#4cbba5">'
+            f'<div class="n-sec-head"><h2>Who backs the market</h2>'
+            f'<a class="v2-more" href="{CF_SITE}/investors?market={q}#network" target="_blank" rel="noopener">'
+            f'Full investor network &rarr;</a></div>'
+            f'<p class="v2-subline">The investors behind the vendors on this page, and where the same money '
+            f'sits behind competing products. From the Cyberfuturists investor database.</p>'
+            f'<iframe src="{CF_SITE}/embed/investor-network?market={q}" title="Investor network: {esc(name)}" '
+            f'loading="lazy" style="display:block;width:100%;height:820px;border:0;border-radius:8px"></iframe>'
+            f'</section>')
+
+
 def _v2_stories(devs: List[Dict[str, Any]],
                 images: Optional[Dict[str, str]] = None,
                 logos: Optional[Dict[str, str]] = None) -> str:
@@ -5866,6 +5898,9 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                 1 for d in items if d.get("event_type") == "significant_hiring"))
             body.append(_v2_section(key, inner, count=count, days=days,
                                     more_href=section_href(key), wide=(key == "analysis")))
+        network = _v2_investor_network(market)
+        if network:
+            body.append(network)
         body.append("</div>")
         # ---- the sidebar
         body.append('<aside class="v2-side">')
