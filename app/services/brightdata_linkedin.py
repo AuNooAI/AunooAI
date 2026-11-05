@@ -892,8 +892,49 @@ def map_crunchbase_company(raw: dict[str, Any]) -> Optional[dict[str, Any]]:
              "publisher": n.get("publisher")}
             for n in (raw.get("news") or [])[:10] if isinstance(n, dict)
         ],
+        "rounds": _crunchbase_rounds(raw),
+        # Every headline that reads like a funding announcement, with its date. Crunchbase gives
+        # rounds no dates, so these are how Cyberfuturists dates a vendor's latest round.
+        "funding_news": [
+            {"date": n.get("date"), "title": n.get("title"), "url": n.get("url")}
+            for n in (raw.get("news") or [])
+            if isinstance(n, dict) and n.get("date") and _FUNDING_HEADLINE.search(n.get("title") or "")
+        ][:20],
         "observed_source": "brightdata_crunchbase",
     }
+
+
+_FUNDING_HEADLINE = re.compile(
+    r"\b(rais(?:es|ed|ing)|funding|seed round|series [a-h]\b|secures?|closes?|lands?|investment|led by)\b", re.I)
+
+
+def _crunchbase_rounds(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each funding round, newest first as Crunchbase lists them: its type, title, amount in USD where
+    disclosed, and every investor with whether it led and whether it is a person or an organisation.
+    Crunchbase gives no round dates here."""
+    money = {}
+    for e in raw.get("funding_rounds_list") or []:
+        if isinstance(e, dict) and e.get("id"):
+            m = e.get("money_raised") if isinstance(e.get("money_raised"), dict) else {}
+            leads = {(x.get("name") or "").strip().lower() for x in e.get("lead_investors") or [] if isinstance(x, dict)}
+            money[e["id"]] = (e.get("title"), _as_int(m.get("value_usd")), leads)
+    out = []
+    for r in raw.get("funding_rounds_detailed") or []:
+        if not isinstance(r, dict):
+            continue
+        rid = next(((i.get("funding_round") or {}).get("id") for i in r.get("investors") or []
+                    if isinstance(i, dict) and isinstance(i.get("funding_round"), dict)), None)
+        title, usd, leads = money.get(rid, (None, None, set()))
+        invs = []
+        for i in r.get("investors") or []:
+            if not isinstance(i, dict):
+                continue
+            inv = i.get("investor") if isinstance(i.get("investor"), dict) else {}
+            if inv.get("value"):
+                invs.append({"name": inv["value"], "kind": inv.get("type"),
+                             "lead": bool(i.get("lead_investor")) or inv["value"].strip().lower() in leads})
+        out.append({"type": r.get("type"), "title": title, "money_usd": usd, "investors": invs})
+    return out[:30]
 
 
 def map_job_listing(raw: dict[str, Any]) -> Optional[dict[str, Any]]:
