@@ -4582,7 +4582,7 @@ def _v2_section(key: str, inner: str, *, count: int, days: int,
             + inner + "</section>")
 
 
-CF_SITE = "https://cyberfuturists.aunoo.ai"
+CF_SITE = "https://cyberfuturists.com"
 
 
 def _cf_network_market(market_id: Any) -> Optional[str]:
