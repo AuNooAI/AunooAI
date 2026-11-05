@@ -39,6 +39,26 @@ SITES = {
     "exposuremanagementnews.com": ("/home/orochford/tenants/ctem.aunoo.ai", 2),
 }
 
+# cyberfuturists.com: an Astro site plus a React app, with its own database.
+# A page view is a request for a page, not for an asset, an API call, the
+# investor graph embedded in the market sites, or a signed-in area.
+CF_HOST = "cyberfuturists.com"
+CF_API_ENV = "/home/orochford/sites/cyberfuturists/api/.env"
+_CF_SKIP = ("/api/", "/.well-known/", "/assets/", "/_astro/", "/images/", "/cf/", "/lovable-uploads/", "/embed/",
+            "/admin", "/portal", "/account", "/profile", "/auth", "/feeds/done")
+
+
+def cf_is_view(p):
+    return not p.startswith(_CF_SKIP) and "." not in p.rsplit("/", 1)[-1]
+
+
+def cf_page(full_path):
+    """'/about/' and '/about' are the same page; each vendor profile counts as one page."""
+    p = urlparse(full_path).path.rstrip("/") or "/"
+    if p.startswith("/vendors/"):
+        return "/vendors/(a vendor)"
+    return p[:80]
+
 
 # AI agents by user agent. A "read" is a fetch a person caused by asking the
 # assistant something; "index" is an AI search engine filling its index.
@@ -57,8 +77,10 @@ def _agent(ua, table):
     return None
 
 
-def scan_ai(first, last, host, market_id):
+def scan_ai(first, last, host, market_id, is_view=None):
     """{day: {"reads": Counter, "index": Counter}} of page fetches by AI agents."""
+    if is_view is None:
+        is_view = lambda p: p == "/" or p.startswith(f"/api/market-monitor/markets/{market_id}/")  # noqa: E731
     out = collections.defaultdict(lambda: {"reads": collections.Counter(),
                                            "index": collections.Counter()})
     hosts = weekly.host_names(host)
@@ -75,7 +97,7 @@ def scan_ai(first, last, host, market_id):
                 if vhost not in hosts or meth != "GET" or not status.startswith("2"):
                     continue
                 p = urlparse(path).path
-                if not (p == "/" or p.startswith(f"/api/market-monitor/markets/{market_id}/")):
+                if not is_view(p):
                     continue
                 day = dt.datetime.strptime(ts.split()[0], "%d/%b/%Y:%H:%M:%S").date()
                 if day < first or day > last:
@@ -163,6 +185,32 @@ def store(tree, market_id, rows):
     conn.close()
 
 
+def store_cf(rows):
+    """Write cyberfuturists.com's days to its own database (site_log_visitors)."""
+    import psycopg2
+    dsn = None
+    for line in Path(CF_API_ENV).read_text(errors="replace").splitlines():
+        if line.startswith("CF_DATABASE_URL="):
+            dsn = line.split("=", 1)[1].strip().strip('"').strip("'")
+    conn = psycopg2.connect(dsn)
+    with conn, conn.cursor() as cur:
+        for r in rows:
+            cur.execute(
+                "INSERT INTO site_log_visitors (day, visitors, page_views, sources, pages, ai_reads, ai_index,"
+                " automated, automated_by, regions, countries, business, updated_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())"
+                " ON CONFLICT (day) DO UPDATE SET visitors = EXCLUDED.visitors,"
+                " page_views = EXCLUDED.page_views, sources = EXCLUDED.sources, pages = EXCLUDED.pages,"
+                " ai_reads = EXCLUDED.ai_reads, ai_index = EXCLUDED.ai_index, automated = EXCLUDED.automated,"
+                " automated_by = EXCLUDED.automated_by, regions = EXCLUDED.regions,"
+                " countries = EXCLUDED.countries, business = EXCLUDED.business, updated_at = NOW()",
+                (r["day"], r["visitors"], r["page_views"], json.dumps(r["sources"]), json.dumps(r["pages"]),
+                 json.dumps(r["ai_reads"]), json.dumps(r["ai_index"]), r["automated"],
+                 json.dumps(r["automated_by"]), json.dumps(r["regions"]), json.dumps(r["countries"]),
+                 json.dumps(r["business"])))
+    conn.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--all", action="store_true", help="every day the logs still hold")
@@ -187,6 +235,13 @@ def main():
         print(f"  AI reads {dict(tot('ai_reads'))}; AI index {dict(tot('ai_index'))}; AI referrals {dict(refs)}")
         if not a.dry_run:
             store(tree, market_id, rows)
+    if Path(CF_API_ENV).exists():
+        people, earliest = weekly.scan_logs(first, today, host=CF_HOST, is_view=cf_is_view, page_name=cf_page)
+        start = max(first, earliest + dt.timedelta(days=1)) if earliest else today
+        rows = daily_rows(people, start, today, scan_ai(start, today, CF_HOST, 0, is_view=cf_is_view))
+        print(CF_HOST, ", ".join(f"{r['day']:%d %b} {r['visitors']}+{r['automated']}" for r in rows))
+        if not a.dry_run and networks.available():
+            store_cf(rows)
     return 0
 
 

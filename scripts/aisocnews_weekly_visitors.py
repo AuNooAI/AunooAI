@@ -117,9 +117,14 @@ def page_of(path):
     return "front page"
 
 
-def scan_logs(first, last, host=HOST, market_id=MARKET_ID):
+def scan_logs(first, last, host=HOST, market_id=MARKET_ID, is_view=None, page_name=None):
     """{day: {(ip, ua): record}} for days first..last inclusive, for one
-    public host. scripts/market_log_visitors.py reads the other sites with it."""
+    public host. scripts/market_log_visitors.py reads the other sites with it.
+    ``is_view(path)`` and ``page_name(full_path)`` replace the market site's
+    rules for a site laid out differently (cyberfuturists.com)."""
+    if is_view is None:
+        is_view = lambda p: p == "/" or p.startswith(f"/api/market-monitor/markets/{market_id}/")  # noqa: E731
+    page_name = page_name or page_of
     hosts = host_names(host)
     days = collections.defaultdict(dict)
     earliest = None
@@ -145,9 +150,9 @@ def scan_logs(first, last, host=HOST, market_id=MARKET_ID):
                     continue
                 if meth != "GET" or not status.startswith("2"):
                     continue
-                if p == "/" or p.startswith(f"/api/market-monitor/markets/{market_id}/"):
+                if is_view(p):
                     r["views"] += 1
-                    pg = page_of(path)
+                    pg = page_name(path)
                     if pg:
                         r["pages"].add(pg)
                     if ref and ref != "-" and not any(h in ref for h in hosts):
