@@ -2244,6 +2244,47 @@ def _story_evidence(f: Dict[str, Any]) -> str:
     return "".join(out)
 
 
+# Countries counted as Europe by the "European vendors" filter. The same list Cyberfuturists uses for its
+# directory (api/main.py EUROPE_WORDS), countries only; Türkiye and Israel are left out there too.
+_EUROPE_COUNTRIES = frozenset({
+    "albania", "andorra", "austria", "belgium", "bosnia and herzegovina", "bulgaria", "croatia", "cyprus",
+    "czech republic", "czechia", "denmark", "estonia", "finland", "france", "germany", "greece", "hungary",
+    "iceland", "ireland", "italy", "kosovo", "latvia", "liechtenstein", "lithuania", "luxembourg", "malta",
+    "moldova", "monaco", "montenegro", "netherlands", "the netherlands", "north macedonia", "norway", "poland",
+    "portugal", "romania", "san marino", "serbia", "slovakia", "slovenia", "spain", "sweden", "switzerland",
+    "ukraine", "united kingdom", "uk", "england", "scotland", "wales", "northern ireland",
+})
+
+
+def _european_brand_ids(conn, market_id: int) -> List[int]:
+    """The market's vendors headquartered in Europe, by the vendor profile's country, else the
+    market's own record of it."""
+    from sqlalchemy import text
+    rows = conn.execute(text("""
+        SELECT mb.brand_id, COALESCE(p.hq_country, mb.baseline->>'hq_country') AS country
+          FROM bw_market_brands mb
+          LEFT JOIN bw_entity_profiles p ON p.brand_id = mb.brand_id
+         WHERE mb.market_id = :m AND mb.role = 'vendor'"""), {"m": market_id}).fetchall()
+    return [int(r[0]) for r in rows if (r[1] or "").strip().lower() in _EUROPE_COUNTRIES]
+
+
+def _devs_of_vendors(devs: List[Dict[str, Any]], brand_ids: List[int]) -> List[Dict[str, Any]]:
+    """The developments that name at least one of these vendors."""
+    keep = {int(b) for b in brand_ids}
+    return [d for d in devs if any(int(v.get("brand_id") or 0) in keep for v in d.get("vendors") or [])]
+
+
+def _region_nav(link_params: Dict[str, Any], region: Optional[str], *, days: int,
+                section: Optional[str]) -> str:
+    """All vendors / European vendors, beside the period links. The choice travels in link_params."""
+    base = {k: v for k, v in link_params.items() if k != "region"}
+    links = (("All vendors", None), ("European vendors", "europe"))
+    return ('<nav class="n-periods" aria-label="Vendors shown">' + "".join(
+        f'<a href="?{_relink(base, days=days, view="v2", section=section, region=r)}"'
+        + (' aria-current="page"' if r == region else "") + f'>{label}</a>'
+        for label, r in links) + '</nav>')
+
+
 def _market_switch_nav(links: Optional[List[Dict[str, Any]]]) -> str:
     """The global / Europe switch: one link per market scope, the current one
     marked. Empty without at least two entries."""
@@ -2881,7 +2922,7 @@ def _render_hiring_block(devs: List[Dict[str, Any]], *,
             '<div class="n-story-tag">Hiring</div>'
             + (f'<h3>Top {len(devs)} by open roles</h3>'
                if total and total > len(devs) else
-               f'<h3>{len(devs)} vendors with {massess_min_openings()} or more open '
+               f'<h3>{len(devs)} vendor{"" if len(devs) == 1 else "s"} with {massess_min_openings()} or more open '
                'roles</h3>')
             + '<div class="n-byline">Job listings · open now</div>'
             + "".join(rows) + "</article>")
@@ -4598,7 +4639,7 @@ def _cf_network_market(market_id: Any) -> Optional[str]:
     return None
 
 
-def _v2_investor_network(market: Dict[str, Any]) -> str:
+def _v2_investor_network(market: Dict[str, Any], europe: bool = False) -> str:
     """Who backs the market: the Cyberfuturists investor graph for this market, embedded. One
     implementation lives on Cyberfuturists; the market page frames it and links to the full view."""
     name = _cf_network_market(market.get("id"))
@@ -4611,7 +4652,8 @@ def _v2_investor_network(market: Dict[str, Any]) -> str:
             f'<a class="v2-more" href="{CF_SITE}/investors?market={q}#network" target="_blank" rel="noopener">'
             f'Check out the full network &rarr;</a></div>'
             f'<p class="v2-subline">See which investors are backing the vendors in this market. Data from the Cyberfuturists investor database.</p>'
-            f'<iframe id="cf-investor-frame" src="{CF_SITE}/embed/investor-network?market={q}" '
+            f'<iframe id="cf-investor-frame" src="{CF_SITE}/embed/investor-network?market={q}'
+            f'{"&amp;europe=1" if europe else ""}" '
             f'title="Investor network: {esc(name)}" '
             f'loading="lazy" style="display:block;width:100%;height:1150px;border:0;border-radius:8px"></iframe>'
             # The embed posts its own height, so the lists under the graph are never cut off.
@@ -5507,9 +5549,14 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                            allowed_brand_ids: Optional[List[int]] = None,
                            link_params: Optional[Dict[str, Any]] = None,
                            feed_params: Optional[Dict[str, Any]] = None,
-                           market_switch: Optional[List[Dict[str, Any]]] = None
+                           market_switch: Optional[List[Dict[str, Any]]] = None,
+                           region: Optional[str] = None
                            ) -> bytes:
     """The front page, or one of its sections as a page of its own.
+
+    ``region="europe"`` (markets with ``config.region_filter``): the vendor views (the Top 40 chart,
+    who moved, who got attention, hiring and the top vendors by developments) show only vendors
+    headquartered in Europe. News and analysis still cover the whole market.
 
     ``market_switch``: links to the same market at another scope (global,
     Europe only), shown beside the period links; see
@@ -5551,6 +5598,17 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
             raise LookupError(f"no approved piece {piece}")
 
     link_params = dict(link_params or {})
+    _mcfg_region = market.get("config") or {}
+    if isinstance(_mcfg_region, str):
+        try:
+            _mcfg_region = json.loads(_mcfg_region)
+        except ValueError:
+            _mcfg_region = {}
+    region_filter = bool(_mcfg_region.get("region_filter"))
+    if not region_filter or region != "europe":
+        region = None
+    if region:
+        link_params["region"] = region
     if feed_params is None and market.get("is_public"):
         feed_params = {}
     teaser = allowed_brand_ids is not None
@@ -5611,6 +5669,15 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
         sov_rows = ent.filter_rows(sov_rows, allowed_brand_ids, allowed_names)
         sov_prev = ent.filter_rows(sov_prev, allowed_brand_ids, allowed_names)
 
+    eu_ids: Optional[List[int]] = None
+    eu_names: set = set()
+    if region == "europe":
+        eu_ids = _european_brand_ids(conn, market["id"])
+        eu_names = set(ent.vendor_names(conn, market["id"], eu_ids).values())
+        hiring = dict(hiring, by_vendor=ent.filter_rows(hiring.get("by_vendor") or [], eu_ids, eu_names))
+        sov_rows = ent.filter_rows(sov_rows, eu_ids, eu_names)
+        sov_prev = ent.filter_rows(sov_prev, eu_ids, eu_names)
+
 
     developments = assessment["developments"]
     devs_by_id = {d["event_id"]: d for d in developments}
@@ -5649,6 +5716,8 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                          voices_per_vendor=_vcfg.get("per_vendor"),
                          voices_min_relevance=_vcfg.get("min_relevance"))
     buckets = parts["buckets"]
+    if eu_ids is not None:
+        buckets["hiring"] = _devs_of_vendors(buckets["hiring"], eu_ids)
     buckets["analysis"] = [p for p in pieces if lead_piece is None or p["id"] != lead_piece["id"]]
     buckets["wider"] = list(assessment.get("wider") or [])
     # Latest research: reports vendors cite, then the analyst firms' own
@@ -5815,9 +5884,14 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                     f'<h1>{esc(market["name"])}</h1>'
                     f'<p class="n-sub">Market News and Trends for {esc(market["name"])}</p></div>'
                     f'<div>{_market_switch_nav(market_switch)}'
-                    f'<nav class="n-periods" aria-label="Reporting period">{periods}</nav>'
+                    + (_region_nav(link_params, region, days=days, section=None) if region_filter else '')
+                    + f'<nav class="n-periods" aria-label="Reporting period">{periods}</nav>'
                     f'<div class="n-period">Generated {generated.strftime("%d %B %Y, %H:%M UTC")}'
                     '</div></div></header>')
+        if region:
+            body.append(f'<p class="v2-subline v2-region-note">Vendor charts and lists show the {len(eu_ids or [])} '
+                        'vendors headquartered in Europe. Market totals, news and analysis still cover '
+                        'the whole market.</p>')
         body.append('<main class="v2-grid"><div class="v2-main">')
         # The lead, then the findings under it.
         # Featured: a hand-picked link (``market_featured``), under the lead
@@ -5857,6 +5931,11 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
             if chart_inc.get("rows"):
                 chart_inc = dict(chart_inc, rows=ent.filter_rows(
                     chart_inc["rows"], allowed_brand_ids, allowed_names))
+        if eu_ids is not None:
+            if chart.get("rows"):
+                chart = dict(chart, rows=ent.filter_rows(chart["rows"], eu_ids, eu_names))
+            if chart_inc.get("rows"):
+                chart_inc = dict(chart_inc, rows=ent.filter_rows(chart_inc["rows"], eu_ids, eu_names))
         map_href = "?" + _relink(link_params, days=days, view="report") + "#mm-horizon"
         chart_card = _v2_chart(chart, logos, map_href,
                                title=mch.title(market, len(chart.get("rows") or [])))
@@ -5905,7 +5984,7 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                 1 for d in items if d.get("event_type") == "significant_hiring"))
             body.append(_v2_section(key, inner, count=count, days=days,
                                     more_href=section_href(key), wide=(key == "analysis")))
-        network = _v2_investor_network(market)
+        network = _v2_investor_network(market, europe=bool(region))
         if network:
             body.append(network)
         body.append("</div>")
@@ -5929,7 +6008,9 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
             body.append('<div class="v2-card"><h2>What the market is talking about</h2>'
                         + topics_card + "</div>")
         body.append('<div class="v2-card"><h2>Who moved</h2>'
-                    + _v2_moved(_recent_movers(assessment.get("developments") or []),
+                    + _v2_moved(_recent_movers(
+                        _devs_of_vendors(assessment.get("developments") or [], eu_ids)
+                        if eu_ids is not None else (assessment.get("developments") or [])),
                                 logos=logos) + "</div>")
         motion = _v2_motion(sov_rows, logos, prev=sov_prev)
         if motion:
@@ -5947,7 +6028,9 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
         # shared view.
         numbers = _v2_numbers(assessment, hiring, days)
         body.append('<div class="v2-card"><h2>By the numbers</h2>' + numbers
-                    + _v2_top_vendors((assessment.get("distribution") or {}).get("by_vendor") or [],
+                    + _v2_top_vendors(ent.filter_rows((assessment.get("distribution") or {}).get("by_vendor") or [],
+                                                      eu_ids, eu_names) if eu_ids is not None
+                                      else (assessment.get("distribution") or {}).get("by_vendor") or [],
                                       previous_counts, logos)
                     + "</div>")
         body.append("</aside></main>")

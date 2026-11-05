@@ -1486,6 +1486,7 @@ async def market_report(
     full: Optional[int] = Query(None, description="1 with a session: the whole market. Without it the page is the shared view, whoever opens it."),
     topic: Optional[int] = Query(None, description="view=v2: one discussed or emerging subject as a page of its articles."),
     run: Optional[str] = Query(None, max_length=40, description="page=consensus|horizons: an earlier run's id; the newest when absent."),
+    region: Optional[str] = Query(None, max_length=20, description="view=v2: 'europe' shows only European vendors in the vendor views, on markets with config.region_filter."),
     session=Depends(verify_session_optional),
 ):
     """The market as one self-contained HTML file.
@@ -1613,7 +1614,8 @@ async def market_report(
                         feed_params=feed_params,
                         market_switch=_market_switch_links(
                             market, days=days, signed_exp=exp if signed else None,
-                            full_view=full_view))
+                            full_view=full_view),
+                        region=region)
                 except LookupError:
                     raise HTTPException(status_code=404, detail="Piece or topic not found")
             builder = (build_market_news_page if view == "news"
