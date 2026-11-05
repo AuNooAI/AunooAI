@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Weekly visitor note for aisocnews.com, emailed on Monday morning.
+"""Weekly visitor note for aisocnews.com, emailed on Monday morning. Since
+6 Nov 2026 it ends with cyberfuturists.com's week (cyberfuturists_note).
 
 Reads the nginx access log (shared with other sites; the last field is the
 host) for last Monday to Sunday, counts the visitors that look like people,
@@ -290,6 +291,76 @@ def write_note(week, prev, forms, first, last):
     return paras
 
 
+CF_API_ENV = Path("/home/orochford/sites/cyberfuturists/api/.env")
+
+
+def cyberfuturists_note(first, last):
+    """cyberfuturists.com's week, from its own database: the server-log days
+    scripts/market_log_visitors.py writes each hour (site_log_visitors), the
+    page script's confirmed readers (page_events) and the forms. Returns
+    (paragraphs, visitors), or ([], None) when the site isn't on this server."""
+    import psycopg2
+    if not CF_API_ENV.exists():
+        return [], None
+    dsn = next((l.split("=", 1)[1].strip().strip('"').strip("'")
+                for l in CF_API_ENV.read_text(errors="replace").splitlines()
+                if l.startswith("CF_DATABASE_URL=")), None)
+    if not dsn:
+        return [], None
+    conn = psycopg2.connect(dsn)
+    pfirst, plast = first - dt.timedelta(days=7), first - dt.timedelta(days=1)
+    with conn, conn.cursor() as cur:
+        cur.execute("SELECT day, visitors, page_views, sources, pages, automated FROM site_log_visitors"
+                    " WHERE day BETWEEN %s AND %s ORDER BY day", (pfirst, last))
+        rows = cur.fetchall()
+        cur.execute("SELECT MIN(day) FROM site_log_visitors WHERE visitors > 0")
+        start = cur.fetchone()[0]
+        lo, hi = first, last + dt.timedelta(days=1)
+        cur.execute("SELECT COUNT(DISTINCT (reader, (created_at AT TIME ZONE 'Europe/Berlin')::date))"
+                    " FILTER (WHERE kind = 'view'), COUNT(*) FILTER (WHERE kind = 'engaged')"
+                    " FROM page_events WHERE created_at >= %s AND created_at < %s", (lo, hi))
+        readers, engaged = cur.fetchone()
+        cur.execute("SELECT COUNT(*) FROM contact_messages WHERE created_at >= %s AND created_at < %s", (lo, hi))
+        messages = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM vendors WHERE created_at >= %s AND created_at < %s", (lo, hi))
+        vendors = cur.fetchone()[0]
+    conn.close()
+    week = [r for r in rows if first <= r[0] <= last]
+    if not week or not start:
+        return ["cyberfuturists.com: no visitors counted yet."], None
+    total = sum(r[1] for r in week)
+    views = sum(r[2] for r in week)
+    automated = sum(r[5] for r in week)
+    since = f" Counting started on {fmt_day(start)}, so this week is partial." if start > first else ""
+    lead = (f"cyberfuturists.com had {plural(total, 'visitor')} and {plural(views, 'page view')} "
+            f"from {fmt_day(first)} to {fmt_day(last)}.{since}")
+    prev = [r for r in rows if pfirst <= r[0] <= plast]
+    if prev and start <= pfirst:
+        ptotal = sum(r[1] for r in prev)
+        change = total - ptotal
+        lead += (f" That is {abs(change)} {'more' if change >= 0 else 'fewer'} than the week before "
+                 f"({ptotal}).")
+    paras = [lead, "By day: " + ", ".join(f"{fmt_day(r[0])} {r[1]}" for r in week if r[0] >= start) + "."]
+    src = collections.Counter()
+    pages = collections.Counter()
+    for r in week:
+        src.update(r[3] or {})
+        pages.update(r[4] or {})
+    order = [k for k, _ in src.most_common() if k != "no referrer"]
+    paras.append("Where visitors came from: " + (", ".join(f"{k} {src[k]}" for k in order) or "no other sites")
+                 + f", and {src.get('no referrer', 0)} with no referrer.")
+    top = [f"{k} {v}" for k, v in pages.most_common() if k != "/"][:6]
+    if top:
+        paras.append(f"Besides the home page ({pages.get('/', 0)}), the most opened pages were "
+                     + ", ".join(top) + ".")
+    paras.append(f"The page script confirmed {plural(readers, 'reader')}, with "
+                 f"{plural(engaged, 'engaged read')} (20 seconds or half the page). "
+                 f"From the forms: {plural(messages, 'contact message')} and "
+                 f"{plural(vendors, 'vendor submission')}. "
+                 f"We left out {plural(automated, 'automated visit')} from cloud and hosting networks.")
+    return paras, total
+
+
 def send(env, to, subject, paras):
     text = "\n\n".join(paras) + "\n"
     body = "".join(f"<p>{html.escape(p)}</p>" for p in paras)
@@ -342,6 +413,13 @@ def main():
     forms = db_counts(env, first, last)
     paras = write_note(week, prev, forms, first, last)
     subject = f"aisocnews.com visitors, week to {fmt_day(last)}: {week['total']}"
+    try:
+        cf_paras, cf_total = cyberfuturists_note(first, last)
+    except Exception as e:  # noqa: BLE001 — the aisocnews.com note still goes out
+        cf_paras, cf_total = [f"cyberfuturists.com: the figures didn't load ({e.__class__.__name__})."], None
+    paras += cf_paras
+    if cf_total is not None:
+        subject += f" · cyberfuturists.com: {cf_total}"
     if a.dry_run:
         print(subject + "\n\n" + "\n\n".join(paras))
         return 0
