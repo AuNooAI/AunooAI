@@ -1,0 +1,36 @@
+# Securing AI News (AI Security)
+
+> A market news site that tracks the vendors securing AI: LLM and AI gateways, prompt-injection and runtime protection, guardrails, AI red teaming, and AI agent governance and identity. It covers their announcements, funding, hiring, customer stories, what practitioners say about the products, and the analyst coverage they get. Published by the Cyberfuturists, a cybersecurity advisory, and made with Aunoo, its market intelligence platform.
+
+The front page shows the last 30 days by default; add `days=7` or `days=90` to any link for another period. Every item links to its original source. Summaries, highlights, the sorting of items into sections and the Market Maturity Map are produced by AI models and can contain errors; headlines and quotes are the sources' own words. No vendor pays to appear.
+
+## Main pages
+
+- [Front page](https://securingainews.com/?days=30&view=v2): the latest items in every section, the weekly Top 40 and the Market Maturity Map
+- [Analyst View](https://securingainews.com/?days=30&view=report): the market in one report, with the Market Maturity Map of vendors by scale and momentum
+- [News river](https://securingainews.com/?days=30&view=news): every collected item, newest first
+- [Consensus](https://securingainews.com/?days=30&view=v2&page=consensus): where sources agree and disagree about the market
+- [Three horizons](https://securingainews.com/?days=30&view=v2&page=horizons): what is happening now, what is emerging, and longer-range signals
+- [About](https://securingainews.com/?days=30&view=v2&page=about): who makes the site, how it is made, AI disclosure and privacy
+
+## Sections
+
+- [Market moves](https://securingainews.com/?days=30&view=v2&section=moves): funding, acquisitions, partnerships and leadership changes
+- [Wider market](https://securingainews.com/?days=30&view=v2&section=wider): news about the market beyond the tracked vendors
+- [Product launches](https://securingainews.com/?days=30&view=v2&section=launches): new products and features
+- [Hiring](https://securingainews.com/?days=30&view=v2&section=hiring): open roles and hiring trends by vendor
+- [Case studies](https://securingainews.com/?days=30&view=v2&section=cases): customer stories
+- [Thought leadership](https://securingainews.com/?days=30&view=v2&section=voices): what the vendors' people and practitioners say
+- [Social](https://securingainews.com/?days=30&view=v2&section=social): posts on X, Bluesky and Reddit about the market
+- [Research firms](https://securingainews.com/?days=30&view=v2&section=research): what the analyst firms publish in the open
+
+## Feeds
+
+- [JSON feed](https://securingainews.com/feed.json?days=30): the same items in machine-readable form
+- [RSS feed](https://securingainews.com/feed.xml?days=30)
+
+## Optional
+
+- [Schedule an inquiry](https://securingainews.com/inquiry): book a call with the Cyberfuturists' analysts on this market
+- [Pricing](https://securingainews.com/pricing): the intelligence feed. MCP feed $139 a month or $1,334 a year; advisory subscription (feed, tailored alerts, a monthly 60 minute analyst inquiry) $700 a month or $7,200 a year. Arranged by request
+- [MCP setup guide](https://securingainews.com/mcp-help): connect an AI assistant to the dataset over MCP

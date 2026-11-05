@@ -33,6 +33,16 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "aisocnews.com"
 MARKET_ID = 2
+# A site's earlier names, so the days before a rename still count. The old
+# name only redirects afterwards, and redirects are not page views.
+OLD_HOSTS = {"securingainews.com": ("aisecwire.com",)}
+
+
+def host_names(host):
+    """The host and any name it had before."""
+    return (host, *OLD_HOSTS.get(host, ()))
+
+
 OWN_IPS = {"5.9.100.178", "127.0.0.1"}   # this server
 DEFAULT_TO = "oliver.rochford@gmail.com"
 HISTORY = ROOT / "data" / "aisocnews_weekly_visitors.json"   # week-ending Sunday -> totals
@@ -109,7 +119,8 @@ def page_of(path):
 
 def scan_logs(first, last, host=HOST, market_id=MARKET_ID):
     """{day: {(ip, ua): record}} for days first..last inclusive, for one
-    public host. scripts/market_log_visitors.py reads aisecwire.com with it too."""
+    public host. scripts/market_log_visitors.py reads the other sites with it."""
+    hosts = host_names(host)
     days = collections.defaultdict(dict)
     earliest = None
     for f in sorted(glob.glob("/var/log/nginx/access.log*")):
@@ -122,7 +133,7 @@ def scan_logs(first, last, host=HOST, market_id=MARKET_ID):
                 ip, ts, meth, path, status, ref, ua, vhost = m.groups()
                 day = dt.datetime.strptime(ts.split()[0], "%d/%b/%Y:%H:%M:%S").date()
                 earliest = day if earliest is None or day < earliest else earliest
-                if vhost != host or day < first or day > last:
+                if vhost not in hosts or day < first or day > last:
                     continue
                 if ip in OWN_IPS or "Mozilla" not in ua or BOT.search(ua):
                     continue
@@ -139,7 +150,7 @@ def scan_logs(first, last, host=HOST, market_id=MARKET_ID):
                     pg = page_of(path)
                     if pg:
                         r["pages"].add(pg)
-                    if ref and ref != "-" and host not in ref:
+                    if ref and ref != "-" and not any(h in ref for h in hosts):
                         r["ext"] = True
                         r["refs"].add(urlparse(ref).hostname or ref)
                     tag = parse_qs(urlparse(path).query).get("utm_source", [""])[0].lower()

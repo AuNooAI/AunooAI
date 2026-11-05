@@ -34,7 +34,9 @@ import visitor_networks as networks  # noqa: E402
 # Public host -> (customer site tree whose .env names the database, market id)
 SITES = {
     "aisocnews.com": ("/home/orochford/tenants/bugfixing.aunoo.ai", 2),
-    "aisecwire.com": ("/home/orochford/tenants/aisecurity.aunoo.ai", 1),
+    # aisecwire.com until 5 Nov 2026; that name now only redirects here.
+    "securingainews.com": ("/home/orochford/tenants/aisecurity.aunoo.ai", 1),
+    "exposuremanagementnews.com": ("/home/orochford/tenants/ctem.aunoo.ai", 2),
 }
 
 
@@ -59,17 +61,18 @@ def scan_ai(first, last, host, market_id):
     """{day: {"reads": Counter, "index": Counter}} of page fetches by AI agents."""
     out = collections.defaultdict(lambda: {"reads": collections.Counter(),
                                            "index": collections.Counter()})
+    hosts = weekly.host_names(host)
     for f in sorted(glob.glob("/var/log/nginx/access.log*")):
         opener = gzip.open if f.endswith(".gz") else open
         with opener(f, "rt", errors="replace") as fh:
             for line in fh:
-                if host not in line:
+                if not any(h in line for h in hosts):
                     continue
                 m = weekly.LINE.match(line.strip())
                 if not m:
                     continue
                 ip, ts, meth, path, status, ref, ua, vhost = m.groups()
-                if vhost != host or meth != "GET" or not status.startswith("2"):
+                if vhost not in hosts or meth != "GET" or not status.startswith("2"):
                     continue
                 p = urlparse(path).path
                 if not (p == "/" or p.startswith(f"/api/market-monitor/markets/{market_id}/")):

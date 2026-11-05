@@ -1,0 +1,18 @@
+# securingainews.com: every page here is public. Search engines, AI assistants and AI
+# search engines are welcome to read it. The rules below only keep crawlers
+# out of the payment steps and the reader counter.
+User-agent: *
+Allow: /
+Disallow: /api/market-monitor/markets/1/inquiry/checkout
+Disallow: /api/market-monitor/markets/1/inquiry/done
+Disallow: /api/market-monitor/markets/1/inquiry/cancelled
+Disallow: /api/market-monitor/markets/1/inquiry/webhook
+Disallow: /api/market-monitor/markets/1/inquiry/reissue
+Disallow: /api/market-monitor/markets/1/subscribe/checkout
+Disallow: /api/market-monitor/markets/1/subscribe/done
+Disallow: /api/market-monitor/markets/1/subscribe/cancelled
+Disallow: /api/market-monitor/markets/1/subscribe/webhook
+Disallow: /api/market-monitor/markets/1/subscribe/reissue
+Disallow: /api/market-monitor/markets/1/beacon
+
+# A guide to this site for AI assistants: https://securingainews.com/llms.txt

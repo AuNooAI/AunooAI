@@ -1,0 +1,37 @@
+# Exposure Management News
+
+> A market news site that tracks the vendors in exposure management worldwide: continuous threat exposure management (CTEM), risk-based vulnerability management, external attack surface management (EASM), cyber asset attack surface management (CAASM), security ratings, digital risk protection, breach and attack simulation, automated penetration testing and adversarial exposure validation. It covers their announcements, funding, hiring, customer stories, what practitioners say about the products, and the analyst coverage they get. Published by the Cyberfuturists, a cybersecurity advisory, and made with Aunoo, its market intelligence platform.
+
+The front page shows the last 30 days by default; add `days=7` or `days=90` to any link for another period. Every item links to its original source. Summaries, highlights, the sorting of items into sections and the Market Maturity Map are produced by AI models and can contain errors; headlines and quotes are the sources' own words. No vendor pays to appear.
+
+## Main pages
+
+- [Front page](https://exposuremanagementnews.com/?days=30&view=v2): the latest items in every section, the weekly movers chart and the Market Maturity Map
+- [Analyst View](https://exposuremanagementnews.com/?days=30&view=report): the market in one report, with the Market Maturity Map of vendors by scale and momentum
+- [News river](https://exposuremanagementnews.com/?days=30&view=news): every collected item, newest first
+- [Consensus](https://exposuremanagementnews.com/?days=30&view=v2&page=consensus): where sources agree and disagree about the market
+- [Three horizons](https://exposuremanagementnews.com/?days=30&view=v2&page=horizons): what is happening now, what is emerging, and longer-range signals
+- [About](https://exposuremanagementnews.com/?days=30&view=v2&page=about): who makes the site, how it is made, AI disclosure and privacy
+- [European vendors only](https://ctem.aunoo.ai/api/market-monitor/markets/1/report.html?view=v2): the same market cut to vendors headquartered in Europe
+
+## Sections
+
+- [Market moves](https://exposuremanagementnews.com/?days=30&view=v2&section=moves): funding, acquisitions, partnerships and leadership changes
+- [Wider market](https://exposuremanagementnews.com/?days=30&view=v2&section=wider): news about the market beyond the tracked vendors
+- [Product launches](https://exposuremanagementnews.com/?days=30&view=v2&section=launches): new products and features
+- [Hiring](https://exposuremanagementnews.com/?days=30&view=v2&section=hiring): open roles and hiring trends by vendor
+- [Case studies](https://exposuremanagementnews.com/?days=30&view=v2&section=cases): customer stories
+- [Thought leadership](https://exposuremanagementnews.com/?days=30&view=v2&section=voices): what the vendors' people and practitioners say
+- [Social](https://exposuremanagementnews.com/?days=30&view=v2&section=social): posts on X, Bluesky and Reddit about the market
+- [Research firms](https://exposuremanagementnews.com/?days=30&view=v2&section=research): what the analyst firms publish in the open
+
+## Feeds
+
+- [JSON feed](https://exposuremanagementnews.com/feed.json?days=30): the same items in machine-readable form
+- [RSS feed](https://exposuremanagementnews.com/feed.xml?days=30)
+
+## Optional
+
+- [Schedule an inquiry](https://exposuremanagementnews.com/inquiry): book a call with the Cyberfuturists' analysts on this market
+- [Pricing](https://exposuremanagementnews.com/pricing): the intelligence feed and the advisory subscription
+- [MCP setup guide](https://exposuremanagementnews.com/mcp-help): connect an AI assistant to the dataset over MCP
