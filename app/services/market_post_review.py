@@ -241,7 +241,9 @@ Second, what kind of development it reports: launch, funding, customer,
 partnership, acquisition, award, hiring, research, incident, opinion, event,
 other. "incident" is something adverse that happened to the company: a data
 breach or cyberattack, an outage, a lawsuit, a regulator's fine or
-investigation, a product recall. A "launch" is a product, feature or capability
+investigation, a product recall, or a security flaw disclosed in the company's
+own product (a CVE or advisory for it). A flaw the company found in someone
+else's product is "research". A "launch" is a product, feature or capability
 now available; an advertising or marketing campaign is "other" (Adweek on
 Noom's "Lose for Keeps" ad is not a launch).
 
@@ -548,7 +550,9 @@ KIND_CRITERIA = {
     "research": "The company publishes a study, survey, benchmark or threat research.",
     "incident": "Something adverse happened to the company or its product: a data "
                 "breach or cyberattack, an outage, a lawsuit, a regulator's fine, "
-                "investigation or warning, or a product recall or withdrawal.",
+                "investigation or warning, a product recall or withdrawal, or a "
+                "security flaw disclosed in the company's own product. A flaw the "
+                "company found in someone else's product is research.",
     "other": "Anything else: a newsletter, event, webinar, opinion, recap, "
              "financial results, promotion, an advertising or marketing "
              "campaign, or plans for the future.",
