@@ -4604,10 +4604,10 @@ def _v2_investor_network(market: Dict[str, Any]) -> str:
     from urllib.parse import quote
     q = quote(name)
     return (f'<section class="v2-sec v2-wide" id="v2-investors" style="--sec:#4cbba5">'
-            f'<div class="n-sec-head"><h2>Who funds these vendors</h2>'
+            f'<div class="n-sec-head"><h2>Who&#x27;s Funding Who?</h2>'
             f'<a class="v2-more" href="{CF_SITE}/investors?market={q}#network" target="_blank" rel="noopener">'
-            f'Full investor network &rarr;</a></div>'
-            f'<p class="v2-subline">Investors in this market\'s vendors, from the Cyberfuturists investor database.</p>'
+            f'Check out the full network &rarr;</a></div>'
+            f'<p class="v2-subline">See which investors are backing the vendors in this market. Data from the Cyberfuturists investor database.</p>'
             f'<iframe src="{CF_SITE}/embed/investor-network?market={q}" title="Investor network: {esc(name)}" '
             f'loading="lazy" style="display:block;width:100%;height:740px;border:0;border-radius:8px"></iframe>'
             f'</section>')
