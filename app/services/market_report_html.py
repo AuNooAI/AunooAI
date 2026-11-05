@@ -3747,6 +3747,8 @@ html[data-theme="dark"] .mm-v2 .n-theme .n-theme-sun { display:none; }
 .mm-v2 .n-main, .mm-v2 .n-river { padding:0; }
 .mm-v2 .n-main > .n-head, .mm-v2 .n-river > .n-head { margin-bottom:var(--s-5); }
 .mm-v2 .v2-mast > div:last-child, .mm-v2 div.n-head > div:last-child { display:grid; justify-items:end; gap:var(--s-2); }
+/* A long market name wraps onto two lines instead of pushing the scope and period buttons under it. */
+.mm-v2 .v2-mast > div:first-child, .mm-v2 div.n-head > div:first-child { flex:1 1 20rem; min-width:0; }
 .mm-v2 .v2-mast .n-periods, .mm-v2 div.n-head .n-periods { margin-bottom:0; }
 .mm-v2 .n-main > .n-block, .mm-v2 .n-main > .mm-drawer, .mm-v2 .n-main > .n-grid, .mm-v2 .n-main > .n-distil,
 .mm-v2 > .mm-drawer, .mm-v2 .n-river > .n-block, .mm-v2 .n-river > .n-distil, .mm-v2 .n-river > .v2-river {
@@ -5714,8 +5716,7 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
     body: List[str] = [f"{_FONT_LINK_V2}<style>{EXTRA_CSS}{NEWS_CSS}{DARK_CSS}{V2_CSS}{_v2_theme_css(market)}</style>",
                        '<div class="mm-news mm-v2">',
                        '<div class="n-top">' + _brand_line()
-                       + '<nav class="n-jump" aria-label="Sections">'
-                       '<span class="n-jump-label">Sections</span>' + jump + '</nav>'
+                       + '<nav class="n-jump" aria-label="Sections">' + jump + '</nav>'
                        f'<nav class="n-pages" aria-label="Pages">{pages}{_theme_toggle()}</nav>'
                        f'<span class="n-market">{esc(market["name"])}</span></div>'
                        + _feed_strip(market)]
