@@ -531,7 +531,8 @@ def _brand_line() -> str:
             'Cyberfuturists</a></span></span>'
             '<span class="n-brand n-brand-made">'
             + _brand_mark("aunoo-mark.png", "Aunoo", height=22)
-            + '<span>made using <a href="https://aunoo.ai/">Aunoo</a></span>'
+            # No link: Aunoo is the Cyberfuturists' own intelligence platform (user, 2026-11-05).
+            + '<span>made using Aunoo</span>'
             '</span>')
 
 
