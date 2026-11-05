@@ -4611,8 +4611,14 @@ def _v2_investor_network(market: Dict[str, Any]) -> str:
             f'<a class="v2-more" href="{CF_SITE}/investors?market={q}#network" target="_blank" rel="noopener">'
             f'Check out the full network &rarr;</a></div>'
             f'<p class="v2-subline">See which investors are backing the vendors in this market. Data from the Cyberfuturists investor database.</p>'
-            f'<iframe src="{CF_SITE}/embed/investor-network?market={q}" title="Investor network: {esc(name)}" '
-            f'loading="lazy" style="display:block;width:100%;height:740px;border:0;border-radius:8px"></iframe>'
+            f'<iframe id="cf-investor-frame" src="{CF_SITE}/embed/investor-network?market={q}" '
+            f'title="Investor network: {esc(name)}" '
+            f'loading="lazy" style="display:block;width:100%;height:1150px;border:0;border-radius:8px"></iframe>'
+            # The embed posts its own height, so the lists under the graph are never cut off.
+            f'<script>addEventListener("message",function(e){{'
+            f'if(e.origin!=="{CF_SITE}"||!e.data||e.data.type!=="cf-investor-network-height")return;'
+            f'var f=document.getElementById("cf-investor-frame");'
+            f'if(f)f.style.height=Math.ceil(e.data.height)+"px";}});</script>'
             f'</section>')
 
 
