@@ -1,3 +1,87 @@
+## 2026-11-05 — Cyberfuturists moves to cyberfuturists.com; Securing AI and Exposure Management in Europe on their own domains; site copy rewritten; Services merged into Vendors and End Users
+
+### Goal
+
+Oliver asked for the Cyberfuturists site (built at cyberfuturists.aunoo.ai) to take over cyberfuturists.com from the old GoDaddy site. Over the day he also renamed the AI Security market to "Securing AI" (aisecwire.com became securingainews.com), asked for the site copy to read like a real company website, added two analysts, and simplified the menu. Most of the work is in the Cyberfuturists repo (`/home/orochford/sites/cyberfuturists`, which has no docs folder of its own); the market-page changes are in this repo. Cyberfuturists SHAs are marked "cf".
+
+### Ops: cyberfuturists.com points at this server (cf `62cf043`, `e0017f8`)
+
+At GoDaddy, Oliver replaced the two A records on `@` (GoDaddy website builder, `13.248.243.5` and `76.223.105.230`) with one A record to `5.9.100.178`. MX, SPF and Microsoft 365 records were left alone; email still runs through Outlook. We issued a Let's Encrypt certificate for `cyberfuturists.com` and `www` (certbot `--webroot /var/www/html`).
+
+The nginx file keeps its old name, `/etc/nginx/sites-available/cyberfuturists.aunoo.ai` (copy in cf `deploy/nginx-cyberfuturists.aunoo.ai.conf`). cyberfuturists.com is now the site. `www` and every page on cyberfuturists.aunoo.ai answer 301 to cyberfuturists.com, but the old host still serves `/api/` itself, because the market sites call it. Paths from the old GoDaddy site redirect to their new pages: `/about-the-cyber-futurists`, `/privacy-policy`, `/formats-and-fees`, `/resources`, `/ctem-in-europe`, `/when-marketing-fails`, `/security-pipeline-report` and `/secops-at-the-nexus-of-ai` (the last goes to Daylight's landing page). `CF_SITE_URL` in cf `api/.env` and `site` in `marketing/astro.config.mjs` are now cyberfuturists.com.
+
+Google sign-in for staff was switched on. Oliver created the OAuth client with the redirect URI `https://cyberfuturists.com/api/auth/google/callback`; `CF_GOOGLE_CLIENT_ID` and `CF_GOOGLE_CLIENT_SECRET` are in cf `api/.env`. `GOOGLE_CALLBACK` in cf `api/main.py` reads an optional `CF_GOOGLE_CALLBACK` override, which is currently unset.
+
+### Incident: a sponsored report was a free public download for about an hour (cf `8f1b5c5`, `987912c`)
+
+The old GoDaddy site linked three PDFs on `img1.wsimg.com`. To make it safe to cancel GoDaddy's website builder, we copied them onto our site. One of them, filed as "Emerging Cybersecurity Technology", turned out to be the Security Telemetry Pipelines report under its series name. It is byte-for-byte the same file (md5 `6d0378f5…`), Auguria sponsored it, and our site gives it only to signed-in end users. For about an hour it was a public download, which broke the rule that we never ungate a sponsored paper.
+
+We found it while relabelling the item, by reading the PDF's cover. The copy was moved out of `uploads/content`, and the "Emerging Cybersecurity Technology" content item went back to draft. The real Security Telemetry Pipelines page is unchanged and still gated. The other two PDFs, AI SecOps Market Shape and the Service Overview, name no sponsor and stay public.
+
+### Feature: Exposure Management and Securing AI on their own domains (`14559946`, cf `987912c`, `5a0a943`)
+
+**exposuremanagementnews.com.** Every Cyberfuturists link to the Exposure Management market now uses the new domain. That covers the market card, the "Markets we track" list, the latest-news feed (the old ctem feed URL had started redirecting to HTML), the vendor "tracked on" links and the weekly sync. In the cf database we updated the microsite card, the `feeds` row and 90 vendors' `tracked_at` links. `CF_SITE` in `app/services/market_report_html.py` is now cyberfuturists.com on bugfixing, aisecurity and ctem.
+
+**Europe view at `/europe`.** The Global/Europe switch sent readers to ctem.aunoo.ai, because the new domain only served the global market. `/etc/nginx/sites-available/exposuremanagementnews.com` now proxies `/europe` to ctem market 1 with its own micro-cache entry. It also lets market 1's beacon and form paths through: the location regexes now match `markets/(1|2)`. On ctem, `bw_markets.config.market_switch` for markets 1 and 2 points Europe at `https://exposuremanagementnews.com/europe`. The page's section links are relative (`?section=…`), so they stay on `/europe`.
+
+**Securing AI.** On aisecurity, `bw_markets.name` for market 1 became "Securing AI", and `config.chart.title` became "Securing AI Top 40 Movers". `CF_INVESTOR_NETWORK` in the aisecurity `.env` is now `1:Securing AI`. The internal topic name "Market Monitoring AI Security" stays, because articles are filed under it. On Cyberfuturists, the name, colours, links, latest feed and weekly sync changed, along with the market card, the `feeds` row and 53 vendors' `tracked_at` links. The internal key `aisecwire` stays.
+
+### Fix: market page header and menu (`66b05d6d`, `d4c82816`)
+
+**`app/services/market_report_html.py`** (bugfixing, aisecurity, ctem):
+- **Long market names.** "European Exposure Management Market" filled the header's flex row, so the Global/Europe and 7/30/90 days buttons wrapped below the title. The title column now has `flex:1 1 20rem; min-width:0`, which makes the title wrap onto two lines while the buttons stay top right. On narrow screens the buttons still wrap below.
+- **"Sections" label.** Removed from the section menu.
+- **Aunoo link.** "made using Aunoo" no longer links to aunoo.ai on Cyberfuturists-branded sites, because Aunoo is now Cyberfuturists' own intelligence platform.
+
+### Feature: site copy, analysts and menu (cf `79bba3e` … `89f9fd3`)
+
+**Copy.** Oliver rejected the first rewrites as AI-sounding, then the Simplified Technical English pass as robotic. The final copy was written by hand on every page in a plain company voice, using his own phrases ("How we can work together", "Who's Funding Who?", "Check out the full network", "tracked continuously"). The research and market site cards live in the cf `content_items` table, and we edited them there.
+
+**Analysts.** An Our Analysts section on About, with a "Meet Our Analysts" button in the leadership card:
+- Oliver, with the new headshot from `83a.jpg`;
+- Lamine Aouad, Chief of Research, covering cybersecurity and AI;
+- Ryan Marohn, analyst for ambient AI in healthcare.
+
+The new headshot replaced the old photo everywhere, including `/analysts`, which had loaded an old file from the previous site's Supabase storage.
+
+**Menu.** "Market Sites" is now "Market Intelligence". "Sponsor Research" is now "Vendors" and sits before End Users. The Services tab is gone:
+- Vendors took advertising, report sponsorship, AEO/GEO, analyst advice, supporting content, speaking and the Service Overview download.
+- End Users took the data feeds, analyst calls and an investor card.
+- About took Coverage Areas.
+- `/services` answers 301 to `/sponsor-research`.
+
+**Aunoo.**
+- About has a "Data-Driven Research" section naming Aunoo as our intelligence platform, and the Data Feeds page names it too.
+- "made using Aunoo" shows, unlinked, in the market intelligence sites section.
+- The home hero shows "Powered by aunoo" under the four figures, as well as the corner badge.
+
+**Home page.** It lists four market site cards, including "Exposure Management in Europe" (a `content_items` row), and eight tracked markets. The ambient AI market shows "with Ryan Marohn", linked to his analyst card. The market intelligence sites section now ends with Oliver's line "Available via MCP for AI as well as humans." (cf `1395db5`, reworded in the next commit).
+
+### Verification
+
+- **DNS:** `dig` at ns13/ns14.domaincontrol.com, 8.8.8.8 and 1.1.1.1 returned `5.9.100.178` for cyberfuturists.com, and the same for securingainews.com at ns41/ns42.
+- **Redirects:** `curl` returned 301 for www, every old GoDaddy path listed above, cyberfuturists.aunoo.ai pages and `/services`.
+- **APIs:** `cyberfuturists.aunoo.ai/api/auth/google/config` answered 200, and `/api/auth/google/config` reported `"enabled": true`.
+- **Google sign-in:** following the start redirect landed on Google's sign-in page with no `redirect_uri_mismatch`.
+- **PDFs:** `/api/content/<id>/file` served the AI SecOps Market Shape PDF (749,444 bytes), and `/downloads/cyberfuturists-service-overview.pdf` served 7,767,298 bytes. The removed copy now answers 404.
+- **Exposure Management:** a Playwright click test went Global → Europe → Market moves → Global, and every step stayed on exposuremanagementnews.com. Measured header boxes after the fix: the Europe title column is 881 px wide and the buttons sit at x 1053.
+- **Market sites:** after the restarts, `curl` found 0 `href="https://aunoo.ai` and 0 `n-jump-label">Sections` on aisocnews.com, securingainews.com and exposuremanagementnews.com.
+- **Rendered pages:** every changed page was read as rendered text with Playwright (`/var/tmp/cfcheck/text.mjs`) and checked against screenshots. New copy passed `check_ai_tells` with a "clean" verdict.
+
+### Propagation
+
+- **Market pages** (`market_report_html.py`): bugfixing (canonical, committed), copied to aisecurity and ctem. Restarted with `scripts/restart_when_quiet.sh`: bugfixing 11:50 and 12:31, aisecurity 11:48 and 12:32, ctem 11:48 and 12:34. None of the restarts logged tracebacks. Other tenants don't use Cyberfuturists branding, so they need nothing.
+- **Changes outside version control:**
+  - `/etc/nginx/sites-available/exposuremanagementnews.com` (the `/europe` block and the market 1 paths) is in no repo; a backup is at `/var/tmp/cfcheck/nginx-emn.bak-*`.
+  - The ctem `market_switch` config, the aisecurity market name and chart title, `CF_INVESTOR_NETWORK`, and the cf `api/.env` settings are database or `.env` state.
+  - The cf `content_items`, `feeds` and `vendordata` edits are database rows.
+- **Cyberfuturists:** all cf commits are on its `main`. The site is rebuilt and the API restarted.
+
+### Lessons
+
+- **Read a PDF's cover before publishing it.** Do this before attaching or ungating any PDF taken from an old site, because a file named after a series can be a sponsored report.
+- **This server's DNS cache goes stale after a GoDaddy change.** It reported the old A records for both cyberfuturists.com and securingainews.com after they had switched. Run `resolvectl flush-caches`, or `dig @<authoritative NS>`, before telling Oliver a domain has not moved.
+
 ## 2026-10-27 — Reddit seeding detector built: finds coordinated Reddit posts in market topics, admin panel, theme collection
 
 ### Goal
