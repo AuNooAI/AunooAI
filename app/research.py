@@ -107,8 +107,7 @@ class Research:
             ensure_model_env_vars()
             
             # Log important environment variables (masked)
-            for key in ['FIRECRAWL_API_KEY', 'PROVIDER_FIRECRAWL_KEY', 'OPENAI_API_KEY', 
-                       'ANTHROPIC_API_KEY', 'AZURE_OPENAI_API_KEY']:
+            for key in ['FIRECRAWL_API_KEY', 'PROVIDER_FIRECRAWL_KEY', 'ANTHROPIC_API_KEY']:
                 value = os.getenv(key)
                 if value:
                     masked = f"{value[:4]}...{value[-4:]}" if len(value) > 8 else "[SET]"
@@ -1218,9 +1217,7 @@ class Research:
                             logger.error(f"  {key}={masked}")
                     
                     # Add more detailed logging about API keys
-                    logger.error(f"OPENAI_API_KEY configured: {'Yes' if os.environ.get('OPENAI_API_KEY') else 'No'}")
                     logger.error(f"ANTHROPIC_API_KEY configured: {'Yes' if os.environ.get('ANTHROPIC_API_KEY') else 'No'}")
-                    logger.error(f"AZURE_OPENAI_API_KEY configured: {'Yes' if os.environ.get('AZURE_OPENAI_API_KEY') else 'No'}")
                     
                     raise ValueError(f"No AI models available. Cannot set model to {model_name}")
             
