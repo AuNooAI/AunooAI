@@ -161,6 +161,78 @@ On securingainews.com and on exposuremanagementnews.com (both markets 1 and 2), 
 - A Playwright session sets `navigator.webdriver`, so the page script never fires under it. Test the beacon with direct POSTs and delete the test rows.
 - aisecurity has drifted from canonical in `market_report_html.py`. Patch it in place, or bring it up to date on purpose; do not copy the whole file.
 
+### Later on 6 Nov: company pages show the whole description; cyberfuturists.com home, research and contact pages reworked
+
+Oliver reviewed the company pages and cyberfuturists.com in the afternoon. The fixes below came out of that review, one request at a time. Cyberfuturists SHAs are marked "cf" as above.
+
+**Company descriptions and the subscriber box (`da5e93d3`).** `app/services/market_vendor_page.py` cut the description at 420 characters with an ellipsis. Most descriptions are longer: 280 of the 396 profiles across the three sites run past 420, up to about 2,000. The page now shows the whole text. Oliver also asked us to rewrite the box on what the feed adds:
+- It is now headed "What subscribers get on <company>" and opens "Subscribers ask their AI assistant and it answers from our data, which includes:".
+- Each item is one short sentence.
+- The developments item only appears when the page shows fewer developments than we hold (`len(devs) > SHOWN_DEVELOPMENTS`). Before, it offered "the full dated record" even when the page already showed all of it.
+
+Some descriptions are the company's own LinkedIn copy, so the full text now shows things the cut used to hide, such as Anvilogic's "We're hiring" line.
+
+**Feed health reports how much we processed (`a0254302`, `a3eb6f3d`).** `health()` in `app/services/market_feed_provision.py` returns three new 30-day figures for the market:
+- `articles_30d`: distinct articles and posts tied to one of the market's vendors (`bw_article_categories.classified_at`).
+- `vendor_readings_30d`: `bw_vendor_snapshots` rows for the market's vendors, leaving out `funding_wrong_company`.
+- `records_considered_30d`: the candidate records `material_developments` reviewed to produce the page's developments.
+
+cyberfuturists.com adds these up for its home page (below).
+
+**cyberfuturists.com home hero (cf `1d4b62e`, `ad0db2c`, `aebf29e`, `aa7bcf7`).**
+- **The card's rows.** We removed the "Analyst · Oliver Rochford" row. The card now reads as a funnel over 30 days: Data points, Signals reviewed, Signals published. Oliver asked for this because the old "Signals" row (332) looked far too small for 30 days' work. The 332 counts only what the market pages published.
+- **Where the figures come from.** `_market_counts_30d()` in `api/main.py` replaces `_market_signals_30d()`. It reads each site's feed health. `site_stats` writes `datapoints_30d` and `signals_reviewed_30d` into the content snapshot, and keeps the last good value if a site does not answer.
+- **Other hero changes.** The EU badge now follows the eyebrow text (`Eyebrow.astro`). The first button reads "Vendor? Submit your data". The intro adds "Our research is data-driven and transparent: every finding shows its sources."
+
+**Home and Research page layout (cf `1d4b62e`, `6af1b4b`, `aa7bcf7`).**
+- **Find a vendor.** The results list showed at most 6 matches and could not scroll. It now shows up to 50, in a list that scrolls inside the card (`SearchCard.tsx`, `SearchCard.css`). /vendors in the web app now uses the same search card. It is copied into `web/src/components/vendors/` with the marketing tokens it needs set on `.psearch`, because the web app does not define them.
+- **Its position.** Find a vendor moved from just under the hero to the foot of the home and Research pages. Its own top padding is gone. Before, it stacked on the next section's padding and left a 240px gap.
+- **RFP Builder beta card.** A new card, "Join the beta" (`/auth?as=end_user&tab=register&next=/rfp`), sits in the market sites section. It went first under Find a vendor, and Oliver said the two calls to action sat too close together.
+
+**140px under the menu on every page (cf `e02bf6b`).** Marketing pages had 184px between the menu and the first card (`HeroSection` `pt-65`), and web app pages had 96px (`PageHero` `md:pt-24`). Both are now 140px (`pt-54` and `md:pt-[140px]`).
+
+**Paper downloads (cf `e02bf6b`, `e4ac725`).** Oliver reported that the PDFs on `/research/ctem-in-europe` could not be downloaded. Two separate bugs caused it:
+1. **The button never worked.** The page's browser script imported `content/papers.ts`, which imports `live.ts`, which uses Node's `process`. The script threw `ReferenceError: process is not defined` on load, so the button had no click handler for anyone. The labels it needs now live in `content/paper-page.ts`, which has no imports.
+2. **Google sign-in came back signed out.** Google sign-in returns to the starting page with the session in the URL hash (`#cf_session=`). Only the web app read and stored that hash. `BaseLayout.astro` now does the same on every marketing page.
+
+**Research items (DB changes, cyberfuturists `content_items`).** These went in by SQL, matching what Admin > Content writes, and the site was rebuilt after each:
+- "AI SecOps Market Shape" is renamed "AI SOC Vendor Strategies". The slug stays `ai-secops-market-shape`, so old links work. The static fallback titles in `papers.ts` and `research-page.ts` match.
+- We added "Platformization vs Best-of-Breed", Oliver's 23-page slide deck from 7 Aug 2025: id `070d3667-…`, kind `tool`, source "Presentation", access `end_user`. Page 1, rendered with `pdftoppm`, is its cover. It went in as a paper first and moved to "Tools and working material" at Oliver's request.
+- CTEM in Europe is now `access = 'public'`.
+- Oliver set the gating rule: which papers need sign-in varies per paper, and he decides it in Admin > Content > Access.
+
+**Contact page (cf `1d4b62e`).** A "Book a call" button now opens `https://calendar.app.google/wFofEQQpr2F38jqf6`.
+
+#### Verification (later on 6 Nov)
+
+- **Company pages:** a live fetch of `securingainews.com/?vendor=25` returned a 980-character description and the heading "What subscribers get on Aembit". `aisocnews.com/?vendor=49059` returned 1,081 characters.
+- **Feed health:** `_developments_30d` on bugfixing market 2 returned 116 developments, 19 signals and 4,125 records considered. `_market_counts_30d()` returned signals 332, data points 28,844 and reviewed 16,652.
+- **Gaps:** a Playwright measurement of the menu-to-card gap gave 140px on `/`, `/contact`, `/research`, `/research/ctem-in-europe`, `/vendors`, `/investors` and `/rfp`.
+- **Downloads:**
+  - Signed out, the button went to `/auth?as=end_user&next=/research/ctem-in-europe`, with no page errors.
+  - With a minted staff session, it downloaded "Cyberfuturists CTEM in Europe Report.pdf" (3,002,601 bytes). We deleted the session file afterwards.
+  - After the access change, it downloaded signed out.
+- **Sign-in hand-off:** a fake `#cf_session=` hash was stored in localStorage, and the hash was removed from the URL.
+- **Search:** typing "a" gave 50 rows, with a list `scrollHeight` of 3,400 against a `clientHeight` of 408. /vendors also gave 50 rows.
+- **Layout:** the section order from Playwright puts the RFP card after the market sites, and "Find a vendor" second to last on both pages.
+
+#### Propagation (later on 6 Nov)
+
+- **Code.** `market_vendor_page.py` and `market_feed_provision.py` were identical to canonical HEAD on aisecurity and ctem, so we copied the whole files.
+- **Restarts.** We restarted all three sites with `scripts/restart_when_quiet.sh` three times:
+  - 12:42–12:55, for `da5e93d3`;
+  - 13:33–13:35, for `a0254302`;
+  - 13:40–13:43, for `a3eb6f3d`.
+
+  Each run reported 0 tracebacks. The first attempt passed full names (`bugfixing.aunoo.ai`), which the script turns into `bugfixing.aunoo.ai.aunoo.ai`. It restarted nothing, and we stopped it.
+- **cyberfuturists.com.** We rebuilt it with `content.rebuild_site()` and `npm run build` in `web/`, and restarted `cyberfuturists-site.service`. `web/dist` held root-owned files from another build, which made `npm run build` fail with EACCES. `chown -R orochford web/dist` fixed it.
+
+#### Lessons (later on 6 Nov)
+
+- `restart_when_quiet.sh` takes short site names (`bugfixing aisecurity ctem`), not domains.
+- In an Astro page, a `<script>` that imports a content module bundles everything that module imports. Anything touching `process`, `fs` or `path` breaks the page in the browser. Keep browser-side labels in a module with no imports.
+- When listing an uploads folder, do not pipe it through `head`. A cut-off listing made us report the CTEM PDF as missing when it was there.
+
 ## 2026-11-05 — Cyberfuturists moves to cyberfuturists.com; Securing AI and Exposure Management in Europe on their own domains; site copy rewritten; Services merged into Vendors and End Users
 
 ### Goal
