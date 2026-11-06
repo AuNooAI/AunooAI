@@ -233,6 +233,57 @@ cyberfuturists.com adds these up for its home page (below).
 - In an Astro page, a `<script>` that imports a content module bundles everything that module imports. Anything touching `process`, `fs` or `path` breaks the page in the browser. Keep browser-side labels in a module with no imports.
 - When listing an uploads folder, do not pipe it through `head`. A cut-off listing made us report the CTEM PDF as missing when it was there.
 
+### Last changes on 6 Nov: company page feed box rewritten; home hero and Contact wording
+
+**Feed box on company pages (`f98bf5b3`).** Oliver called the earlier rewrite "terrible" and pointed at the subscribe page (`/api/market-monitor/markets/2/subscribe`). The box in `app/services/market_vendor_page.py` now uses the subscribe page's terms:
+- The heading is "Track <company> in the intelligence feed".
+- The opening says the page stays free and the feed is the data underneath it. It says our analysts check the feed every week, with the source on every finding, and that it goes into Claude, ChatGPT, Copilot or the reader's own agents.
+- Each list item says what the reader learns about the company, with the company's own count in brackets, such as "(209 so far)".
+- "The 10 figures behind its place on the map" is gone, and so is the unused `inputs` count.
+- The developments item shows again whenever the company has any, because the feed holds the dated record.
+
+**cyberfuturists.com wording (cf `ce681f4`, `f983e56`, `86a9dc9`).**
+- On Contact, "Schedule a Meeting" now uses the same booking page as "Book a call" (`wFofEQQpr2F38jqf6`). The old link (`AvgNABzyvbcPaPLH9`) is gone from the site.
+- The hero intro ends "Our research is data-driven and transparent." It no longer adds "every finding shows its sources".
+- The line under the intro reads "Independent · Data-driven". It used to read "Independent · Every finding sourced".
+
+**Verification.**
+- Live fetches after the restart returned "Track Aembit in the intelligence feed" on `securingainews.com/?vendor=25`, Anvilogic on aisocnews.com (`?vendor=49059`) and Siemba on exposuremanagementnews.com (`?vendor=196`).
+- An offline render of Anvilogic showed the five items, with its counts: 2 open roles, 9 readings since 27 Aug 2026, and 209 articles and posts.
+- On cyberfuturists.com, `/contact` has two links, both to `wFofEQQpr2F38jqf6`. The home page no longer contains "Every finding sourced".
+
+**Propagation.**
+- We copied `market_vendor_page.py` whole to aisecurity and ctem, because both matched canonical HEAD.
+- `restart_when_quiet.sh` restarted bugfixing at 14:24, aisecurity at 14:25 and ctem at 14:28, with 0 tracebacks. systemd also shows the three services starting at 14:11–14:14, and the new box was live from then.
+- We rebuilt cyberfuturists.com with `content.rebuild_site()`.
+
+### Personal-email end users wait for approval; RFP card says "free for enterprises"
+
+**RFP beta card (cf `06703e6`).** The home page card's note now reads "Free for enterprises. Sign up with your company email."
+
+**Approval queue for personal-email sign-ups (cf `8000d32`).** Oliver first asked to block personal email domains, then asked to send those accounts to us for approval instead, "same as vendor submissions and corrections". Before this, sign-up accepted any address.
+- **Migration.** `db/migrations/012_end_user_approval.sql` adds `profiles.approval` and `profiles.approval_reason`. `approval` is NULL for approved accounts (every existing one), `'pending'` or `'rejected'` otherwise. We applied it to the `cyberfuturists` database by hand with psql.
+- **Sign-up.** `api/main.py` has `PERSONAL_DOMAINS`, about 40 providers such as gmail.com, outlook.com, yahoo.com, icloud.com, proton.me and gmx.de. When an end user signs up with one of these, by email (`/api/auth/signup`) or Google (`_google_end_user`, new accounts only), the account is created with `approval = 'pending'` and the reason "personal email address (<domain>)". `_approval_needed_mail` emails `CONTACT_NOTIFY` with a link to Admin > Accounts. Company addresses and vendor sign-ups are unchanged.
+- **No rights while pending.** `caller()` returns the role `pending` for any account with an approval flag. The checks that need `end_user` therefore refuse it: `content._can_download` and the RFP API. The generic `/api/db` profile update now drops `approval` and `approval_reason` along with `user_type`, so users cannot approve themselves.
+- **Admin.** `POST /api/admin/users/{uid}/review` takes `{approve}` and either clears the flag or sets it to `'rejected'`. Approving emails the user. The admin summary returns `accounts_pending`, and the Accounts tab label shows the count. `UsersTab.tsx` gets an "Accounts to approve" card with Approve and Reject buttons, plus a badge on held accounts.
+- **What the user sees.** `ProtectedRoute` shows a new `AwaitingApproval` page while the profile has an approval flag. Its wording differs for pending and for rejected accounts. `RegisterForm` asks end users for a company email and says that a personal address waits for approval.
+
+**Verification.** We ran the real app in-process with `TestClient`, with `_send_mail` replaced by a recorder, so no email went out:
+
+| Check | Personal address (gmail.com) | Company address |
+|---|---|---|
+| Sign-up | 200, `approval: pending`, reason "personal email address (gmail.com)" | 200, no flag |
+| Gated download | 403 | 200 |
+| `GET /api/rfp/projects` | 403 | 200 |
+
+- An `/api/db` update that tried to set `approval` to NULL left it at `pending`.
+- `accounts_pending` showed 1. The review call returned `{'ok': True, 'approval': None}`.
+- The recorded emails were: a confirmation to each user, the "account to approve" email to Oliver, the normal new-account email for the company address, and the "approved" email.
+- We deleted both test accounts afterwards.
+- Not tested: Google sign-up with a real personal Google account, because it needs a live login. It uses the same `_personal_email` check.
+
+**Propagation.** cyberfuturists only. The web app was rebuilt and `cyberfuturists-site.service` restarted.
+
 ## 2026-11-05 — Cyberfuturists moves to cyberfuturists.com; Securing AI and Exposure Management in Europe on their own domains; site copy rewritten; Services merged into Vendors and End Users
 
 ### Goal
