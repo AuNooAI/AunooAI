@@ -1,3 +1,166 @@
+## 2026-11-06 — Public company pages on the three market sites; Cyberfuturists traffic stats and weekly email; investor graph v2; About and Speaking pages written as the firm; Swimlane webinar sponsored
+
+### Goal
+
+This entry covers the afternoon of 5 Nov and the morning of 6 Nov, after the 5 Nov docs commit (`75b1262d`). Oliver asked for:
+- a richer investor graph;
+- the About, Speaking and Advisory pages to describe the firm rather than him;
+- traffic stats for cyberfuturists.com like the ones aisocnews.com has, added to the Monday email;
+- the "Tracked on AI and Agentic SOC" link on a Cyberfuturists vendor page to open the company's profile on aisocnews.com. That profile did not exist, so we built one, and Oliver asked us to "keep something good back to justify signing up".
+
+Cyberfuturists SHAs (repo `/home/orochford/sites/cyberfuturists`, which has no docs folder) are marked "cf".
+
+### Feature: a public page for each company on the market sites (`d4fe97e3`, `b5ab4795`, cf `9bb0553`)
+
+Before this, aisocnews.com, securingainews.com and exposuremanagementnews.com had no page for a single company. The public site is one page, and every other path redirects to it. The Cyberfuturists "Tracked on" button therefore went to the front page.
+
+**`app/services/market_vendor_page.py`** (new) builds the page, which `report.html?vendor=<brand id>` serves. On the public hosts that is `/?vendor=<brand id>`: nginx already passes the query string through to `report.html`, so nginx needed no change. **`app/routes/market_monitor_routes.py`** gained the `vendor` query parameter. A brand the market does not track, or one with `role = 'excluded'`, gets a 404.
+
+**What the page shows for free:**
+- name, logo, segment and description;
+- its tier and band on the Market Maturity Map;
+- its Top 40 place, last week's place, its highest place and weeks on the chart, also checking the large-incumbents Top 40;
+- website, headquarters, founding year, and staff with the change over the map's period;
+- open roles (`market_analysis.open_listings`) and last funding;
+- its five latest developments from the last 180 days, using the front page's story cards.
+
+**What it holds back, with this company's own counts.** A box lists what the intelligence feed adds, then a "See plans and pricing" button and a sample question to ask an AI assistant. For Anvilogic it reads:
+- the peer comparison and the 10 measures behind its map score;
+- the full dated record (3 developments);
+- its 2 open roles by title and location;
+- 9 headcount readings since 27 Aug;
+- all 208 articles and posts we hold.
+
+Each item matches one in `market_subscription._whats_inside`, which names only what a key can reach today.
+
+**Speed.** `material_developments` for the whole market takes about 6 s. The page keeps one copy per market for 15 minutes (`_DEV_TTL`). When the copy is stale it serves it straight away and refreshes it in a background thread (`b5ab4795`). Only the first page after a restart waits; a stale copy is served in 0.04 s.
+
+**Front page.** `_v2_chart` takes a `vendor_href`, so each name in the Top 40 links to its company page. The link carries the reader's signed token or key through `_relink`.
+
+**Cyberfuturists.**
+- `scripts/sync_tracked.py` now stores each site's link as `https://<site>/?vendor=<brand id>`.
+- `db/load.merge_market_facts` refreshes the link for a site a vendor already lists. Before, it only added new sites.
+- `api/vendor_profile.py` uses the stored link when it has `?vendor=` in it, and falls back to the site's front page otherwise.
+
+We ran `scripts/weekly_sync.sh` by hand, which gave 351 of 375 vendors a company link. The other 24 have an empty `tracked_at`, so no market site tracks them.
+
+### Feature: cyberfuturists.com traffic, the same way aisocnews.com counts it (`caadc87f`, `e3f5ad82`, `23228a91`, cf `5d825e9`, `b1d4a5a`, `872fde2`)
+
+**Server log.** **`scripts/market_log_visitors.py`** (root's crontab, hourly at :07) now also reads cyberfuturists.com. It writes into the Cyberfuturists database (`site_log_visitors`, cf migration `db/migrations/008_traffic.sql`), using the same visitor rule and DB-IP network check as the market sites. `cf_is_view` leaves out `/api/`, assets, signed-in areas, `/embed/` and `/.well-known/`. Each vendor profile counts as the page `/vendors/(a vendor)`. Counting starts on 5 Nov, because the old host cyberfuturists.aunoo.ai was mostly our own testing.
+
+**Page script.** cf `api/traffic.py` is `market_audience` without the markets and sponsors.
+- It serves `/api/traffic.js` and receives `POST /api/beacon`.
+- It counts a reader only after a real input event, and stores a hash made with a daily salt: no IP address, no cookies.
+- Both the Astro pages and the React app load it.
+
+cf `b1d4a5a` removed the leftover Lovable `gptengineer.js` script from `web/index.html`.
+
+**Admin > Traffic tab** (cf `web/src/components/admin/TrafficTab.tsx`). It now has:
+- the visitors, page views, confirmed readers and engaged reads tiles, with periods of 7, 30 and 90 days;
+- a by-day chart of visitors and page views;
+- sources, pages and countries;
+- an AI section as on aisocnews.com: visitors from AI, assistant reads, AI search indexing, and the three "by" lists (cf `872fde2`);
+- outside links clicked;
+- a "Daily figures (CSV)" button with the Readers tab's columns, built in the browser because admin calls carry a bearer token.
+
+Chart animation is off, because the screenshot of the two-day chart drew no lines while it was still animating.
+
+**Monday email.** **`scripts/aisocnews_weekly_visitors.py`** adds a cyberfuturists.com section (`cyberfuturists_note`): visitors, page views, by day, sources, top pages, confirmed readers, contact messages, vendor submissions and the automated visits left out. The subject adds "· cyberfuturists.com: N". A failure there leaves the aisocnews.com part intact. The first email goes out on Mon 9 Nov and says the week is partial.
+
+### Fix: vulnerability scanners counted as visitors (`23228a91`)
+
+cyberfuturists.com answers every path with 200, because the React app catches unknown routes. `scan_logs` dropped only non-2xx responses, so a scanner asking for `/.git/config`, `/.aws/config`, `/%2eenv`, `/actuator/env` and the like counted as a visitor, and each probe counted as a page. On 6 Nov 60 of the 68 page views were one scanner.
+
+`PROBE` in `scripts/aisocnews_weekly_visitors.py` matches:
+- dot-files, except `/.well-known/`;
+- encoded dots (`%2e`);
+- `actuator`, `server-status`, `/debug/`, `wp-`, `xmlrpc`, `phpmyadmin`, `cgi-bin`, `/manager`, `.php`, `.env` and similar paths.
+
+A browser that asks for any of them is dropped for that day. This applies to every site the log job reads. The market sites answer these paths with 404, so it changes little there.
+
+### Feature: investor graph v2 (cf `c90be75`, `fcdca30`, `067a241`; `818e5971`, `4ed200b7`, `ca6545fe`)
+
+**Crunchbase rounds.** `brightdata_linkedin.map_crunchbase_company` (`818e5971`) keeps each round's type, its amount where disclosed and its investors, with a lead flag and whether each is a person. It also keeps every news headline that reads like a funding announcement. `scripts/backfill_crunchbase_rounds.py` re-ingests the Bright Data snapshots the provider still holds, with no new collection.
+
+**Cyberfuturists.**
+- `sync_tracked` writes each vendor's segment, last round and lead investors into `additional_info.market_facts` on every run.
+- It dates the latest round from funding headlines, and ties a headline to a Crunchbase round only by round name, a size within 10%, or an investor named in it.
+- `api/investor_types.py` sorts investors into venture capital, corporate, private equity, accelerator, public and angel, using hand-checked lists and name rules.
+- The graph shows lead investors in bold and colours vendors by stage. It adds investor-type filters, with accelerators off by default, and "competing bets" (one investor backing two or more vendors in one segment).
+- It also adds "Last 12 months only" and a Recent rounds list.
+
+**Embed.** The embed on the market sites now has the side lists and posts its height; the market page resizes its frame (`4ed200b7`). `?europe=1` opens it with European vendors only (cf `067a241`).
+
+**European vendors switch** (`ca6545fe`). On markets with `config.region_filter`, which today is aisocnews.com only, `?region=europe` limits the vendor views to vendors headquartered in Europe. Those views are the Top 40, who moved, attention, hiring and most active. News and totals still cover the whole market, and a note on the page says so.
+
+### Fix: Cyberfuturists vendor pages (cf `9aaaad5`, `91a103d`, `970cc75`; `97abc80c`)
+
+- **Tracked vendors read as untracked.** Tracking came only from developments in the last 180 days, so 197 of 351 tracked vendors said our sites did not track them. It now comes from `tracked_at`.
+- **Incidents.** An untracked vendor gets one sentence instead of a "no incidents" claim we never checked. The panel, now called "Incidents and security flaws", shows only when there is one.
+- **Security flaws as incidents.** In the market review (`market_post_review.py`, `market_actor_review.py`), a CVE or advisory for the vendor's own product now counts as an incident. A flaw the vendor found in someone else's product stays research. This applies to posts reviewed from now on; we did not redo earlier reviews.
+- **Vendor search.** Hovering a search result rebuilt the list under the pointer, so a click never landed. Fixed.
+
+### Copy: Cyberfuturists pages written as the firm (cf `0117640`, `6ec3e0e`, `dcebcb8`, `32dbdc9`)
+
+- **The promise.** The Home and About lines now read "Transparent, explainable and no pay to play."
+- **About.** "What we research now" and the coverage areas describe the firm's markets: AI and Agentic SOC, Securing AI, Exposure Management, Ambient AI in Healthcare and European Sovereign Technology. Before, they described one analyst.
+- **Speaking, Advisory and Home webinars.** These now speak as "we" and "our analysts". They name Oliver as the person who leads the research.
+- **`/analysts`.** It now goes to `/about#analysts`, and cf `web/src/pages/Analysts.tsx` was deleted.
+
+At Oliver's request, the home hero line, the Contact card, the Curious AI newsletter and the "Led by Chief Futurist" card stay personal.
+
+### Ops: sponsor panel (data only, no code)
+
+We added the Swimlane webinar "AI Reasoning Meets Reliability: A Model for AI Security Operations" to aisocnews.com as `market_featured` #6:
+- sponsored, placement both, sort -3, so it sits first;
+- it ends at 2026-11-12 17:00 UTC;
+- it links to the Zoom sign-up page from the LinkedIn post's comments, with the post's picture as its image.
+
+On securingainews.com and on exposuremanagementnews.com (both markets 1 and 2), we added the four items live on aisocnews.com: Swimlane, Intezer, the Anvilogic whitepaper and the Spectrum report. securingainews.com already had Spectrum. We used `scripts/market_featured.py add` with the same fields, then purged the nginx micro-caches.
+
+### Verification
+
+- **Company pages built offline** (`/var/tmp/vp/render2.py`) on each site's own tree, with no part left out (no "company page:" warning):
+
+  | Site | Pages | Failures | Time |
+  |---|---|---|---|
+  | bugfixing (market 2) | 121 | 0 | 10.6 s |
+  | aisecurity (market 1) | 53 | 0 | 8.9 s |
+  | ctem (market 2) | 194 | 0 | 3.8 s |
+
+- **Company pages live:**
+  - `https://aisocnews.com/?vendor=49059` answers 200 with the title "Anvilogic — AI in the SOC", in 9.1 s cold.
+  - `?vendor=1` answers 404.
+  - `securingainews.com/?vendor=18` (Adversa AI) and `exposuremanagementnews.com/?vendor=196` (Siemba) answer 200.
+  - Top 40 rows link to `?days=30&view=v2&vendor=107`, and so on.
+  - `/api/public/vendors/anvilogic` on Cyberfuturists returns `tracked_on` `https://aisocnews.com/?vendor=49059`. Playwright confirmed the button's link.
+- **Scanner rule:** it matches `/.git/config`, `/%2eenv`, `/actuator/env`, `/manager`, `/server-status` and `/debug/vars`. It does not match `/.well-known/security.txt`, `/about`, `/vendors/anvilogic` or `/manager-tools`.
+- **Log job re-run:**
+
+  | Site and day | Before | After |
+  |---|---|---|
+  | cyberfuturists.com, 6 Nov | 4 visitors, 68 page views | 2 visitors, 8 page views |
+  | cyberfuturists.com, 5 Nov | 19 visitors, 93 page views | unchanged |
+  | aisocnews.com, 5 Nov | 26 visitors | 25 visitors |
+
+- **Traffic tab:** a Playwright screenshot shows the AI section and both chart lines. The CSV downloaded with the ten expected columns.
+- **Weekly email:** a dry run for the week to 8 Nov gave the subject "aisocnews.com visitors, week to Sun 8 Nov: 115 · cyberfuturists.com: 17". The cyberfuturists.com figure was taken before the scanner fix.
+- **Sponsor items:** each of the four titles appears once on `securingainews.com/`, `exposuremanagementnews.com/` and `exposuremanagementnews.com/europe`.
+
+### Propagation
+
+- **Company page.** bugfixing has it. ctem got the three files copied, because they were identical to canonical HEAD. aisecurity's `market_report_html.py` and `market_monitor_routes.py` are older than canonical: it lacks `ca6545fe` and the adjacent-vendors line. So we copied the new module and applied the three small edits in place, rather than copying whole files. We restarted all three with `scripts/restart_when_quiet.sh`, then restarted bugfixing and aisecurity again (09:41 and 09:42) for `b5ab4795`. ctem's first restart (09:32) already had it.
+- **`818e5971` and `97abc80c`.** Identical on aisecurity and ctem.
+- **`ca6545fe`.** On bugfixing and ctem, not on aisecurity. It only acts where `config.region_filter` is set, and only bugfixing market 2 sets it.
+- **Log job and email.** These run from bugfixing only (root cron), so nothing needed copying.
+- **Cyberfuturists.** The web app was rebuilt and `cyberfuturists-site.service` restarted after each change.
+
+### Lessons
+
+- An app that catches every route answers 200 to scanners. A status-code filter alone does not keep them out of visitor counts.
+- A Playwright session sets `navigator.webdriver`, so the page script never fires under it. Test the beacon with direct POSTs and delete the test rows.
+- aisecurity has drifted from canonical in `market_report_html.py`. Patch it in place, or bring it up to date on purpose; do not copy the whole file.
+
 ## 2026-11-05 — Cyberfuturists moves to cyberfuturists.com; Securing AI and Exposure Management in Europe on their own domains; site copy rewritten; Services merged into Vendors and End Users
 
 ### Goal
