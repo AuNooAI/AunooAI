@@ -247,13 +247,16 @@ def _developments_30d(c, market: Dict[str, Any]) -> Dict[str, Any]:
     headcount signals. Cyberfuturists adds these up for its front page. None if it fails."""
     try:
         from app.services import market_assessment as ma
-        devs = ma.material_developments(c, market["id"], 30, market=market)["developments"]
+        found = ma.material_developments(c, market["id"], 30, market=market)
+        devs = found["developments"]
         signals = sum(1 for d in devs if ma.is_signal(d))
-        return {"developments_30d": len(devs) - signals, "signals_30d": signals}
+        # records_considered: every candidate record the page reviewed to find these (signals reviewed).
+        return {"developments_30d": len(devs) - signals, "signals_30d": signals,
+                "records_considered_30d": found.get("records_considered")}
     except Exception as exc:  # noqa: BLE001
         logger.warning("feed health: developments: %s", exc)
         try:
             c.rollback()
         except Exception:  # noqa: BLE001
             pass
-        return {"developments_30d": None, "signals_30d": None}
+        return {"developments_30d": None, "signals_30d": None, "records_considered_30d": None}
