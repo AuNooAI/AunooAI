@@ -43,6 +43,7 @@ _DEV_TTL = 15 * 60
 _DEV_DAYS = 180
 _dev_cache: Dict[int, tuple] = {}
 _dev_lock = threading.Lock()
+_dev_refreshing: set = set()
 
 SHOWN_DEVELOPMENTS = 5
 
@@ -69,7 +70,9 @@ _CSS = """
 
 
 def _developments(conn, market: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The market's developments for the last 180 days, from the cache when fresh."""
+    """The market's developments for the last 180 days. A fresh copy comes from
+    the cache; a stale one is served at once while a background thread works
+    out the next, so only the first page after a restart waits."""
     from app.services import market_assessment as ma
 
     mid = int(market["id"])
@@ -77,10 +80,35 @@ def _developments(conn, market: Dict[str, Any]) -> List[Dict[str, Any]]:
         hit = _dev_cache.get(mid)
         if hit and time.time() - hit[0] < _DEV_TTL:
             return hit[1]
+        if hit:
+            if mid not in _dev_refreshing:
+                _dev_refreshing.add(mid)
+                threading.Thread(target=_refresh, args=(dict(market),), daemon=True).start()
+            return hit[1]
     devs = ma.material_developments(conn, mid, _DEV_DAYS, market=market)["developments"]
     with _dev_lock:
         _dev_cache[mid] = (time.time(), devs)
     return devs
+
+
+def _refresh(market: Dict[str, Any]) -> None:
+    from app.database import get_database_instance
+    from app.services import market_assessment as ma
+
+    mid = int(market["id"])
+    try:
+        conn = get_database_instance()._temp_get_connection()
+        try:
+            devs = ma.material_developments(conn, mid, _DEV_DAYS, market=market)["developments"]
+        finally:
+            conn.close()
+        with _dev_lock:
+            _dev_cache[mid] = (time.time(), devs)
+    except Exception as exc:                                      # noqa: BLE001
+        logger.warning("company page: developments refresh for market %s failed: %s", mid, exc)
+    finally:
+        with _dev_lock:
+            _dev_refreshing.discard(mid)
 
 
 def _safe(conn, what: str, fn, *args, **kwargs):
