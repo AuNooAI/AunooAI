@@ -333,30 +333,32 @@ def build_market_vendor_page(conn, market: Dict[str, Any], brand_id: int, *, day
         side.append('<section class="v2-card"><h2>Company</h2><dl class="vp-facts">' + "".join(facts)
                     + '</dl><p class="vp-note">From the company\'s pages, LinkedIn and Crunchbase.</p></section>')
 
-    # ---- what the key adds, with this company's own counts
-    inputs = len((rated or {}).get("inputs") or {})
+    # ---- what the feed adds, in the subscribe page's terms, with this company's own counts
+    # (user, 6 Nov 2026: match /markets/<id>/subscribe, not an inventory of fields)
     held_items: List[str] = []
     if rated:
-        held_items.append(f'Its rank against the rest of the market on staff growth, hiring, funding and '
-                          f'press coverage, and the {inputs} figures behind its place on the map.')
-    if len(devs) > SHOWN_DEVELOPMENTS:
-        held_items.append(f'All {_plural(len(devs), "development")} from the last {_DEV_DAYS} days, '
-                          'with sources.')
+        held_items.append(f'How {esc(name)} compares with the market on headcount, hiring, funding and press '
+                          'coverage, with its rank and the market median.')
+    if devs:
+        held_items.append(f'A dated record of {esc(name)}’s launches, funding rounds and partnerships, '
+                          'with the source of each.')
     if roles:
-        held_items.append((f'Its {len(roles):,} open roles, ' if len(roles) > 1 else 'Its open role, ')
-                          + 'with title, team and location.')
+        held_items.append(f'Which roles {esc(name)} is hiring for, and where '
+                          f'({_plural(len(roles), "open role")} now).')
     if int(held.get("profile_obs") or 0) > 1:
-        held_items.append(f'Staff and follower counts taken {int(held["profile_obs"])} times since '
-                          f'{esc(_when(held.get("profile_since")))}, each with its source.')
+        held_items.append(f'Its headcount and follower history, with the source and date of every figure '
+                          f'({_plural(int(held["profile_obs"]), "reading")} since {esc(_when(held.get("profile_since")))}).')
     if int(held.get("articles") or 0):
-        held_items.append(f'All {_plural(int(held["articles"]), "article and post", "articles and posts")} '
-                          f'we hold about {esc(name)}.')
+        held_items.append(f'Every article and post we collected about {esc(name)}, searchable, with its source and '
+                          f'date ({int(held["articles"]):,} so far).')
     if held_items:
         side.append(
-            '<section class="v2-card vp-key"><h2>What subscribers get on ' + esc(name) + '</h2>'
-            '<p>Subscribers ask their AI assistant and it answers from our data, which includes:</p>'
+            '<section class="v2-card vp-key"><h2>Track ' + esc(name) + ' in the intelligence feed</h2>'
+            '<p>This page stays free to read. The feed is the data underneath it, checked by our analysts every '
+            'week, with the source on every finding. It goes straight into Claude, ChatGPT, Copilot or your own '
+            'agents. On ' + esc(name) + ' it includes:</p>'
             '<ul>' + "".join(f"<li>{x}</li>" for x in held_items) + '</ul>'
-            f'<p class="vp-ask">A question to try: “How does {esc(name)} compare with its closest competitors?”</p>'
+            f'<p class="vp-ask">Then ask your assistant: “How does {esc(name)} compare with its closest competitors?”</p>'
             f'<a class="vp-btn" href="{esc(pricing)}">See plans and pricing</a></section>')
 
     from urllib.parse import quote
