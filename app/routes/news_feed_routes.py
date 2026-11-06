@@ -532,16 +532,14 @@ async def news_feed_v2_page(request: Request, session=Depends(verify_session)):
 
 @page_router.get("/explore")
 async def explore_page(request: Request, session=Depends(verify_session)):
-    """Explore lives at /explore/next. Send old links there with their query
+    """Explore lives at /explore/next, on every site (AUNOO_UI_NEXT=1 also does
+    this, in app/middleware/ui_next_redirect.py). Old links keep their query
     string (?tab=, ?auspex_query=); the browser keeps any #tab itself. 302, not
-    301, so browsers don't cache it for good."""
-    q = request.url.query
-    return RedirectResponse(url="/explore/next" + (f"?{q}" if q else ""), status_code=302)
-
-
-@page_router.get("/explore/old", response_class=HTMLResponse)
-async def explore_old_page(request: Request, session=Depends(verify_session)):
-    """The old Explore page (static/trend-convergence, last built 14 Oct 2026), kept as a fallback."""
+    301, so browsers don't cache it. ?old=1 serves the old page, last built
+    14 Oct 2026."""
+    if request.query_params.get("old") != "1":
+        q = request.url.query
+        return RedirectResponse(url="/explore/next" + (f"?{q}" if q else ""), status_code=302)
     return templates.TemplateResponse("explore_react.html", {
         "request": request,
         "session": session,
