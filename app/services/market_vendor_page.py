@@ -240,8 +240,6 @@ def build_market_vendor_page(conn, market: Dict[str, Any], brand_id: int, *, day
     segment = seg_label.get((rated or {}).get("segment") or v.get("segment")) or ""
     kicker = " · ".join(x for x in (esc(market["name"]), "Company profile", esc(segment)) if x)
     desc = (v.get("description") or "").strip()
-    if len(desc) > 420:
-        desc = desc[:420].rsplit(" ", 1)[0] + "…"
     body.append(
         '<header class="v2-mast vp-head"><div class="vp-mast">'
         + '<div>' + (f'<img class="vp-logo" src="{esc(logo)}" alt="">' if logo else "")
@@ -294,7 +292,7 @@ def build_market_vendor_page(conn, market: Dict[str, Any], brand_id: int, *, day
     if shown:
         more = len(devs) - len(shown)
         note = (f'<p class="vp-note">The {len(shown)} latest of {len(devs)} in the last {_DEV_DAYS} days. '
-                f'The full dated record is in the intelligence feed.</p>' if more > 0 else
+                f'Subscribers see all of them, with sources.</p>' if more > 0 else
                 f'<p class="vp-note">Everything we recorded in the last {_DEV_DAYS} days.</p>')
         main.append('<section class="v2-card"><h2>Latest developments</h2>'
                     + _v2_stories(shown, {}, logos) + note + "</section>")
@@ -339,26 +337,26 @@ def build_market_vendor_page(conn, market: Dict[str, Any], brand_id: int, *, day
     inputs = len((rated or {}).get("inputs") or {})
     held_items: List[str] = []
     if rated:
-        held_items.append(f'How {esc(name)} compares with its peers on headcount, hiring, funding and press '
-                          f'coverage, with its rank and the market median, and the {inputs} measures behind '
-                          'its place on the map.')
-    if devs:
-        held_items.append(f'The full dated record: {_plural(len(devs), "development")} in the last '
-                          f'{_DEV_DAYS} days, each with its sources.')
+        held_items.append(f'Its rank against the rest of the market on staff growth, hiring, funding and '
+                          f'press coverage, and the {inputs} figures behind its place on the map.')
+    if len(devs) > SHOWN_DEVELOPMENTS:
+        held_items.append(f'All {_plural(len(devs), "development")} from the last {_DEV_DAYS} days, '
+                          'with sources.')
     if roles:
-        held_items.append(f'The {_plural(len(roles), "open role")} by title, team and location.')
+        held_items.append((f'Its {len(roles):,} open roles, ' if len(roles) > 1 else 'Its open role, ')
+                          + 'with title, team and location.')
     if int(held.get("profile_obs") or 0) > 1:
-        held_items.append(f'Headcount and follower history, {_plural(int(held["profile_obs"]), "reading")} '
-                          f'since {esc(_when(held.get("profile_since")))}, with the source and date of every figure.')
+        held_items.append(f'Staff and follower counts taken {int(held["profile_obs"])} times since '
+                          f'{esc(_when(held.get("profile_since")))}, each with its source.')
     if int(held.get("articles") or 0):
         held_items.append(f'All {_plural(int(held["articles"]), "article and post", "articles and posts")} '
-                          f'we hold about {esc(name)}, searchable.')
+                          f'we hold about {esc(name)}.')
     if held_items:
         side.append(
-            '<section class="v2-card vp-key"><h2>More on ' + esc(name) + ' in the intelligence feed</h2>'
-            '<p>This page is a summary. The feed puts the data under it in your AI tools.</p>'
+            '<section class="v2-card vp-key"><h2>What subscribers get on ' + esc(name) + '</h2>'
+            '<p>Subscribers ask their AI assistant and it answers from our data, which includes:</p>'
             '<ul>' + "".join(f"<li>{x}</li>" for x in held_items) + '</ul>'
-            f'<p class="vp-ask">Ask your assistant: “How does {esc(name)} compare with its closest competitors?”</p>'
+            f'<p class="vp-ask">A question to try: “How does {esc(name)} compare with its closest competitors?”</p>'
             f'<a class="vp-btn" href="{esc(pricing)}">See plans and pricing</a></section>')
 
     from urllib.parse import quote
