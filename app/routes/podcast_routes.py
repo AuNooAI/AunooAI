@@ -35,7 +35,6 @@ import threading
 logger = logging.getLogger(__name__)
 
 # Get API keys from environment with defaults and backward compatibility
-OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
 ELEVENLABS_API_KEY = os.getenv('PROVIDER_ELEVENLABS_API_KEY') or os.getenv('ELEVENLABS_API_KEY')
 DEFAULT_VOICE_ID = "2qfp6zPuviqeCOZIE9RZ"  # Updated voice ID
 
@@ -333,9 +332,9 @@ def load_prompt_template(mode: str, duration: str) -> str:
 
 def validate_api_keys():
     """Validate that required API keys are set"""
+    # The script itself is written through litellm_config.yaml (Bedrock), so
+    # only the ElevenLabs voice key is required.
     missing_keys = []
-    if not OPENAI_API_KEY:
-        missing_keys.append("OpenAI")
     if not ELEVENLABS_API_KEY:
         missing_keys.append("ElevenLabs")
     
@@ -346,7 +345,6 @@ def validate_api_keys():
                 "error": "Missing API keys",
                 "missing_providers": missing_keys,
                 "setup_instructions": "Please set up your API keys in the environment variables:\n" +
-                                   ("- OPENAI_API_KEY\n" if "OpenAI" in missing_keys else "") +
                                    ("- ELEVENLABS_API_KEY\n" if "ElevenLabs" in missing_keys else "")
             }
         )

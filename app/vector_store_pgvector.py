@@ -31,11 +31,6 @@ from typing import List, Dict, Any, Optional
 import asyncio
 from datetime import datetime, timezone
 
-try:
-    import openai
-except ImportError:
-    openai = None
-
 from sqlalchemy import text
 from app.database import get_database_instance
 

@@ -143,10 +143,6 @@ general_settings:
     provider_path = defaults_dir / "provider_config.default.json"
     if not provider_path.exists():
         default_provider = {
-            "openai": {
-                "api_base": "https://api.openai.com/v1",
-                "models": ["gpt-4o", "gpt-3.5-turbo"]
-            },
             "anthropic": {
                 "api_base": "https://api.anthropic.com",
                 "models": ["claude-3-opus", "claude-3-sonnet"]
