@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query, Depends, Request
 from app.services.article_visibility import story_sql
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from app.security.session import verify_session, verify_session_api
 from typing import Optional, List, Dict
@@ -530,13 +530,33 @@ async def news_feed_v2_page(request: Request, session=Depends(verify_session)):
     })
 
 
-@page_router.get("/explore", response_class=HTMLResponse)
+@page_router.get("/explore")
 async def explore_page(request: Request, session=Depends(verify_session)):
-    """Render the Explore page (React-based news feed)"""
+    """Explore lives at /explore/next. Send old links there with their query
+    string (?tab=, ?auspex_query=); the browser keeps any #tab itself. 302, not
+    301, so browsers don't cache it for good."""
+    q = request.url.query
+    return RedirectResponse(url="/explore/next" + (f"?{q}" if q else ""), status_code=302)
+
+
+@page_router.get("/explore/old", response_class=HTMLResponse)
+async def explore_old_page(request: Request, session=Depends(verify_session)):
+    """The old Explore page (static/trend-convergence, last built 14 Oct 2026), kept as a fallback."""
     return templates.TemplateResponse("explore_react.html", {
         "request": request,
         "session": session,
         "current_page": "investigate"
+    })
+
+
+@page_router.get("/explore/next", response_class=HTMLResponse)
+@page_router.get("/explore/next/{tab}", response_class=HTMLResponse)
+async def explore_next_page(request: Request, tab: str = "", session=Depends(verify_session)):
+    """Render Explore rebuilt on the aunoo design system (ui-next/), beside the old /explore.
+    The tab is read by the page from the path."""
+    return templates.TemplateResponse("explore_next.html", {
+        "request": request,
+        "session": session,
     })
 
 
