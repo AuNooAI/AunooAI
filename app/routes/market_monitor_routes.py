@@ -1487,6 +1487,7 @@ async def market_report(
     topic: Optional[int] = Query(None, description="view=v2: one discussed or emerging subject as a page of its articles."),
     run: Optional[str] = Query(None, max_length=40, description="page=consensus|horizons: an earlier run's id; the newest when absent."),
     region: Optional[str] = Query(None, max_length=20, description="view=v2: 'europe' shows only European vendors in the vendor views, on markets with config.region_filter."),
+    vendor: Optional[int] = Query(None, description="view=v2: one company's page (its brand id). Cyberfuturists' vendor directory links here."),
     session=Depends(verify_session_optional),
 ):
     """The market as one self-contained HTML file.
@@ -1594,6 +1595,13 @@ async def market_report(
                     else ("consensus", "horizons")
                 if page is not None and page not in allowed_pages:
                     raise HTTPException(status_code=404, detail="Page not found")
+                if vendor is not None:
+                    from app.services.market_vendor_page import build_market_vendor_page
+                    try:
+                        return build_market_vendor_page(conn, market, vendor, days=days,
+                                                        link_params=params, feed_params=feed_params)
+                    except LookupError:
+                        raise HTTPException(status_code=404, detail="Company not found")
                 if page in ("consensus", "horizons"):
                     # Our reports on the coverage: public in full, like the
                     # editorial pieces, and served as their own document.

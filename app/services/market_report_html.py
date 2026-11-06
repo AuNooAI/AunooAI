@@ -3605,6 +3605,8 @@ html[data-theme="dark"] .mm-v2 .n-theme .n-theme-sun { display:none; }
 .mm-v2 .v2-chart-tag { font-size:var(--fs-micro); font-weight:600; color:var(--accent-ink);
   text-transform:uppercase; letter-spacing:.04em; }
 .mm-v2 .v2-chart-who { display:grid; gap:2px; min-width:0; }
+.mm-v2 a.v2-chart-link { color:inherit; text-decoration:none; }
+.mm-v2 a.v2-chart-link:hover { text-decoration:underline; }
 .mm-v2 .v2-chart-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   font-size:var(--fs-body,var(--fs-small)); font-weight:600; color:var(--text-primary); }
 .mm-v2 .v2-chart-meta { font-size:var(--fs-micro); color:var(--text-secondary); }
@@ -5243,7 +5245,8 @@ def _cap(text_: str) -> str:
 
 
 def _v2_chart(chart: Dict[str, Any], logos: Optional[Dict[str, str]] = None,
-              map_href: Optional[str] = None, title: Optional[str] = None) -> str:
+              map_href: Optional[str] = None, title: Optional[str] = None,
+              vendor_href: Optional[Any] = None) -> str:
     """The weekly Top 40: the vendors with the most momentum on the Market
     Maturity Map at the close of last week, with each one's move against the
     week before, as a music chart prints it. ``chart`` is
@@ -5303,7 +5306,10 @@ def _v2_chart(chart: Dict[str, Any], logos: Optional[Dict[str, str]] = None,
                 f'<span class="v2-chart-rank">{r["rank"]}</span>'
                 f'<span class="v2-chart-move">{move}</span>'
                 f'<span class="v2-chart-who"><span class="v2-chart-name">'
-                f'{_mark(logos, r["vendor"])}{esc(r["vendor"])}</span>'
+                f'{_mark(logos, r["vendor"])}'
+                + (f'<a class="v2-chart-link" href="{vendor_href(r["brand_id"])}">{esc(r["vendor"])}</a>'
+                   if vendor_href and r.get("brand_id") else esc(r["vendor"]))
+                + '</span>'
                 + (f'<span class="v2-chart-meta">{esc(" · ".join(meta))}</span>' if meta else '')
                 + (f'<span class="v2-chart-why">{esc(_cap(", ".join(drivers)))}</span>'
                    if drivers else '')
@@ -5937,10 +5943,15 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
             if chart_inc.get("rows"):
                 chart_inc = dict(chart_inc, rows=ent.filter_rows(chart_inc["rows"], eu_ids, eu_names))
         map_href = "?" + _relink(link_params, days=days, view="report") + "#mm-horizon"
+        # Each name opens the company's own page (market_vendor_page).
+        def company_href(bid: int) -> str:
+            return "?" + _relink(link_params, days=days, view="v2", vendor=bid)
         chart_card = _v2_chart(chart, logos, map_href,
-                               title=mch.title(market, len(chart.get("rows") or [])))
+                               title=mch.title(market, len(chart.get("rows") or [])),
+                               vendor_href=company_href)
         inc_card = _v2_chart(chart_inc, logos, map_href,
-                             title=mch.title(market, len(chart_inc.get("rows") or [])))
+                             title=mch.title(market, len(chart_inc.get("rows") or [])),
+                             vendor_href=company_href)
         if chart_card and inc_card:
             chart_card = (_inc_switch_html(chart_card, inc_card)
                           + f"<script>{_INC_SWITCH_JS}</script>")
