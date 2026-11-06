@@ -58,7 +58,8 @@ export function Explore() {
   // A dedicated Brand Watcher site shows only its tabs and no filter bar, as on the old page
   const dedicated = mods.dedicated ?? session.dedicatedBw;
   const visible = useMemo(
-    () => TABS.filter((t) => (dedicated ? t.dedicated : !(t.module && !mods.isEnabled(t.module)))),
+    // A module tab needs its module on, on a dedicated site too (wbm has no Market Monitor)
+    () => TABS.filter((t) => (dedicated ? t.dedicated : true) && !(t.module && !mods.isEnabled(t.module))),
     [dedicated, mods],
   );
   const [tabId, navigate] = useTabRoute(dedicated ? 'brand-watcher' : 'news-feed');
