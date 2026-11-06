@@ -118,6 +118,12 @@ def page_of(path):
     return "front page"
 
 
+# Paths only a vulnerability scanner asks for: dot-files (.git, .env, .aws), encoded dots, and the admin
+# and debug pages of servers and CMSs we do not run. A browser that asks for one is not a reader.
+PROBE = re.compile(r"(^|/)\.(?!well-known/)|%2e|/actuator|/server-status|/debug/|/wp-|xmlrpc|phpmyadmin|"
+                   r"cgi-bin|^/manager(/|$)|\.php\b|\.env\b|/phpunit|/telescope|/_profiler|/solr/|/boaform", re.I)
+
+
 def scan_logs(first, last, host=HOST, market_id=MARKET_ID, is_view=None, page_name=None):
     """{day: {(ip, ua): record}} for days first..last inclusive, for one
     public host. scripts/market_log_visitors.py reads the other sites with it.
@@ -146,6 +152,11 @@ def scan_logs(first, last, host=HOST, market_id=MARKET_ID, is_view=None, page_na
                 r = days[day].setdefault((ip, ua), {"views": 0, "ext": False, "fav": False,
                                                     "refs": set(), "pages": set()})
                 p = urlparse(path).path
+                if PROBE.search(path):
+                    # A scanner looking for secrets or admin pages. Cyberfuturists answers every path
+                    # with 200 (its web app catches them), so the status check below misses these.
+                    r["probe"] = True
+                    continue
                 if p.startswith("/favicon"):
                     r["fav"] = True
                     continue
@@ -166,7 +177,7 @@ def scan_logs(first, last, host=HOST, market_id=MARKET_ID, is_view=None, page_na
                     if " Claude/" in ua:   # the Claude desktop app's own browser
                         r["refs"].add("claude.ai")
     people = {d: {k: r for k, r in recs.items()
-                  if r["views"] and (r["views"] >= 2 or r["ext"] or r["fav"])}
+                  if r["views"] and not r.get("probe") and (r["views"] >= 2 or r["ext"] or r["fav"])}
               for d, recs in days.items()}
     return people, earliest
 
