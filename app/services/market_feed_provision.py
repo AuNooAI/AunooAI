@@ -206,6 +206,18 @@ def health(c, market: Dict[str, Any]) -> Dict[str, Any]:
         "subscribers_active": _scalar(c, """SELECT COUNT(*) FROM market_subscriptions
                                              WHERE market_id = :m AND status IN ('active', 'past_due')""", m),
         "git_sha": _git_sha(),
+        # Data points we processed for this market's vendors in 30 days: articles and posts tied to a
+        # vendor, plus vendor readings (job postings, staff counts, funding, website changes). Funding
+        # records we matched to the wrong company are left out. Cyberfuturists shows the total.
+        "articles_30d": _scalar(c, """SELECT COUNT(DISTINCT ac.article_uri) FROM bw_article_categories ac
+                                       JOIN bw_market_brands mb ON mb.brand_id = ac.brand_id
+                                      WHERE mb.market_id = :m AND mb.role = 'vendor'
+                                        AND ac.classified_at > NOW() - INTERVAL '30 days'""", m),
+        "vendor_readings_30d": _scalar(c, """SELECT COUNT(*) FROM bw_vendor_snapshots s
+                                              JOIN bw_market_brands mb ON mb.brand_id = s.brand_id
+                                             WHERE mb.market_id = :m AND mb.role = 'vendor'
+                                               AND s.observed_at > NOW() - INTERVAL '30 days'
+                                               AND s.snapshot_type <> 'funding_wrong_company'""", m),
         **_developments_30d(c, market),
     }
 
