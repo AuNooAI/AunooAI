@@ -1,8 +1,124 @@
+## 2026-11-07 — European AI SOC Market Guide on cyberfuturists.com: sign-in required, Oliver's 6 Nov rewrite, Europe map, preview marking, staff editor; our research listed before commissioned papers
+
+### Goal
+
+Oliver sent a standalone European AI SOC Market Guide (4 Nov) and asked for it as a page on cyberfuturists.com, linked from aisocnews.com, with the RFP Builder button. During the day he asked for:
+- the four vendors the guide added, on the directory and on aisocnews.com;
+- sign-in to read it, for end users and vendors;
+- his 6 Nov rewrite ported in;
+- "Lead Analyst: Oliver Rochford" in place of "Edited by";
+- his review editor as a staff-only page;
+- a map of Europe showing the vendors;
+- a "preview, not final, do not quote or cite" marking.
+
+He then asked for our own reports to come before vendor reports, both in the signed-in portal and on /research. Vendor reports go in a separate block, marked as paid for.
+
+This entry is separate from the RFP Buddy entry below because a different session did that work. SHAs marked "cf" are in the Cyberfuturists repo (`/home/orochford/sites/cyberfuturists`, which has no docs folder). The others are in this repo.
+
+### Feature: the guide as a site page, fact-checked (cf `21e3c26`)
+
+**`marketing/src/pages/research/european-ai-soc-market-guide.astro`** and **`marketing/src/scripts/european-ai-soc-guide.js`** carry Oliver's guide on the site's layout and colours. Vendor cards and profiles show directory logos and link to the directory, and the RFP Builder (beta) button appears in five places.
+
+We checked all 15 profiles against their sources before publishing (**`scripts/guide_corrections_2026_11_07.py`**, `…_part2.py`), and removed:
+- leftover QA test text in Qevlar's entry;
+- four claims the sources did not support: Darktrace as a RedCarbon partner, Priam's actions being "off by default", TandemTrace's 10Root reference and AISOC's September "availability".
+
+We also fixed dead links, headquarters with no citation, Tenacium's founders, the source of Binalyze's funding figure and missing 2026 events. The two comparison tables and the source list are now rebuilt from the vendor records, so a removed claim cannot come back through a table.
+
+Oliver's copy also added Mindflow, SenseOn, Sovera Security and e2e-assure (**`scripts/guide_add_vendors.py`**). They are marked "Added 7 November", and the market analysis still covers the original 15.
+
+### Feature: the four vendors on aisocnews.com and the directory, and the link from aisocnews.com (`3ad1107e`, cf `e6975c9`)
+
+- **aisocnews.com (market 2):** we added Mindflow, SenseOn, Sovera Security and e2e-assure with `scripts/market_add_vendor.py`, as `bw_brands` 98541–98544, and queued a LinkedIn read for each.
+- **Directory:** the vendors reached the Cyberfuturists directory through `scripts/sync_tracked.py --apply`, which took it from 375 to 378 vendors. SenseOn was already listed as `senseon-tech`, and the guide's profile links there.
+- **Top-bar link:** **`app/services/market_report_html.py`** (`_guide_link`) adds a guide link to a market page's top bar, next to the RFP Builder link, when `MARKET_GUIDE_URLS` names that market. The format is `<market id>=<https url>|<label>`. bugfixing's `.env` holds `2=https://cyberfuturists.com/research/european-ai-soc-market-guide|European guide (preview)`, and the service was restarted with `scripts/restart_when_quiet.sh`.
+
+### Feature: sign-in to read the guide (cf `e6975c9`)
+
+Sessions live in a token in the browser's storage, not in a cookie, so nginx cannot tell who is asking for a static page. We therefore kept the page static and moved the guide's content behind the API:
+- **`api/guides.py`** (new) serves `GET /api/guides/{slug}`. It answers 401 to anonymous readers and 403 to accounts still waiting for approval. End users, vendors and staff get the JSON, with `Cache-Control: private, no-store`.
+- **Allowlist:** only slugs in `PUBLISHED` (`european-ai-soc`) are served. The source copies of Oliver's files moved out of the content folder into `guides-source/`, so the endpoint cannot hand out an uncorrected copy.
+- **The page:** it shows the hero and a sign-in panel with two buttons, "Sign in as a user" and "Sign in as a vendor", which return to the guide. The vendor data, timeline, tab text and staffing panel moved out of the page script into **`marketing/src/content/guides/european-ai-soc.json`**.
+- **Print view:** it sits outside the hidden body, so printing still works.
+
+### Feature: Oliver's 6 Nov rewrite merged without losing the fact check (cf `e6975c9`)
+
+Oliver's 6 Nov project (`Cyberfuturists-AI-SOC-Code-and-Pages.zip`, now in `guides-source/european-ai-soc-2026-11-06/`) has a new section order, Europe and Advisory sections, numbered footnotes with a References section, new cards, a profile dossier and a selection roster. His copy is built from his 4 Nov data, so it does not carry our fact check.
+
+**`scripts/guide_merge_oliver_copy.py`** (new) merges the two:
+- **Report sections:** we take his version where he changed a section, and keep ours where he did not.
+- **Vendors, timeline and one-liners:** ours.
+- **Requirement tabs:** his text.
+- **Comparison tables:** rebuilt from our records.
+- **Momentum map:** his, recoloured to the site palette.
+- **Wording and links:** "Lead Analyst: Oliver Rochford" replaces "Edited by", and aisocnews.com replaces the internal bugfixing report URL.
+- **Safety check:** the script fails if any of these remain: `bugfixing.aunoo`, `chatgpt.com`, `example.com`, `businesswire.com`, `QA `, `Darktrace`, `file:///` or "Edited by".
+
+The result is revision 3, with 19 vendors and 156 sources.
+
+### Feature: Admin > Guide editor, staff only (cf `1e4a356`)
+
+Oliver's project includes an editor for vendor review files. In it he imports a vendor's proposed changes, approves or rejects each one, and downloads an updated guide.
+- **Build:** **`scripts/build_guide_editor.mjs`** (new) builds it around our fact-checked JSON, so review files exported from the site's guide match it.
+- **Serving:** `GET /api/guides/european-ai-soc/editor` is staff only (admin or analyst). It rebuilds the editor when the data or the editor source is newer than the last build. The output goes to `guides-source/build/`, which is gitignored.
+- **Admin tab:** **`web/src/components/admin/GuideEditorTab.tsx`** shows it in a frame, with an "Open in a new tab" button.
+- **Importing a download:** the merge script takes a downloaded guide with `--vendors-from-copy`, which also brings in his approved profile edits.
+
+### Feature: Europe map of vendor headquarters (cf `069caad`)
+
+**`scripts/guide_europe_map.py`** (new) draws country outlines from Natural Earth 1:50m, in the EU's equal-area map projection centred on 10°E 52°N. It writes them into the guide JSON, so only signed-in readers get the map.
+- **Shading:** countries in the guide's scope (EU, EEA and UK) are shaded, and those with a profiled vendor are darker.
+- **Dots:** vendors are grouped by HQ city, giving 13 dots for 19 vendors. Clicking a city lists its vendors, with links to their profiles.
+- **Vinci Logic** gives only its country, so its dot says "France (city not given)".
+- **New vendors:** the script fails if a vendor has no HQ city in its list. Add the city there when a vendor is profiled.
+
+### Feature: preview marking (cf `069caad`)
+
+The guide now says it is a preview, not final, and must not be quoted or cited. The note appears in four places:
+- above the sign-in panel and the guide;
+- as a Preview chip in the section bar;
+- in the print header;
+- on the /research card's badge and summary. This is the `content_items` row, which we set directly in the database.
+
+The aisocnews.com link reads "European guide (preview)".
+
+### Feature: our research first; commissioned papers after it, in their own block (cf `069caad`, `45e8f77`)
+
+- **Portal (`web/src/pages/Portal.tsx`):** our reports come first. Vendor-paid papers go in a "Commissioned research" section at the end, each tagged "Commissioned". Cards now show their badge (`badge` on `ContentItem` in `reportsApi.ts`).
+- **/research (`marketing/src/components/ResearchLibrary.astro`):** our research grid comes first, then a block headed "Commissioned and vendor content". The kind filter hides that block when nothing in it matches.
+- **Tags:** `sponsorTag()` in `content/live.ts` reads each card's tag from its source line. "Commissioned by" gives "Commissioned", "Hosted by" gives "Vendor-hosted" and "Guest article" keeps that name. `Card.astro` has a new `sponsorTag` prop.
+- **Wording:** Oliver chose "Commissioned by" over "Sponsored by". We changed the four database rows (SOCless/Dropzone AI, Decoupled SIEM/Anvilogic, Security Telemetry Pipelines/Auguria, Nexus of AI/Daylight Security), the static fallback lists and the Admin > Content placeholder. The matching accepts both words. "Sponsored research" stays on the For Vendors page, where it names a service.
+- **Shared commit:** another session was editing the same files at the time. Commit `45e8f77` also carries its hunks: the `isOwnSource` fallback on `ResearchCard`, and the removal of two static "own" flags.
+
+### Verification
+
+Re-checked on 7 Nov, after the last commit:
+- **Sign-in:** `GET /api/guides/european-ai-soc` without a token returns 401. The editor URL returns 403.
+- **Guide data:** the JSON has 19 vendors, 156 sources and 13 map places, at revision 3.
+- **aisocnews.com:** the home page shows "European guide (preview)". `bw_market_brands` has 98541–98544 in market 2.
+- **/research:** the page has the "Commissioned and vendor content" block. `content_items` has four sources starting "Commissioned by". The guide row has the badge "Preview" and the source "Cyberfuturists · Lead Analyst: Oliver Rochford".
+- **Browser checks (Playwright, during the session):**
+  - the anonymous and signed-in guide views, the map, and the editor's import and preview;
+  - the portal and /research splits.
+
+  No JavaScript errors. We signed in only with Oliver's admin account. We did not mint tokens for vendor accounts.
+
+### Propagation
+
+- **Cyberfuturists:** live. The marketing site was rebuilt with `content.rebuild_site()`, the app with `vite build`, and the API restarted.
+- **bugfixing:** the `market_report_html.py` change is in `3ad1107e`, and `MARKET_GUIDE_URLS` is set in `.env` only. No other site has a guide, so no other site needs the variable.
+
+### Lessons
+
+- **Static pages cannot be gated here.** Cyberfuturists sessions are a token in localStorage, not a cookie. Gate content by serving it from the API, and keep the page as a shell.
+- **Don't let the endpoint serve the whole folder.** A guide endpoint must have a slug allowlist, and source copies must stay out of the served folder. Otherwise an uncorrected copy is one URL away.
+- **Oliver's copies are built on his own snapshot.** Merge them with `guide_merge_oliver_copy.py` and never paste them over the site JSON, or the fact check is lost.
+
 ## 2026-11-07 — Cyberfuturists RFP Builder becomes the AI SOC RFP Buddy: requirement editing with an AI helper, a mutual NDA, shared RFPs with join codes, hover help on codes
 
 ### Goal
 
-Oliver asked for the RFP Builder (cyberfuturists.com/rfp, beta since 6 Nov) to let buyers edit, remove and add requirements with an AI helper. He asked for the helper to read the RFP, the buyer's documents and the aisocnews.com market data. The day then added the helper on two more tabs, a two-way NDA, shared RFPs and smaller fixes. All SHAs below are in the Cyberfuturists repo (`/home/orochford/sites/cyberfuturists`, no docs folder), marked "cf". Two items from another session are not in this entry: the European guide, cf `21e3c26`, and that work's uncommitted files in the same tree.
+Oliver asked for the RFP Builder (cyberfuturists.com/rfp, beta since 6 Nov) to let buyers edit, remove and add requirements with an AI helper. He asked for the helper to read the RFP, the buyer's documents and the aisocnews.com market data. The day then added the helper on two more tabs, a two-way NDA, shared RFPs and smaller fixes. All SHAs below are in the Cyberfuturists repo (`/home/orochford/sites/cyberfuturists`, no docs folder), marked "cf". The European guide (cf `21e3c26` onward) came from another session and has its own entry above.
 
 ### Feature: edit, remove and add requirements (cf `e2be4be`, `66060bc`, `152c2e9`)
 
