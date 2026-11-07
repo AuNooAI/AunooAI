@@ -2506,6 +2506,20 @@ def _rfp_link(market: Dict[str, Any]) -> str:
     return ""
 
 
+def _guide_link(market: Dict[str, Any]) -> str:
+    """A market guide link for the top bars, on a public market that has one.
+    MARKET_GUIDE_URLS maps market ids to "url|label" pairs, e.g.
+    "2=https://cyberfuturists.com/research/european-ai-soc-market-guide|European guide" (aisocnews.com, 7 Nov 2026)."""
+    if not market.get("is_public"):
+        return ""
+    for part in (os.environ.get("MARKET_GUIDE_URLS") or "").split(","):
+        mid, _, rest = part.strip().partition("=")
+        url, _, label = rest.partition("|")
+        if mid.strip() == str(market.get("id")) and url.strip().startswith("https://"):
+            return f'<a href="{esc(url.strip())}">{esc(label.strip() or "Market guide")}</a>'
+    return ""
+
+
 def _pricing_link(market: Dict[str, Any]) -> str:
     """The "Pricing" link for the top bars, on a public market only: the
     intelligence feed page with its two plans and request form."""
@@ -3186,7 +3200,7 @@ def build_market_news_page(conn, market: Dict[str, Any], *, days: int = 30,
             + '<nav class="n-pages" aria-label="Pages">'
             f'<a href="?{_relink(link_params, days=days, view="v2")}">Front page</a>'
             f'<a href="?{_relink(link_params, days=days, view="report")}">Analyst View</a>'
-            f'{rss}{_pricing_link(market)}{_rfp_link(market)}{_book_link(market)}{_theme_toggle()}</nav>'
+            f'{rss}{_pricing_link(market)}{_guide_link(market) + _rfp_link(market)}{_book_link(market)}{_theme_toggle()}</nav>'
             f'<span class="n-market">{esc(market["name"])}</span></div>',
             '<main class="n-river">',
             '<div class="n-head"><div>'
@@ -5802,7 +5816,7 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
               if section else "")
              + f'<a href="?{_relink(link_params, days=days, view="report")}">Analyst View</a>'
              f'<a href="?{_relink(link_params, days=days, view="news")}">News river</a>'
-             + rss + _pricing_link(market) + _rfp_link(market) + '<a class="n-tip" href="#mm-tip">Submit news</a>'
+             + rss + _pricing_link(market) + _guide_link(market) + _rfp_link(market) + '<a class="n-tip" href="#mm-tip">Submit news</a>'
              + _book_link(market))
     periods = "".join(
         f'<a href="?{_relink(link_params, days=d, view="v2", section=section)}"'
@@ -6410,7 +6424,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                 f'<a href="?{_relink(link_params, days=days, view="v2")}">Front page</a>'
                 f'<a href="?{_relink(link_params, days=days, view="news")}">News river</a>'
                 + _feed_links(days, feed_params)
-                + _pricing_link(market) + _rfp_link(market) + _book_link(market) + _theme_toggle() + '</nav>'
+                + _pricing_link(market) + _guide_link(market) + _rfp_link(market) + _book_link(market) + _theme_toggle() + '</nav>'
                 f'<span class="n-market">{esc(market["name"])}</span></div>')
 
     body.append('<main class="n-main"><span id="mm-overview"></span>')
