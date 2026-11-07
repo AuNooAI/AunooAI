@@ -770,7 +770,19 @@ Per-investigation prices go up when alerts spike. Per-endpoint and flat prices s
 
 aisocnews.com publishes this framework free of charge, with no registration. Vendors cannot pay to add, remove or change the words of a requirement. The author advises security vendors through Cyberfuturists, and paid clients have no influence over the content. The author wrote [When Marketing Fails](https://cyberfuturists.com/research/when-marketing-fails) with Anton Chuvakin. The author also wrote Reasoning Meets Reliability, a paper commissioned by Swimlane. This draft reviews both as sources.
 
-The question bank is published under CC BY 4.0 (TBC). Anyone can reuse and adapt it if they give attribution. Comments are open for 30 days after publication, until 7 December 2026. Send them through [cyberfuturists.com/contact](https://cyberfuturists.com/contact). Each release has a changelog that shows which comments changed the text. Before version 1.0, a practitioner panel with no vendor employees will review which requirements are must-haves.
+### **Licence and credit**
+
+The question bank is the requirement tables in the core, capability, cross-cutting AI, commercial and evaluation modules: each requirement's ID, text, priority and evidence level. It is published under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Anyone can share and adapt it for non-commercial purposes if they give credit. Buyers can use it in their own RFPs, and vendors can use it to answer them. Other commercial use, for example in a paid product, template or service, needs written permission. Ask through [cyberfuturists.com/contact](https://cyberfuturists.com/contact).
+
+The rest of this document is © 2026 Oliver Rochford, all rights reserved. That includes the analysis, the evaluation method, the metrics, gates and scoring, and the market conditions.
+
+Credit the question bank like this:
+
+> Source: A Composable RFP Framework for AI SOC, Agentic SOC and SOC Automation, Oliver Rochford, aisocnews.com/framework, version 0.9, CC BY-NC 4.0.
+
+### **Comments and versions**
+
+Comments are open for 30 days after publication, until 7 December 2026. Send them through [cyberfuturists.com/contact](https://cyberfuturists.com/contact). Each release has a changelog that shows which comments changed the text. Before version 1.0, a practitioner panel with no vendor employees will review which requirements are must-haves.
 
 An interactive builder for this framework is in beta at [cyberfuturists.com/rfp](https://cyberfuturists.com/rfp). It exports the RFP as Word and Excel files. Version 1.0 will add a JSON and YAML schema. Each schema record will have the requirement's ID, module, text, rationale, default priority, evidence level and buying scenarios. It will also show the versions that added and last changed the requirement. Mappings will cover OWASP ASI, MITRE ATLAS, NIST AI RMF, ETSI EN 304 223, CSA AI-CAIQ, the EU AI Act, DORA and NIS2.
 
@@ -780,7 +792,6 @@ aisocnews.com releases a minor version every quarter and a major version once a 
 
 ### **Still to be confirmed in this draft**
 
-  - The CC BY 4.0 licence (TBC).
   - The wording of the independence statement above (TBC).
   - The members of the practitioner panel (TBC).
   - A public link for Reasoning Meets Reliability (TBC).

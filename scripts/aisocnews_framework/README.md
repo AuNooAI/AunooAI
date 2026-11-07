@@ -8,7 +8,7 @@
 Rebuild and publish:
 
     .venv/bin/python scripts/aisocnews_framework/build.py scripts/aisocnews_framework/framework-source.md /var/www/aisocnews/framework
-    # then print framework.pdf from index.html (A4, Playwright page.pdf) into the same folder
+    python3 scripts/aisocnews_framework/print_pdf.py /var/www/aisocnews/framework
 
 nginx (`/etc/nginx/sites-enabled/aisocnews.com`) serves `/framework`, `/framework.md` and `/framework.pdf` from
 `/var/www/aisocnews/framework/`.

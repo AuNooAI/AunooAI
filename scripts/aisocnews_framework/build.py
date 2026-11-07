@@ -154,6 +154,8 @@ th {{ font-weight: 600; color: var(--text-2); background: var(--bg); white-space
 tr:last-child td {{ border-bottom: 0; }}
 td.rid {{ font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }}
 td.rid:target {{ background: var(--tbc-bg); }}
+article blockquote {{ margin: 12px 0 20px; padding: 12px 16px; border-left: 3px solid var(--accent); background: var(--card); font-family: var(--font-sans); font-size: 15px; }}
+article blockquote p {{ margin: 0; }}
 .tbc {{ background: var(--tbc-bg); color: var(--tbc-ink); font-family: var(--font-sans); font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }}
 footer {{ max-width: 1200px; margin: 0 auto; padding: 0 20px 40px; color: var(--muted); font-size: 13.5px; }}
 @media print {{
@@ -185,7 +187,7 @@ footer {{ max-width: 1200px; margin: 0 auto; padding: 0 20px 40px; color: var(--
     <section class="hero">
       <p class="eyebrow">Public draft for comment</p>
       <h1>{html.escape(title)}</h1>
-      <p class="meta">{html.escape(meta.group(1)) if meta else ''} · {n_req} requirements · Free, no registration</p>
+      <p class="meta">{html.escape(meta.group(1)) if meta else ''} · {n_req} requirements · Free, no registration · Question bank <a href="#licence-and-credit">CC BY-NC 4.0</a></p>
       <div class="actions">
         <a class="btn primary" href="https://cyberfuturists.com/rfp">Build your RFP from it (beta)</a>
         <a class="btn" href="/framework.pdf" download>Download the PDF</a>
@@ -199,7 +201,7 @@ footer {{ max-width: 1200px; margin: 0 auto; padding: 0 20px 40px; color: var(--
     </article>
   </main>
 </div>
-<footer>Published by the Cyberfuturists on aisocnews.com. Written by Oliver Rochford. Items marked TBC are not yet confirmed.</footer>
+<footer>Published by the Cyberfuturists on aisocnews.com. Written by Oliver Rochford. Question bank: <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>. All other text © 2026 Oliver Rochford, all rights reserved. Items marked TBC are not yet confirmed.</footer>
 </body>
 </html>
 """
