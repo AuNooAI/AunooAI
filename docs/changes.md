@@ -1,3 +1,88 @@
+## 2026-11-07 — cyberfuturists.com: a profile page for every investor, filled from Crunchbase through Bright Data; a sitemap, robots.txt, and vendor and investor pages in llms.txt
+
+### Goal
+Oliver asked whether we could fill in the investor data on cyberfuturists.com with Bright Data, and then asked for "a proper profile" for each investor. Before this session the investor database listed 1,102 investors, but only the 70 on our hand-made list had a website or a type. The other 1,032 were bare names taken from vendors' Crunchbase records. Later in the session he asked for links from Admin > Investors and the investor graph, the investor pages in a sitemap, and the vendor and investor pages in llms.txt. All commits below are in the cyberfuturists repo (`/home/orochford/sites/cyberfuturists`): cf `c48550f` and cf `fc9982a`.
+
+### Feature: investor profiles collected from Crunchbase (cf `c48550f`)
+**`scripts/investor_profiles.py`** (new) collects each investor firm's Crunchbase page with Bright Data's Crunchbase companies dataset (`gd_l1vijqt9jfj7olije`). The same dataset works on investor pages and returns the investor fields too. It bills $0.0015 a record.
+
+**We guessed no URLs for the main set.** Every vendor's Crunchbase record lists the investors in each round with their Crunchbase id (`investors[].investor.id`, for example `forgepoint-capital`). The monolith mapper `map_crunchbase_company` in `app/services/brightdata_linkedin.py` drops that id, so the stored vendor data does not have it. Bright Data keeps finished snapshots for about 30 days, though, and downloading a paid snapshot again costs nothing. So the `ids` step reads `bw_collection_runs` on bugfixing, aisecurity and ctem, downloads each Crunchbase snapshot from the last 30 days, and records 1,218 investor ids. An August snapshot came back "Snapshot does not exist", which is how we know about the 30-day limit.
+
+**The commands:**
+- `ids` refreshes the investor ids from recent snapshots (free).
+- `collect` collects firms with no profile yet; `--refresh-days N` also re-collects older ones.
+- `guess` handles investors with no id. It tries the Crunchbase page named after them and keeps it only when the website's domain matches the one we hold. If we hold no website, the exact name has to match.
+- `load` turns the raw records into rows.
+- `logos` stores each logo as a data URI, so we never hotlink Crunchbase's image CDN.
+- `load-snapshot <id>` lands a paid snapshot again after a failure.
+
+The raw records are kept in `data/investor_crunchbase/`, which is gitignored, so re-mapping never pays twice. The script reads the Bright Data key from `CF_BRIGHTDATA_API_KEY` in `api/.env`. It is the same account key as the market sites.
+
+**`db/migrations/019_investor_profiles.sql`** adds two tables. `investor_profiles` holds one row per Crunchbase id: kind, Crunchbase URL, the mapped profile as jsonb, any error, the collection time and the logo. `investor_names` maps a directory name (lower case) to its Crunchbase id.
+
+**The mapping follows real records, not the dataset's field list.** We mapped 10 test records first. Four listed fields came back empty for every firm: `investor_type`, `investment_stage`, `founded_date` and `num_exits`. So the stage mix comes from the round types of the firm's latest deals ("Series B - Traversal" becomes "Series B"). The profile keeps:
+- the description, website, LinkedIn and X;
+- HQ city, region and country, and the staff band;
+- counts of investments, lead investments and funds;
+- the latest deals, exits, fund names and sub-organisations;
+- founders and partners (`current_employees`), similar investors, and news (Asian-script headlines dropped).
+
+We leave out `contacts`, `contact_email` and `phone_number` on purpose, because the page is public.
+
+**Two traps we hit:**
+- The first 200-record batch crashed while saving. Right after Bright Data reported the snapshot "ready", the download returned a status object instead of the record list. `snapshot_records()` now retries for up to 10 minutes until it gets a list. We downloaded that batch again for free and loaded it.
+- Crunchbase can redirect an id to a renamed page. Records are filed under the id we asked for (`requested_id`), not the one Crunchbase returns, so the lookup from name to id still works.
+
+**`scripts/weekly_sync.sh`** now runs `ids`, then `collect --refresh-days 180`, then `guess`, then `logos`, every Monday after the vendor sync.
+
+### Feature: the investor profile page (cf `c48550f`)
+**`api/investor_profile.py`** (new) has three parts:
+- `GET /api/public/investors/{slug}` returns the Crunchbase profile next to our own data: the vendors it backs in our directory, the rounds it led, how many were in a vendor's latest round in the last 12 months, its market and stage mix, and up to 12 co-investors ranked by shared vendors.
+- `GET /api/investor-logos/{cb_id}.png` serves the stored logos.
+- `attach_profiles()` adds `slug`, `country`, `about`, `logo_url` and `profile` status to every directory entry. The status is `crunchbase`, `person` or `none`. The slug is the Crunchbase id where we have one, and a slugified name otherwise.
+
+**`web/src/pages/InvestorProfile.tsx`** (new) is the page at `/investors/:slug`. It uses the same dark header card as the vendor page, followed by these sections: track record, vendors it backs, invests alongside, latest deals and exits, people, funds and structure, similar investors, and news. A footer line says which facts come from Crunchbase, with the collection date, and which come from our directory. Angels (Crunchbase "person") have no Bright Data scraper, so their page shows our data and a Crunchbase link.
+
+**Links to the pages:**
+- the cards in **`InvestorDirectory.tsx`**, which now also show logo and country;
+- **`admin/InvestorsTab.tsx`**, where the curated names link and a new "All investors" table lists all 1,102 with their profile status;
+- **`InvestorGraph.tsx`**, where a second click on an investor ring opens the page, as vendor dots already did (it opens on cyberfuturists.com in a new tab from the embed);
+- **`vendors/VendorNetwork.tsx`**, where an investor click opens the page.
+
+### Feature: sitemap.xml and robots.txt (cf `c48550f`)
+The site had neither. Both fell through to the React app's HTML. **`api/sitemap.py`** (new) builds `/sitemap.xml` on request and caches it for 15 minutes. It lists:
+- the Astro pages that nginx serves, read from the live build;
+- /vendors, /investors and /feeds;
+- every listed vendor page;
+- investor pages with a Crunchbase profile, on the curated list, or backing two or more vendors.
+
+Angels with one vendor stay out because their pages say little. `/robots.txt` blocks /admin, /account, /portal, /rfp and /auth, and names the sitemap. We deliberately left `/api/` crawlable: the vendor and investor pages load their data from `/api/public/…`, and Google needs those calls to render them.
+
+### Feature: vendor and investor pages in llms.txt (cf `c48550f`, `fc9982a`)
+The vendor and investor pages are rendered in the browser, so an AI agent that fetches them gets an empty shell. **`api/llms.py`** (new) fixes this in three ways:
+- It serves `/vendors/<id>.md`, built from `vendor_profile()`. That page has the facts, description, investors, tracked markets and the last six months of developments with sources.
+- It serves `/investors/<slug>.md`, built from `investor_page()`. Its vendor and co-investor links point to the other .md pages.
+- It builds `/llms.txt` from the Astro build's `llms.txt` (the research list), plus a Vendors section grouped by market and an Investors section, most active first, using the same selection as the sitemap.
+
+### Ops: nginx (cf `c48550f`, `fc9982a`)
+`/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/vendors/<id>.md` and `/investors/<slug>.md` now proxy to the API. The old static `location = /llms.txt` was replaced. We edited both the live `/etc/nginx/sites-available/cyberfuturists.aunoo.ai` and `deploy/nginx-cyberfuturists.aunoo.ai.conf`, then ran `nginx -t` and reloaded.
+
+### Verification
+- **Spend:** 887 records billed across 7 batches. That is 10 test records, 832 in four batches and 45 name guesses, $1.33 at $0.0015 a record. These figures are counted from the stored batch files, not from Bright Data's bill.
+- **Database:** `investor_profiles` holds 860 organisation rows (851 with a profile, 835 with a logo, 9 errors such as Index Ventures' page returning a dead 404) and 243 person rows. `investor_names` holds 1,236 rows.
+- **Directory (`GET /api/public/investors`):** 1,102 investors, of which 851 have a Crunchbase profile, 215 are angels and 36 have neither.
+- **Name guesses:** 18 of 45 were accepted, for example Atomico, Lightrock, The Carlyle Group and OTB Ventures. The other 27 failed the website or name check and got no profile.
+- **Live over HTTPS:** `/investors/sequoia-capital` 200, `/investors/sequoia-capital.md` 200 (5,451 bytes), `/vendors/7ai.md` 200, `/robots.txt` 200. `/sitemap.xml` has 1,294 `<loc>` entries. `/llms.txt` has 378 vendor links and 895 investor links.
+- **Frontend:** `tsc --noEmit` reported no errors in the changed files, and `vite build` passed.
+
+### Propagation
+cyberfuturists.com only. The site API (`cyberfuturists-site.service`) was restarted and the React app rebuilt into `web/dist`. Migration 019 was applied by hand with psql, as earlier migrations on this site were. No market site was changed.
+
+### Lessons
+- Bright Data snapshots can be downloaded again for free for about 30 days, and a "ready" status does not mean the download returns records yet. Always check that the body is a list before writing anything.
+- Don't trust a dataset's field list. Map against 10 real records first: four of the Crunchbase investor fields are always empty.
+- If a future monolith change keeps the investor ids in `map_crunchbase_company`, the `ids` step would no longer depend on the 30-day snapshot window.
+
 ## 2026-11-07 — cyberfuturists.com: the ambient scribes report rewritten in plain English with a new PDF, page headers get their Figma illustrations, the RFP Builder card says what the product does, and the home header leads with "data-driven"
 
 ### Goal
