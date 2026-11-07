@@ -1,3 +1,92 @@
+## 2026-11-07 — cyberfuturists.com: free ambient scribes report, announcement strip, Commissioned Research page, market "wires", and coverage areas end users can follow
+
+### Goal
+
+Oliver sent a report pack on ambient AI scribes (`/home/orochford/report/`) and asked for it on cyberfuturists.com as a free report. Over the afternoon he asked for:
+- the report fully public, with no sign-in;
+- a banner under the menu advertising it, on the marketing pages and the app pages;
+- our own research marked on cards;
+- a call to action on the report page to book an inquiry;
+- "sponsor" renamed to "commissioned" for research, and to "advertising" for paid placement;
+- the market sites renamed "wires", and a home page reshuffle;
+- a way for end users to follow coverage areas, with content tagged so the areas match, and an admin view of it.
+
+All SHAs below are in the Cyberfuturists repo (`/home/orochford/sites/cyberfuturists`), marked "cf". The research-page split and the "Commissioned by" source lines (cf `45e8f77`) came from another session and are in the entry below this one.
+
+### Feature: the ambient scribes report, free and public (cf `dd99577`, `9fd3fc9`)
+
+The report lives at **`/research/ambient-scribes`** (`marketing/src/pages/research/ambient-scribes/index.astro`). It is the Admin > Content item `ambient-scribes`: a published, featured report with public access. The card on /research, the PDF and the cover image come from that item.
+- **Page:** a hero with "Read the full report" and "Download the PDF", then the summary and key findings (`src/content/reports/ambient-scribes-summary.md`). A preview explorer follows in a frame, and the frame sizes itself to its content.
+- **Full report:** the explorer at `/research/ambient-scribes/explore`, plus the summary and full report as Markdown for AI agents (`/research/ambient-scribes.md`, `/research/ambient-scribes/full.md`). `llms.txt` lists both.
+- **Public:** the first version (cf `dd99577`) needed an end-user account. Oliver then asked for no sign-in, so cf `9fd3fc9` removed the gate: `ReportGate.astro`, `report-gate.ts`, the gated shells and the `/api/content/{cid}/extra/{name}` route are gone. Every file is now a static file under `marketing/public/research/`.
+- **Inquiry call to action:** `InquiryBand.astro` (new) appears after the summary and after the preview. It offers "Book an inquiry", linking to the Google Calendar booking page, and "Send a question" (/contact). We did not reuse `CTABand`: its reveal animation never fired on this page, so it stayed invisible.
+- **nginx:** new routes serve `/research/<slug>/(preview|explore)` from their `index.html`, `.md` files as `text/markdown` and `llms.txt` as `text/plain`. The repo copy is `deploy/nginx-cyberfuturists.aunoo.ai.conf`.
+
+### Feature: our own research tagged on cards (cf `9fd3fc9`)
+
+Cards for our own research carry a "Cyberfuturists research" tag on the cover. `isOwnSource()` in `content/live.ts` decides: a source line starting "Cyberfuturists" or "Written with". `Card.astro` has a new `ownTag` prop. Commissioned, vendor-hosted and guest content get the dark tags from the other session's `sponsorTag` instead.
+
+### Feature: announcement strip under the menu (cf `9fd3fc9`, `34b0ce3`, `7d3d2b1`, `ed0558e`, `22de68a`)
+
+A one-line link under the menu reads "New free report", then the message, then "Read the report →". The text lives in one file, `marketing/src/content/ticker.ts`. Two components draw it: `Ticker.astro` on the marketing pages, and `web/src/components/layout/Ticker.tsx` on the app pages, which imports the same file.
+- **It no longer scrolls.** It began as a 45-second scrolling marquee. Oliver reported that it "doesn't work" and asked for a plain strip (cf `7d3d2b1`). Now a message that does not fit is cut off with an ellipsis, and on phones only the label and the link show.
+- **Teal, not pink.** The label and the link use the logo teal `#7ecfbd`, a new `--color-accent-teal` token, so they no longer clash with the pink "Talk to an Analyst" button.
+- **Breakpoint trap:** the marketing site's Tailwind theme has no `sm:` breakpoint (`global.css` clears them and defines md and up). `hidden sm:block` therefore hid the message at every width. We used `md:block`.
+- The strip is hidden on the page it links to.
+
+### Feature: "sponsor" becomes "commissioned" and "advertising" (cf `7d3d2b1`, `e81e213`)
+
+- **Page rename:** `/sponsor-research` is now **`/commissioned-research`**. The page and content files were renamed with git (`pages/commissioned-research.astro`, `content/commissioned-research.ts`). Every menu, footer and button link moved. nginx sends `/sponsor-research`, `/services` and `/formats-and-fees` there with a 301.
+- **Research wording:** "Discuss Sponsorship" is now "Discuss a Commission", "Topics open for sponsorship" is now "…for commission", and the contact form topic is "Commissioned Research". The partner-logo notes read "Commissioned · …". This replaces the line in the entry below that said "Sponsored research" would stay on the vendors page.
+- **Advertising:** paid placement in reports and webinars is now called advertising. That covers the "Labelled Advertising in Market Reports" item, the ways-to-work card (once "Sponsored content", now "Advertising"), and the home and About copy.
+
+### Feature: market intelligence "wires" and the home page order (cf `ecbe10e`, `b4e2aa8`, `c2983c5`, `50595d9`)
+
+- **Wires:** "market intelligence site(s)" now reads "wire(s)" in every public string, in both the marketing site and the app. The menu and footer link is "Market Intelligence Wires".
+- **Section heading:** "Our Market Intelligence Wires" over "Fast-moving Markets Tracked Continuously", with a teal "For Humans and AI" pill.
+- **Home order:** partner logos, the wires, then two offer cards, then Latest research.
+- **Offer cards:** a light card, "Preview available · AI SOC European Market Landscape", links to the European AI SOC guide. A dark card, "RFP Builder · beta", has a teal "Join the beta" button. The two first sat stacked as identical dark bars. Oliver said they were "not distinguishable", so `OfferCard.astro` (new) sets them side by side, one light and one dark.
+
+### Feature: coverage areas end users follow (cf `2d61f77`, `071c391`, `f4b0d06`)
+
+- **Portal:** the end-user portal has a "Your coverage areas" section with one badge per area (`web/src/components/reports/CoverageAreas.tsx`). A click follows or unfollows the area and saves straight away.
+- **Areas:** the area list is `COVERAGE_AREAS` in `api/main.py`, the names from `TRACKED_MARKETS`. That is the same list as "Markets we track" on the home page.
+- **Storage:** `coverage_subscriptions` holds one row per account and area (`db/migrations/017_coverage_subscriptions.sql`). `GET /api/coverage` and `PUT /api/coverage` serve the signed-in account. Accounts still waiting for approval cannot save.
+- **Content carries areas:** `content_items.areas text[]` (`db/migrations/018_content_areas.sql`). Admin > Content has a badge picker for the areas, and the list shows each item's areas. A save that leaves out the `areas` field keeps the existing value, so an admin page still open from before the change cannot wipe an item's areas.
+- **Hidden areas:** `GET /api/coverage` returns only areas that have at least one published item. Someone who follows an area keeps the row even while it is hidden.
+- **Tagging:** we tagged the 21 existing items by hand:
+  - 13 to AI and Agentic SOC;
+  - the CTEM report and both Exposure Management wires to Exposure Management, and two of them also to Exposure Management in Europe;
+  - the ambient scribes report to Ambient AI in healthcare;
+  - the European AI SOC guide and CTEM in Europe also to European sovereign technology. This is our judgment call, not Oliver's.
+- **Admin > Coverage** (`web/src/components/admin/CoverageTab.tsx`, `GET /api/admin/coverage`, staff only) shows a card per area. Each card says whether the area shows on the portal and lists its published content and followers, with a "Copy addresses" button. A final card lists published content with no area.
+- **No sending:** nothing emails followers. The portal says we use the choices to decide what to send.
+
+### Verification
+
+Checked on the live site on 7 Nov 2026, after the last commit:
+- **Report:** `curl` returned 200 for the report page, `/explore`, `/preview`, both `.md` files (`text/markdown`), the PDF (`application/pdf`) and `llms.txt` (`text/plain`), all without a sign-in.
+- **Redirects:** `/sponsor-research` and `/services` return 301 to `/commissioned-research`, which returns 200.
+- **Wording:** the words "sponsor" and "intelligence site" appear 0 times on the Home, About, Commissioned Research, Advisory and Research pages. Research shows 4 "Cyberfuturists research" tags.
+- **Home page:** it has the strip, the wires heading, the badge, both offer cards and both buttons, one of each.
+- **Coverage API:** `GET /api/coverage` lists 6 of 8 areas; AI automation and AI software engineering are hidden. `PUT` and the admin route return 401 and 403 to a caller who is not signed in.
+- **Coverage database:** 18 published items have an area and 2 do not (the Security Budget Calculator and the Platformization presentation).
+- **Save path:** we tested save, unsave, read-back and an unknown area (400) on the route functions with the admin account, then removed the test rows. `coverage_subscriptions` now holds 2 rows, Oliver's own clicks on the portal.
+- **Screenshots:** Playwright screenshots of the strip (desktop, phone and app pages), the home sections and the offer cards matched what we intended.
+- **Not verified:** we did not open the Admin > Coverage tab or the portal badges in a signed-in browser. The app builds, and `tsc` reported no errors in the new files.
+
+### Propagation
+
+- **Cyberfuturists only.** The live marketing build is at `marketing/live`, the React app at `web/dist`, and the API (`cyberfuturists-site.service`) has been restarted.
+- **Database:** migrations 017 and 018 are applied to the `cyberfuturists` database.
+- **nginx:** the live config is reloaded, with backups at `/root/cyberfuturists.aunoo.ai.bak-2026-11-07-*`.
+- **This repo:** nothing in bugfixing changed.
+
+### Lessons
+
+- The marketing site's Tailwind theme has no `sm:` breakpoint. Use `md:` and up, or check `global.css` first.
+- `api/content.py` and some other API files are owned by root. Edit them as root; the file keeps its owner.
+
 ## 2026-11-07 — European AI SOC Market Guide on cyberfuturists.com: sign-in required, Oliver's 6 Nov rewrite, Europe map, preview marking, staff editor; our research listed before commissioned papers
 
 ### Goal
