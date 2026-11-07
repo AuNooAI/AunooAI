@@ -1,3 +1,74 @@
+## 2026-11-07 — cyberfuturists.com: the ambient scribes report rewritten in plain English with a new PDF, page headers get their Figma illustrations, the RFP Builder card says what the product does, and the home header leads with "data-driven"
+
+### Goal
+Oliver asked for three things on cyberfuturists.com. First, a reading revision of the ambient scribes report (https://cyberfuturists.com/research/ambient-scribes) for plain English, an analyst's voice and no AI tells. Second, the RFP Builder text on the home and /rfp pages in his own words. Third, the illustrations from Figma frame 4452-94 ("Landing pages 2026") on the page headers. All commits below are in the cyberfuturists repo (`/home/orochford/sites/cyberfuturists`).
+
+### Copy: the RFP Builder card and the /rfp intro (cf `1e2166c`, `df7714c`)
+**`marketing/src/content/landing.ts`** (`rfpBeta.statement`) now reads "Manage the entire RFP process end to end, from vendor shortlisting to response evaluation, based on our public AI SOC RFP framework." **`web/src/pages/Rfp.tsx`** opens with the same sentence, followed by "Export it as Word and Excel at any point."
+
+### Copy: the home page header text (cf `bde9a28`)
+In **`marketing/src/content/landing.ts`**, `landingHero.body` now reads "Data-driven boutique research and advisory firm for cybersecurity, AI and European sovereign technology, led by former Gartner research director Oliver Rochford." It used to read "A boutique research and advisory firm for … Oliver Rochford. Our research is data-driven and transparent." Oliver supplied both texts. The same string is the home page's meta description, which is what search results and link previews show. A grep of the site source found the old sentence nowhere else. After the rebuild, `curl https://cyberfuturists.com/` returned the new sentence twice, once in the header and once in the meta description.
+
+### Fix: the ambient scribes report reads as plain English (cf `701b28e`, `28e5d6d`, `0b4e8e3`, `e49b3b3`, `aec87b5`)
+Oliver rejected the first pass, which subagents wrote, as descriptive, full of jargon and "AI slop grammar". Examples he quoted were "Three developments will decide the size of the opportunity" and "shifts competition to distribution and price, squeezing vendors that sell only the note". So we threw that approach away and rewrote every section by hand:
+- **Headings** are now full sentences that state the finding. The last one is "Conclusion".
+- **Trade terms became common words:** payers became insurers, coding uplift became higher billing, downcoding became lowering billing codes, agentic became automated, and E/M became visit billing levels.
+- **The claims table and timeline** were rewritten the same way, with "Recording hardware" as the category name. The claims table has 116 rows and the timeline has 42 entries.
+- **Content fixes we made along the way:** Norway is described as an open tender, not a deployment. The Dutch dialect scores and the oncology scores are described as separate comparisons. We removed an unsupported claim about Heidi and Commure. The EUR-Lex line now says what we did not verify. The care.ai line now says "Stryker bought care.ai…".
+
+**Where the report text lives.** Every copy changed together:
+- `marketing/public/research/ambient-scribes/full.md` (the main copy) and `ambient-scribes.md` (the summary)
+- the data embedded in `explore/index.html` and `preview/index.html`
+- `marketing/src/content/reports/ambient-scribes-summary.md` and `ambient-scribes.ts`
+- the `content_items` row with slug `ambient-scribes`
+
+Oliver's source pack in `/home/orochford/report/` was not touched.
+
+### Feature: the report PDF is rebuilt from the new text, with a script (cf `e911d1b`)
+**`scripts/build_ambient_scribes_pdf.py`** (new) builds the PDF from `full.md` in the layout of Oliver's original:
+- a dark cover
+- the Summary with key-figure tiles, then the key findings and the method
+- ten numbered sections, with three charts taken from the explorer page
+- the Conclusion, two-column Sources, and About
+
+Chromium prints it through Playwright in the Geist font. The script renders the cover separately and merges it in with pypdf, so the page footer does not print on the cover. Run it as `python3 scripts/build_ambient_scribes_pdf.py <workdir>`. The workdir needs `markdown` and `pypdf` in `<workdir>/lib`. The output replaced `uploads/content/c4c97f60-adb8-4f9d-a643-2340ebdfe8bb.pdf`, which is not in git. In the same commit, a chart label changed to "UW Health trial".
+
+### Feature: page-header illustrations from Figma 4452-94 (cf `8575366`, `e6f323f`)
+Each of six page headers now has its illustration:
+
+| Page | Illustration |
+|---|---|
+| /commissioned-research | Lighthouse |
+| /end-users | Vending machine |
+| /advisory | Walkie-talkie |
+| /speaking | Boombox |
+| /about | Old computer |
+| /vendor-submission | Spiral |
+
+**How we built it:**
+- **The drawings.** We worked from an SVG export of the frame, because the Figma login was not needed. The six drawings were cut from it as vectors into `marketing/public/images/illustrations/*.svg`.
+- **Placement.** Sizes and offsets are in **`marketing/src/content/illustrations.ts`**, measured from the Figma cards. The export uses 3.9 units per pixel: the 4682-unit Figma panel equals the site's 1200px panel, and 1641 units ≈ the 423px minimum height.
+- **Header components.** **`HeroSplit.astro`** (marketing site) and **`web/src/components/cf/PageHero.tsx`** (React app) each take an illustration option.
+- **From 1024px up,** the drawing sits on the right of the heading panel. It scales with the panel width, and the text keeps to the left 56%. The lighthouse and vending machine sit on the panel's bottom edge, and the others are centred.
+- **Below 1024px,** a smaller copy sits above the eyebrow (the small label over the title), left-aligned: 144px tall, or 176px from 768px.
+- **The React app** loads the spiral from `/images/illustrations/spiral.svg`, because nginx serves `/images/` from the marketing build for the whole domain.
+
+### Verification
+- **Report:** a script compared the old and new text (URLs, numbers, labels, bold text, quotes, headings and table rows). We ran it after each pass and fixed the differences it found by hand. These notes do not record the output of the final run. The rebuilt PDF has 25 A4 pages, and `GET /api/content/c4c97f60-…/file` returns 200 with 622,837 bytes.
+- **Illustrations:** we screenshotted the live pages in Chromium:
+  - at 1440px wide, five pages matched the Figma cards side by side;
+  - at 1100px, the lighthouse scales down without covering the text;
+  - at phone width (390px) on five pages and tablet width (820px) on /speaking, the drawing sits above the text.
+- **Advisory title:** the first build wrapped it onto two lines, unlike Figma. Widening the text column from 50% to 56% fixed it.
+- **/vendor-submission was not opened as a user,** because it needs a vendor login. We checked the spiral's placement by adding it, with the same values, to the public /feeds page in the test browser.
+
+### Propagation
+cyberfuturists.com only, and live. We republished the marketing site with `content.rebuild_site()` and rebuilt the React app with `vite build`. No AuNoo customer site is affected.
+
+### Lessons
+- **Astro does not accept an HTML comment** (`<!-- -->`) inside a `{cond && (...)}` expression. The build failed with "Unexpected token", and the live site kept the previous build. Put the comment outside the expression.
+- **Subagents should not rewrite report prose for Oliver.** He rejected their rewrites as AI-sounding. Hand-edit each section and check facts by script.
+
 ## 2026-11-07 — cyberfuturists.com: free ambient scribes report, announcement strip, Commissioned Research page, market "wires", and coverage areas end users can follow
 
 ### Goal
