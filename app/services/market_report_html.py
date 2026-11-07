@@ -2507,17 +2507,19 @@ def _rfp_link(market: Dict[str, Any]) -> str:
 
 
 def _guide_link(market: Dict[str, Any]) -> str:
-    """A market guide link for the top bars, on a public market that has one.
+    """Market guide links for the top bars, on a public market that has them.
     MARKET_GUIDE_URLS maps market ids to "url|label" pairs, e.g.
-    "2=https://cyberfuturists.com/research/european-ai-soc-market-guide|European guide" (aisocnews.com, 7 Nov 2026)."""
+    "2=https://cyberfuturists.com/research/european-ai-soc-market-guide|European guide" (aisocnews.com, 7 Nov 2026).
+    A market can have several entries; each becomes a link, in the order listed (the RFP framework, 7 Nov 2026)."""
     if not market.get("is_public"):
         return ""
+    links = []
     for part in (os.environ.get("MARKET_GUIDE_URLS") or "").split(","):
         mid, _, rest = part.strip().partition("=")
         url, _, label = rest.partition("|")
         if mid.strip() == str(market.get("id")) and url.strip().startswith("https://"):
-            return f'<a href="{esc(url.strip())}">{esc(label.strip() or "Market guide")}</a>'
-    return ""
+            links.append(f'<a href="{esc(url.strip())}">{esc(label.strip() or "Market guide")}</a>')
+    return "".join(links)
 
 
 def _pricing_link(market: Dict[str, Any]) -> str:
