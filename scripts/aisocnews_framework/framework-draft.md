@@ -12,7 +12,7 @@ This is version 0.9, a public draft. Comments on any requirement are welcome unt
 
 ## **Why AI SOC purchases go wrong**
 
-### **The claims run ahead of production**
+### **What production use shows**
 
 Gartner expects 70% of large SOCs to pilot AI agents for Tier 1 and Tier 2 work by 2028, and predicts that only 15% will get measurable improvements without structured evaluation ([Help Net Security, September 2026](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). Its Hype Cycle for Security Operations placed AI SOC agents at the Innovation Trigger in 2025, with 1% to 5% adoption ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)), and moved them to the Peak of Inflated Expectations in 2026 ([reported on Dropzone AI's blog](https://www.dropzone.ai/blog/gartner-hype-cycle-security-operations-2026)).
 
@@ -20,7 +20,7 @@ Surveys of current users show how far production lags the pilots. The [2026 SANS
 
 Part of the gap lies in how claims are made. Many performance figures never define the metric. A promise of "50% faster investigations" means little without a baseline and test conditions. A fall in alert counts can simply mean that signals were suppressed ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)). Prophet Security's 2026 survey reports that up to 40% of organisations have turned off detection rules they lacked the capacity to handle, and that 57% still need a person to review every AI decision before an alert closes ([Help Net Security, September 2026](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). The same survey found that 72% of AI users tried to build their own tools, and that 46% of those builds were stopped, never reached production or were replaced by a commercial product. A vendor published these figures, and we treat them as an indication only. The framework scores internal builds on the same rubric as commercial products.
 
-### **What existing RFP material misses**
+### **Gaps in existing RFP templates**
 
 Most published material treats accuracy as one number, and that number can hide a product that misses real attacks. Vendors report accuracy or false-positive reduction without saying how many real attacks the product closed as benign. One practitioner ran an LLM against 348 known false positives and a single synthetic attack. It scored 71% accuracy and missed the attack ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)).
 
@@ -43,7 +43,7 @@ Some common RFP questions reward a particular architecture or sales posture more
 | What share of alerts do you resolve autonomously? | Rewards closure volume | What share of malicious alerts did you close as benign, and how did you measure that? |
 | Are you recognised by Gartner or IDC? | Measures analyst relations effort as much as product fit | Which customers in our sector relied on you during a live incident? |
 
-### **Market conditions that affect the contract**
+### **Market conditions**
 
 The market is consolidating. In August 2026, Cribl bought the technology assets of Radiant Security's AI SOC product ([Cribl press release](https://cribl.io/news/cribl-advances-ai-powered-security-operations-with-new-ai-soc-acquisition/)). In September 2026, Palo Alto Networks bought Console, which automates identity and IT operations tasks, for its Cortex platform ([Security Boulevard](https://securityboulevard.com/2026/09/palo-alto-acquires-console-to-expand-cortex-agentic-security/)). After an asset purchase, your contract can stay with a company that no longer owns the product. That is why the framework asks about ownership, runway and acquisition commitments (C0.01 to C0.03, C0.09) and asks for termination rights on a change of control (K1.11).
 
@@ -55,7 +55,7 @@ Pricing models differ too much to compare list prices. UnderDefense, an MDR prov
 
 In this framework the evaluation counts for more than the written answers, because most of what vendors claim can only be checked in your own environment. Each shortlisted product runs read-only on your live alerts in shadow mode. During the same period your purple team runs attacks at times the vendors are not told, which gives you real attacks with known answers. Live traffic rarely contains enough of them to measure anything. Lab tests in a non-production tenant cover the controls that a read-only product cannot exercise, and fixed-evidence tests compare how the products reason on identical input. Scoring starts once every result is in, and the whole evaluation takes six to eight weeks.
 
-### **What each test proves, and how much testing is enough**
+### **How much testing you need**
 
 The full evaluation suits a large SOC with its own purple team. A smaller team can run a minimum version of each test, and the table shows what that costs in certainty. If you have to cut, shortlist fewer products before you drop a test, because a vendor that has not been through the tests behind the pass/fail gates cannot pass them.
 
@@ -73,7 +73,7 @@ The full evaluation suits a large SOC with its own purple team. A smaller team c
 
 No evaluation, however large, can prove a very low miss rate. With no misses in 30 scenarios you can only say the rate is below about 10%, as the section on scenario numbers below explains. The evaluation rules out products that fail, and production monitoring has to do the rest.
 
-### **Why replaying historical alerts misleads**
+### **The problem with replaying old alerts**
 
 Replaying last quarter's alerts looks like a cheaper test, but AI SOC products gather their evidence from the environment at the moment they investigate, and an old alert no longer matches that environment.
 
