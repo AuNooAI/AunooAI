@@ -21,6 +21,7 @@ import { MarketHorizonView } from './MarketHorizonView';
 import { MarketFindingsView } from './MarketFindingsView';
 import { MarketBriefingsView } from './MarketBriefingsView';
 import { MarketReadersView } from './MarketReadersView';
+import { MarketHeldPostsView } from './MarketHeldPostsView';
 import { MarketAnalystFeeds } from './MarketAnalystFeeds';
 import { DataTable } from './DataTable';
 import { ConfidenceGate, type ThinPanel } from './ConfidenceGate';
@@ -69,7 +70,7 @@ import {
  * pipeline: health, sources, the raw corpus and event feed, and dataset
  * export — "what did we collect and is it working", a different question
  * from "what does the market show", with its own sub-navigation below. */
-type View = 'findings' | 'analysis' | 'voices' | 'horizon' | 'collection' | 'briefings' | 'vendors' | 'readers';
+type View = 'findings' | 'analysis' | 'voices' | 'horizon' | 'collection' | 'briefings' | 'vendors' | 'readers' | 'held';
 type CollectionSubView = 'overview' | 'health' | 'coverage' | 'wire' | 'data' | 'sourcemap';
 /** Segments over the same vendor set. */
 type Segment = 'all' | 'review' | 'entrants';
@@ -1710,6 +1711,7 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
             ['briefings', 'Reports'],
             ['vendors', `Vendors${market?.vendors ? ` (${market.vendors})` : ''}`],
             ['readers', 'Readers'],
+            ['held', 'Held posts'],
           ] as [View, string][]).map(([id, label]) => (
             <button key={id} onClick={() => setView(id)}
               className={`px-3 py-2 text-sm border-b-2 -mb-px ${
@@ -2584,6 +2586,9 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
         <MarketHorizonView marketId={marketId} onVendor={openVendorPage} />
       )}
 
+      {view === 'held' && marketId !== null && (
+        <MarketHeldPostsView marketId={marketId} />
+      )}
       {view === 'readers' && marketId !== null && (
         <MarketReadersView marketId={marketId} days={periodDays} isPublic={!!market?.is_public} />
       )}

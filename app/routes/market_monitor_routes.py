@@ -1990,6 +1990,116 @@ async def market_news_tip(market_id: int, body: NewsTip, request: Request):
     return await asyncio.to_thread(_work)
 
 
+# ---------------------------------------------------------------------------
+# Held posts: what the bot checks kept back from the public forms
+# ---------------------------------------------------------------------------
+
+_HELD_TABLES = {"tip": "market_news_tips", "vendor": "market_vendor_requests",
+                "request": "market_trial_requests"}
+_HELD_SQL = """
+    SELECT 'tip' AS kind, id, created_at, spam_reason, ip, user_agent, notified,
+           url AS link, note, email, NULL AS name, NULL AS company, NULL AS title,
+           'News tip' AS label
+      FROM market_news_tips WHERE market_id = :m AND spam_reason IS NOT NULL
+    UNION ALL
+    SELECT 'vendor', id, created_at, spam_reason, ip, user_agent, notified,
+           website, note, email, NULL, company, NULL, 'Missing vendor'
+      FROM market_vendor_requests WHERE market_id = :m AND spam_reason IS NOT NULL
+    UNION ALL
+    SELECT 'request', id, created_at, spam_reason, ip, user_agent, notified,
+           NULL, note, email, name, company, title,
+           CASE surface WHEN 'advisory' THEN 'Advisory request'
+                        WHEN 'data' THEN 'Data access request'
+                        ELSE 'Trial request' END
+      FROM market_trial_requests WHERE market_id = :m AND spam_reason IS NOT NULL
+"""
+
+
+@router.get("/markets/{market_id}/held-posts")
+async def list_held_posts(market_id: int, limit: int = Query(200, ge=1, le=1000),
+                          session=Depends(verify_session_api)):
+    """Posts the bot checks kept back (market_contact.spam_reason), newest
+    first, across the three form tables. Held rows were never mailed; the
+    Held posts tab releases or deletes them."""
+    def _work():
+        conn = _conn()
+        try:
+            _load_market(conn, market_id)
+            rows = conn.execute(text(_HELD_SQL + " ORDER BY created_at DESC LIMIT :lim"),
+                                {"m": market_id, "lim": limit}).mappings().all()
+            return {"items": [dict(r) for r in rows]}
+        finally:
+            conn.close()
+
+    return await asyncio.to_thread(_work)
+
+
+def _held_row(conn, market_id: int, kind: str, row_id: int) -> Dict[str, Any]:
+    if kind not in _HELD_TABLES:
+        raise HTTPException(status_code=404, detail="Unknown kind")
+    row = conn.execute(text(f"""
+        SELECT * FROM {_HELD_TABLES[kind]}
+         WHERE market_id = :m AND id = :i AND spam_reason IS NOT NULL"""),
+                       {"m": market_id, "i": row_id}).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="No held post with that id")
+    return dict(row)
+
+
+@router.post("/markets/{market_id}/held-posts/{kind}/{row_id}/release")
+async def release_held_post(market_id: int, kind: str, row_id: int,
+                            session=Depends(verify_session_api)):
+    """A wrong call: clear the reason and send the editors the mail the post
+    would have had, so it is handled like any other request from here on."""
+    from app.services import market_contact as mc
+
+    def _work():
+        conn = _conn()
+        try:
+            market = _load_market(conn, market_id)
+            row = _held_row(conn, market_id, kind, row_id)
+            table = _HELD_TABLES[kind]
+            conn.execute(text(f"UPDATE {table} SET spam_reason = NULL WHERE id = :i"), {"i": row_id})
+            conn.commit()
+            if kind == "tip":
+                sent = _notify_news_tip(market, row_id, row["url"], row.get("note"), row.get("email"))
+            elif kind == "vendor":
+                sent = _notify_vendor_request(market, row_id, row["company"], row.get("website"),
+                                              row["email"], row.get("note"))
+            elif row.get("surface") in mc.KINDS:
+                sent = mc._notify(market, row_id, kind=row["surface"], name=row["name"], email=row["email"],
+                                  company=row.get("company"), title=row.get("title"), note=row.get("note"))
+            else:
+                sent = _notify_trial_request(market, row_id, row["name"], row["email"], row.get("title"))
+            if sent:
+                conn.execute(text(f"UPDATE {table} SET notified = true WHERE id = :i"), {"i": row_id})
+                conn.commit()
+            logger.info("held %s %s released by %s; mailed=%s", kind, row_id,
+                        getattr(session, "username", None) or session, sent)
+            return {"ok": True, "mailed": bool(sent)}
+        finally:
+            conn.close()
+
+    return await asyncio.to_thread(_work)
+
+
+@router.delete("/markets/{market_id}/held-posts/{kind}/{row_id}")
+async def delete_held_post(market_id: int, kind: str, row_id: int,
+                           session=Depends(verify_session_api)):
+    def _work():
+        conn = _conn()
+        try:
+            _load_market(conn, market_id)
+            _held_row(conn, market_id, kind, row_id)
+            conn.execute(text(f"DELETE FROM {_HELD_TABLES[kind]} WHERE id = :i"), {"i": row_id})
+            conn.commit()
+            return {"ok": True}
+        finally:
+            conn.close()
+
+    return await asyncio.to_thread(_work)
+
+
 @router.get("/markets/{market_id}/export.zip")
 async def market_export_bundle(market_id: int,
                                session=Depends(verify_session)):

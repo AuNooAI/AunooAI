@@ -2761,3 +2761,40 @@ export async function dismissSeedingGroup(
     body: JSON.stringify({ reason }),
   }), 'Failed to dismiss the group');
 }
+
+// ============================================================================
+// Held posts: what the bot checks kept back from the public forms
+// ============================================================================
+
+export interface HeldPost {
+  kind: 'tip' | 'vendor' | 'request';
+  id: number;
+  created_at: string;
+  spam_reason: string;
+  ip: string | null;
+  user_agent: string | null;
+  notified: boolean;
+  link: string | null;
+  note: string | null;
+  email: string | null;
+  name: string | null;
+  company: string | null;
+  title: string | null;
+  label: string;
+}
+
+export async function getHeldPosts(marketId: number): Promise<HeldPost[]> {
+  const data = await jsonOrThrow(await fetch(`${BASE}/markets/${marketId}/held-posts`,
+    { credentials: 'include' }), 'Failed to load held posts');
+  return data.items as HeldPost[];
+}
+
+export async function releaseHeldPost(marketId: number, kind: HeldPost['kind'], id: number): Promise<{ mailed: boolean }> {
+  return jsonOrThrow(await fetch(`${BASE}/markets/${marketId}/held-posts/${kind}/${id}/release`,
+    { method: 'POST', credentials: 'include' }), 'Failed to release the post');
+}
+
+export async function deleteHeldPost(marketId: number, kind: HeldPost['kind'], id: number): Promise<void> {
+  await jsonOrThrow(await fetch(`${BASE}/markets/${marketId}/held-posts/${kind}/${id}`,
+    { method: 'DELETE', credentials: 'include' }), 'Failed to delete the post');
+}
