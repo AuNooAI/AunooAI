@@ -36,9 +36,15 @@ def clean(md: str) -> str:
             out.append("|" + "|".join([" --- "] * ncols) + "|")
             i += 3
             continue
-        out.append(line.replace("\\*\\*", "**"))
+        line = line.replace("\\*\\*", "**")
+        if line.startswith("|"):
+            # Links in table cells come out of the export escaped (\\[text\\](url)) and printed as raw text.
+            line = re.sub(r"\\\[\s*((?:[^\]\\]|\\[^\[\]])+?)\s*\\\]\(", r"[\1](", line)
+        out.append(line)
         i += 1
     md = "\n".join(out)
+    # "ATT\\&CK" and "ATT\\\\\\&CK" from the export: the backslashes printed on the page.
+    md = re.sub(r"\\+&", "&", md)
     # Bold headings: "## **Title**" -> "## Title".
     md = re.sub(r"(?m)^(#{1,6}) \*\*(.+?)\*\*\s*$", r"\1 \2", md)
     # Two-space list indents from the export.
