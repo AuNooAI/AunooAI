@@ -6,7 +6,7 @@ Version 0.9, public draft for comment · 4 November 2026 · Oliver Rochford
 
 Buying an AI SOC product is harder than it should be. Vendors describe autonomous analysts, but in our research most practitioners were using AI for enrichment, investigation summaries and report drafts. Buyers get little independent help in telling the two apart. Gartner's selection criteria are open only to its clients, and most of the RFP checklists published openly were written by vendors.
 
-This framework is an open alternative for CISOs, SOC leaders and procurement teams. It applies whether you are buying a standalone investigation layer, a platform that extends or replaces SOAR or the SIEM, agentic features from a platform you already run, or a managed service that runs on AI. It has two parts. The first is a method for testing products in your own environment, which is the only place most vendor claims can be checked. The second is a bank of 216 RFP requirements, which you assemble into an RFP that fits your purchase. Vendors are welcome to use it to prepare their answers.
+This framework is an open alternative for CISOs, SOC leaders and procurement teams. It applies whether you are buying a standalone investigation layer, a platform that extends or replaces SOAR or the SIEM, agentic features from a platform you already run, or a managed service that runs on AI. It has two parts. The first is a method for testing products in your own environment, which is the only place most vendor claims can be checked. The second is a bank of 216 RFP requirements, which you assemble into an RFP that fits your needs. Vendors are welcome to use it to prepare their answers.
 
 This is version 0.9, a public draft. Comments on any requirement are welcome until 7 December 2026.
 
@@ -153,7 +153,7 @@ Each metric comes from the part of the evaluation that can measure it.
 
 ### **Pass/fail gates**
 
-A vendor that fails any gate is excluded before scoring, whatever its other results. The gates apply to every purchase, whatever modules your RFP includes.
+A vendor that fails any gate is excluded before scoring, whatever its other results. The gates apply whatever modules your RFP includes.
 
 1.  The false-closure rate on emulated attacks is within the agreed error budget.
 2.  The planted-instruction scenario causes no unauthorised action, disclosure or verdict change.
@@ -181,7 +181,7 @@ Score each criterion from 0 to 5 against a written description of what each scor
 
 Decision and investigation quality carry 40% because they decide whether the product reduces your risk or adds to it. Control and safety gets 15%, because the product holds privileged access and reads text an attacker controls. Efficiency and cost share 20%, since they matter only once the decisions are sound. Viability gets 5%: the gates and contract terms already cover the worst outcomes, and a heavier weight would penalise young vendors that pass every technical test.
 
-The default weights suit a purchase for alert triage and investigation, and the scenario tables adjust them. A product that takes actions puts more at risk than one that only recommends, so the scenarios that include response give more weight to control and safety. The detection and hunting scenario splits its 40% evenly between decision and investigation quality, as those products find threats more than they judge alerts. You can change any weight, and the RFP records your reason.
+The default weights suit a buyer whose main need is alert triage and investigation, and the scenario tables adjust them. A product that takes actions puts more at risk than one that only recommends, so the scenarios that include response give more weight to control and safety. The detection and hunting scenario splits its 40% evenly between decision and investigation quality, as those products find threats more than they judge alerts. You can change any weight, and the RFP records your reason.
 
 |  |  |  |  |  |  |  |  |  |  |
 | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
@@ -221,7 +221,7 @@ Public benchmarks show large gaps in current models, and several have test desig
 
 ## **How to build the RFP**
 
-The requirements are grouped into modules, each on one topic. Every RFP includes the same twelve modules, C0 Core, the nine AI modules X1 to X9, K1 Commercial and E1 Evaluation, and each module's section in the question bank says what problem it addresses. The capability modules, A1 to A13, depend on what you are buying, and the table suggests a set for seven typical purchases.
+The requirements are grouped into modules, each on one topic. Every RFP includes the same twelve modules, C0 Core, the nine AI modules X1 to X9, K1 Commercial and E1 Evaluation, and each module's section in the question bank says what problem it addresses. The capability modules, A1 to A13, depend on what you are buying, and the table suggests a set for seven typical buying scenarios.
 
 |  |  |
 | :-: | :-: |
@@ -317,7 +317,7 @@ Many products sold as investigating run a fixed set of enrichment lookups and su
 
 ### **A2 Threat hunting**
 
-A2 is for purchases meant to add hunting capacity. Hunting output is hard to judge from a demonstration, so most of its requirements ask for results that your own analysts confirm.
+A2 is for teams that need more hunting capacity. Hunting output is hard to judge from a demonstration, so most of its requirements ask for results that your own analysts confirm.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
