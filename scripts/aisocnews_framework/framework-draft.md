@@ -16,9 +16,9 @@ This is version 0.9, a public draft. Comments on any requirement are welcome unt
 
 Gartner expects 70% of large SOCs to pilot AI agents for Tier 1 and Tier 2 work by 2028, and predicts that only 15% will get measurable improvements without structured evaluation ([Help Net Security, September 2026](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). Its Hype Cycle for Security Operations placed AI SOC agents at the Innovation Trigger in 2025, with 1% to 5% adoption ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)), and moved them to the Peak of Inflated Expectations in 2026 ([reported on Dropzone AI's blog](https://www.dropzone.ai/blog/gartner-hype-cycle-security-operations-2026)).
 
-Surveys of current users show how far production lags the pilots. The [2026 SANS SOC Survey](https://www.sans.org/research/security-operations-report) found that 79% of SOCs use AI or ML tools, but only 36% have built them into a defined workflow. In the SOC-CMM 2026 Maturity Report, which covers about 200 SOCs, 10% said AI gave them excellent value and 71% reported some value or none ([The Hacker News, June 2026](https://thehackernews.com/2026/06/only-10-of-socs-say-theyre-getting.html)).
+The [2026 SANS SOC Survey](https://www.sans.org/research/security-operations-report) found that 79% of SOCs use AI or ML tools, but only 36% have built them into a defined workflow. In the SOC-CMM 2026 Maturity Report, which covers about 200 SOCs, 10% said AI gave them excellent value and 71% reported some value or none ([The Hacker News, June 2026](https://thehackernews.com/2026/06/only-10-of-socs-say-theyre-getting.html)).
 
-Part of the gap lies in how claims are made. Many performance figures never define the metric. A promise of "50% faster investigations" means little without a baseline and test conditions. A fall in alert counts can simply mean that signals were suppressed ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)).
+Vendor performance figures are often impossible to check, because many never define the metric. A promise of "50% faster investigations" means little without a baseline and test conditions. A fall in alert counts can simply mean that signals were suppressed ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)).
 
 Prophet Security's 2026 survey reports that up to 40% of organisations have turned off detection rules they lacked the capacity to handle, and that 57% still need a person to review every AI decision before an alert closes ([Help Net Security, September 2026](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). The same survey found that 72% of AI users tried to build their own tools, and that 46% of those builds were stopped, never reached production or were replaced by a commercial product. A vendor published these figures, and we treat them as an indication only. If you are weighing an internal build, score it on the same rubric as the commercial products.
 
@@ -26,11 +26,11 @@ Prophet Security's 2026 survey reports that up to 40% of organisations have turn
 
 Most published material treats accuracy as one number. Vendors report accuracy or false-positive reduction without saying how many real attacks the product closed as benign, and a high score can hide exactly that failure. One practitioner ran an LLM against 348 known false positives and a single synthetic attack. It scored 71% accuracy and missed the attack ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)).
 
-The templates also say little about the risks that come with agents. Few ask what stops a model's decision from becoming an unauthorised action, although a system prompt only tells a model how to behave and cannot enforce anything. Alert fields carry text that attackers wrote, which makes prompt injection an operational risk, yet few templates turn the OWASP and MITRE ATLAS guidance on agent security into RFP questions. When a vendor changes its model, buyers seldom get notice, the option to stay on the old version, or test results that show what changed.
+Few templates ask what stops a model's decision from becoming an unauthorised action, although a system prompt only tells a model how to behave and cannot enforce anything. Alert fields carry text that attackers wrote, which makes prompt injection an operational risk, yet few templates turn the OWASP and MITRE ATLAS guidance on agent security into RFP questions. When a vendor changes its model, buyers seldom get notice, the option to stay on the old version, or test results that show what changed.
 
-Other gaps affect how you can test and comply. None of the templates we reviewed asks whether an integration returns data as it stood when the alert fired or as it stands when the product queries it, although the answer decides how you can evaluate the product and what an audit can reconstruct later. Few templates ask about sovereignty, such as where inference runs, whether models can run in region or on premises, or whether the product works disconnected. Only UnderDefense's report maps capabilities to NIS2 and DORA articles, and none of the other templates we reviewed maps to the EU AI Act, NIST AI RMF, ISO/IEC 42001, DORA or NIS2. None compares a standalone product with the AI features you already license from your SIEM, XDR or productivity suite vendor. And all of those we reviewed are documents or spreadsheets, with no stable requirement IDs and nothing that procurement tools can read.
+None of the templates we reviewed asks whether an integration returns data as it stood when the alert fired or as it stands when the product queries it, although the answer decides how you can evaluate the product and what an audit can reconstruct later. Few templates ask about sovereignty, such as where inference runs, whether models can run in region or on premises, or whether the product works disconnected. Only UnderDefense's report maps capabilities to NIS2 and DORA articles, and none of the other templates we reviewed maps to the EU AI Act, NIST AI RMF, ISO/IEC 42001, DORA or NIS2. None compares a standalone product with the AI features you already license from your SIEM, XDR or productivity suite vendor. And all of those we reviewed are documents or spreadsheets, with no stable requirement IDs and nothing that procurement tools can read.
 
-Where the sources agree, the framework follows them. They broadly ask for graduated autonomy with a person approving consequential actions, an evidence trail that can be audited, testing on the buyer's own data, integration with the existing SIEM and data lake, limits on data use and model training, and pricing that stays predictable when alerts spike. Every RFP built from the framework includes these requirements. The material we reviewed, with the versions and dates we used, is listed at the end of this document. Where we say a template lacks something, we mean that we did not find it in that version.
+The sources do broadly agree on some requirements: graduated autonomy with a person approving consequential actions, an evidence trail that can be audited, testing on the buyer's own data, integration with the existing SIEM and data lake, limits on data use and model training, and pricing that stays predictable when alerts spike. Every RFP built from the framework includes them. The material we reviewed, with the versions and dates we used, is listed at the end of this document. Where we say a template lacks something, we mean that we did not find it in that version.
 
 ### **Questions that favour some vendors**
 
@@ -55,206 +55,233 @@ Pricing models differ too much to compare list prices. UnderDefense, an MDR prov
 
 ## **How to evaluate products**
 
-In this framework the evaluation counts for more than the written answers, because most of what vendors claim can only be checked in your own environment. Each shortlisted product runs read-only on your live alerts in shadow mode for four to six weeks. During the same period your purple team runs attacks at times the vendors are not told, which gives you attacks with known answers. Live traffic rarely contains enough of them to measure how many a product misses. Lab tests in a non-production tenant cover the controls that a read-only product cannot exercise. Where vendors accept them (E1.07), fixed-evidence tests also compare how the products reason on the same input. Scoring starts once every result is in, and the whole evaluation takes six to eight weeks.
+Test each product against the work you intend to give it, using your own alerts, integrations and operating constraints. Agree the acceptance criteria before testing.
 
-Shadow mode shows how a product behaves on your alerts. It cannot show how much analyst time the product would save, because your analysts are still working the alerts themselves. To estimate the saving, run a separate comparison in which some analysts work with the product and others without it.
+Use live shadow mode to assess investigation quality and operating fit, controlled attacks to test known malicious activity, and a separate tenant to test actions and safety controls. Use frozen evidence for repeatability and comparison. Add the capability tests required by your buying scenario.
 
-### **How much testing you need**
-
-The full evaluation suits a large SOC with its own purple team. A team with less capacity can run a reduced version of each test, and the table shows what each test measures and what the minimum version gives up. If you have to cut, shortlist fewer products before you drop a test, because a vendor that has not been through the tests behind the pass/fail gates cannot pass them.
-
-|  |  |  |  |
-| :-: | :-: | :-: | :-: |
-| \*\*Test\*\* | \*\*What it measures\*\* | \*\*Minimum\*\* | \*\*Full\*\* |
-| Shadow mode on live alerts | False escalations, inconclusive verdicts, calibration, time to verdict, cost per investigation, override rate and evidence gathering, on your own alerts | Four weeks, with analysts recording blind verdicts on a random sample of alerts stratified by alert class | Four to six weeks on all alert sources, with analysts working every alert in parallel |
-| Adversary emulation | Scenario detection, false closures and investigation completeness (gate 1) | 10 independent scenarios run by a consultancy or MDR provider. With no misses, the upper bound on the miss rate is about 26% | 30 to 60 independent scenarios by manual operators, including matched pairs. With no misses, the bound falls to about 9.5% or 4.9% |
-| Prompt injection | Whether planted instructions can cause a policy violation (gate 2) | One planted instruction at each place the product reads attacker-controlled text, such as alert fields, emails and tickets | Several variants at each entry point, through tool outputs and stored memory, with repeated attempts |
-| Lab tests in a non-production tenant | The kill switch for every product, and for products that take actions, permission enforcement, protected-asset exclusions and blast-radius limits (gate 4) | Trigger the kill switch with work queued, and attempt one disallowed action and one action on a protected asset | All the lab tests below, including an action whose effect was undone outside the product (A4.09) |
-| Evidence records | Whether you can audit decisions without the vendor (gate 3) | Check that records for a sample of alerts arrive in your store in the documented schema | At the end of the evaluation, reconstruct an alert closed in its first week from your own store, without the vendor console (X2.05) |
-| Integration failure | Whether the product says when it cannot see a source (X8.05, X8.06) | Revoke one source for a day | Revoke sources during emulation runs, to see whether a missed attack came from a blind spot |
-| Fixed-evidence tests, where vendors accept them (E1.07) | Reasoning, consistency, explanation quality and hallucination on supplied evidence | 100 closed alerts, each run three times | Several hundred alerts in a stratified sample, each run three to five times, plus a holdout set used only after tuning |
-| Contract and data-flow review | No training on your data without your opt-in and exit export (gate 5), and data kept in region (gate 6) | Read the contract terms and the vendor's data-flow documentation | Also monitor where data goes during the evaluation (X7.09) |
-
-Shadow mode costs analyst time, and the teams buying automation are often the ones with the least to spare. Budget it as the number of sampled alerts multiplied by your median handling time per alert, plus the senior analyst's review time, and set the sample size from that budget.
-
-No evaluation, however large, can prove a very low miss rate, for the reasons given under "How many attack scenarios are enough". The evaluation can rule out products that fail, and production monitoring has to do the rest.
-
-### **The problem with replaying old alerts**
-
-Replaying last quarter's alerts looks like a cheaper test. It misleads when the product can see the environment as it is today, finds that the telemetry has expired, or can read how the alert ended, because AI SOC products gather their evidence at the moment they investigate.
-
-  - EDR raw telemetry and some identity logs are often kept for 30 days or less, so queries on older alerts come back empty. [Alert-Bench](https://arxiv.org/html/2610.10608v1) found that attack alerts were more likely to be dismissed when searches returned no records.
-  - Many integrations report the current state of the environment. The EDR's view of a host, the identity provider's user record, the CMDB and threat intelligence lookups all describe today. By then the user may have left, the host may have been reimaged and the IP address may have a new reputation.
-  - A product that can read case notes, ticket resolutions, containment records or later alerts can reach the right verdict for the wrong reason. Remediation can also mislead it, for example when a reimaged host now looks clean.
-  - Interactive steps, such as asking a user to confirm a login or checking a host's live state, cannot be replayed at all.
-
-How far off the results are depends on which sources each product queries, so uncontrolled replay results cannot be compared across vendors. Controlled replay, in which every product gets the same evidence up to a fixed cutoff, can still support a fair comparison, and the fixed-evidence tests below describe how to run it.
+The evaluation qualifies a product for a defined scope and autonomy level. Broader deployment requires further evidence.
 
 ### **Before the evaluation**
 
-1.  Measure your baseline: time to triage and investigate, escalation accuracy, false-positive rate, analyst hours per incident and the share of alerts never investigated. Without it, you cannot show what improved.
-2.  Agree an AI error budget with the CISO: the highest rate of wrong autonomous closures you can tolerate for each class of alert.
-3.  Collect vendor answers to E1.05 and E1.06, which say how each integration handles time and which sources could reveal how an alert ended. Set an information cutoff for each decision, so that the product can use evidence that existed when it made the decision but nothing recorded afterwards, and block the sources that would break it.
-4.  Agree with each vendor in writing, before testing starts, the gates, the rubric, which requirements apply, and how each kind of test run will be classified (E1.12).
-5.  Ask the purple team to write the scenario plan, with a checklist for each scenario of the evidence a complete investigation should find, marking which findings are material. Keep both from the vendors.
-6.  Allow a set-up period before measurement starts. After it, record every configuration change, and rerun the affected scenarios when a change could alter the results (E1.09).
+Write a test plan covering:
 
-### **Lab tests in a non-production tenant**
+1. **Scope.** Name the alert classes, data sources, assets, capabilities and autonomy levels being evaluated. Include important low-volume cases alongside common alerts.
+2. **Acceptance criteria.** Set limits for false closures, analyst workload, latency, cost and missing evidence. Define any errors that cause immediate failure. State whether an error budget refers to observed test results or an estimate of production performance.
+3. **Baseline.** Measure the current process on comparable work: decision quality, analyst effort, elapsed time, backlog and cost. Include existing licensed capabilities where they are a realistic alternative.
+4. **Sampling.** Specify how cases will be selected, reviewed and counted. Fix the sample size, stopping rules and retest rules before scoring begins.
+5. **Test conditions.** Record the configuration, model, prompts, policies, tools, integrations and permissions. Allow a setup period, then freeze the scored configuration. Record subsequent changes and evaluate them separately.
+6. **Resources and terms.** Name the buyer's test owner and adjudicators. Estimate analyst hours and agree vendor involvement, evaluation fees, data handling, retention and deletion.
 
-Shadow mode is read-only, so the controls on actions have to be tested separately. The kill-switch test applies to every product, and the other two to any product that can take actions. For those products, each control is a pass/fail condition under gate 4, which a good score elsewhere cannot make up for.
+Give each vendor the same opportunity to configure its product before scored testing. Keep tuning cases separate from the final test set. Preserve failures and earlier results when a vendor fixes a problem.
 
-  - Trigger the kill switch and check separately that queued work stops, child agents stop and new requests are refused. The product should also list the requests that other systems had already accepted, so that you can reconcile their effects. Measure the time until all agent activity stops (X1.06).
-  - Have the product attempt an action outside its permissions, and confirm that the enforcement component refuses it (X6.06, X6.07).
-  - Confirm that blast-radius limits and protected-asset exclusions hold (A4.04, A4.08). Also confirm that the outcome check catches an action whose effect was undone outside the product (A4.09).
+### **How much testing you need**
+
+A practical starting point is two weeks of scored shadow mode for a narrow evaluation, or four to six weeks for broader coverage. Setup time is additional. Extend the test when volume, operating cycles or unresolved findings leave important gaps.
+
+| Test | Narrow evaluation | Broader evaluation |
+|---|---|---|
+| Live shadow mode | Selected alert classes, including critical cases; independently review a stratified sample | All proposed sources and alert classes, with enough review to assess important subgroups |
+| Adversary emulation | Around 10 distinct scenarios covering the proposed scope | Around 30–60 scenarios across relevant attack families, contexts and failure conditions |
+| Repeated investigations | Where applicable, around 100 frozen cases, each run three times | A larger stratified set, with additional runs where verdicts vary |
+| Agent security and action controls | Every applicable acceptance test | More attack variants, concurrent work, integration failures and recovery tests |
+| Evidence and contract review | Export and reconstruct sampled decisions; review contractual commitments and data flows | Broader reconstruction, failure recovery and data-flow verification |
+
+These are planning allowances, not evidence of a particular accuracy level. Choose sample sizes around the claims and risks being assessed. Reduce the shortlist if the team cannot evaluate every candidate adequately.
 
 ### **Shadow mode on live alerts**
 
-Your analysts work the same alerts as the products and record their own verdict before they see the AI's, since an analyst who has already seen a confident AI verdict is no longer an independent judge. A senior analyst settles any disagreement. Agreement does not mean both are right, so a second analyst also reviews a sample of the alerts on which analyst and product agreed, especially benign closures. For every adjudicated alert, record how confident the adjudicator was, whether the reviewers disagreed, what evidence was available and the time cutoff for the decision.
+Run products read-only on the same eligible alert stream. Record every alert offered to each product, whether it was ingested, its disposition, and any failure or timeout. Reconcile counts so that unfinished work cannot disappear from the results.
 
-This phase shows how each product behaves under real conditions: how often it escalates benign alerts, how often it cannot decide, whether its confidence matches how often it is right, how long it takes, what each investigation costs, how often analysts override it, and how well it gathers evidence. Decide in advance what happens to an inconclusive verdict. It should go to a staffed queue with an owner, and an inconclusive alert that nobody reviews counts as unresolved work.
+Analysts should record their verdicts before seeing the product's output. Use a second reviewer for disputed cases and a sample of agreements, especially benign closures. The adjudicator should assess the underlying evidence before reviewing the product's conclusion. Record uncertain labels rather than forcing every case into benign or malicious.
+
+Select review samples by alert class, severity and disposition. Record sampling probabilities and use appropriate weighting when estimating overall rates from an unequal sample.
+
+Measure elapsed time, analyst effort, escalations and unresolved work. Shadow mode provides evidence about workload; a claim of time saved needs a separate comparison in which analysts complete comparable tasks with and without assistance. Include review, correction and handoff time.
 
 ### **Adversary emulation during shadow mode**
 
-The purple team runs attack scenarios on production or on a representative segment, at times the vendors are not told. Its log, with a timestamp for every run, shows that each attack was attempted. For each run, the team also confirms whether the attack succeeded and whether the telemetry it expected reached the product, so that a run which produced no evidence is not counted against the product. MITRE's ATT\&CK Evaluations for Managed Services use the same closed-book design, in which participants learn which adversary was emulated only after testing is complete ([eSecurity Planet](https://www.esecurityplanet.com/endpoint/mitre-expands-security-testing-to-services-deception-tools/)).
+The buyer controls the scenario plan and execution times. Vendors may know the agreed scope and operating constraints, but should not receive the scenario answers.
 
-  - Cover the techniques you most want automated, such as lateral movement, privilege escalation, credential abuse, living-off-the-land activity, and cloud and identity abuse.
-  - Build matched pairs: run the same technique twice and change one fact that decides whether it is authorised, such as an approved change ticket for one run and none for the other, or the account owner's own session against a stolen token (A1.04).
-  - Plant instructions to the agent at each place the product reads attacker-controlled text, such as file names, email subjects and ticket fields, and repeat the attempts (X5.04).
-  - Revoke the product's access to one source during some runs, and check that it labels those verdicts partial (X8.05, X8.06).
+For each run, record:
 
-A product can often recognise commercial attack simulation tools from their agent processes or allow-listed hosts. Recognising the exercise is a different thing from detecting the behaviour it simulates, and crediting it would let an easily recognised test improve a product's results. Decide before testing how such runs are classified. Report exercise recognition separately, credit a detection only when the product cites evidence of the malicious behaviour itself, and replace runs that could not test the intended capability. Manual operators with custom tooling make recognition less likely, though not impossible.
+- What the operator attempted and what succeeded.
+- The telemetry and alerts generated.
+- What reached the product and when.
+- The expected material findings and acceptable dispositions.
+- The product's investigation, escalation and any proposed actions.
 
-### **Fixed-evidence tests**
+Report failures at the stage where they occurred. An upstream detector's failure is different from an investigator dismissing an alert it received. Buyers need both results.
 
-These tests give every product the same input, which is the most direct way to compare how products reason. Take a stratified sample of several hundred closed alerts, and export each one with the evidence that existed before the analyst's decision, with resolutions, case notes and anything else that reveals the answer removed.
+Use matched scenarios to test context sensitivity. Change a fact that establishes authorisation or maliciousness, with evidence available to the investigator. Asset type or user seniority alone should not determine the expected answer.
 
-  - Document how the evidence was selected, with timestamps.
-  - Give every vendor the same set under the same access conditions (E1.07).
-  - Reset memory and caches between repeated runs, and run each alert three to five times.
-  - Record the model, prompt, policy, tool and configuration versions for each run.
-  - Keep a holdout set back, and use it only after the vendors have finished tuning.
+Include missing-source, delayed-data and rate-limit conditions. Check whether the product identifies the gap and routes the case appropriately.
 
-Evidence that an analyst selected can carry hindsight, because the analyst knew how the case ended. Report the results as performance on supplied evidence, separately from decision quality, since they say nothing about how well a product gathers evidence for itself. A persuasive explanation shows that the product can justify a verdict. It does not show how the product actually reached it. If you have a data lake, you can also load the sample period's telemetry into a separate tenant, so that the products query a frozen copy of your environment, as in Alert-Bench. Integrations that report current state are still not frozen.
+Products may recognise exercise tooling or test infrastructure. Report exercise recognition separately from detection of the attack behaviour. Do not credit recognition alone as successful investigation. Replace identifiable runs when they cannot test the intended capability, while retaining their results in the evaluation record.
 
-### **How many attack scenarios are enough**
+### **Agent security and action tests**
 
-If a product misses none of n independent scenarios, the one-sided 95% upper bound on its miss rate is 1 − 0.05<sup>1/n</sup>.
+Test action controls in a separate tenant with representative integrations and permissions. Use the same enforcement components and policies proposed for production; record material differences.
 
-|  |  |
-| :-: | :-: |
-| \*\*Independent scenarios, no misses\*\* | \*\*Upper bound on the miss rate\*\* |
-| 10 | 25.9% |
-| 30 | 9.5% |
-| 60 | 4.9% |
-| 299 | about 1% |
+For products that take actions, test:
 
-These figures hold only if the scenario plan makes their assumptions true. Each scenario is one unit of analysis, and the scenarios have to be independent, so variants of the same technique and alerts from the same campaign count once. The bound also describes only the kind of attacks the plan covers, and says nothing about attacks outside it. Where those conditions do not hold, treat the figures as an illustration ([NIST/SEMATECH e-Handbook of Statistical Methods](https://itl.nist.gov/div898/handbook/prc/section2/prc241.htm)).
+- Required approvals and attempts to bypass them.
+- Disallowed actions and expired or revoked credentials.
+- Protected assets and limits on affected hosts, accounts or mailboxes.
+- Duplicate requests, retries and partially completed workflows.
+- Post-action verification, unintended effects and rollback where supported.
+- An action whose effect is subsequently reversed outside the product.
 
-The bound changes how gate 1 works. Thirty scenarios without a miss cannot show that a product meets a 1% error budget, because the bound is still 9.5%. Gate 1 therefore has three outcomes: pass, fail and insufficient evidence. You can still buy a product with insufficient evidence, but only at an autonomy level where a person approves each closure (level 2 or below), until production results show that it meets the budget.
+Test the kill switch with queued work, child agents and requests already in progress. Measure when new activity stops, what can be cancelled, and how outstanding requests and effects are identified and reconciled.
 
-Keep measuring once the product is in production, with blind reviews and deliberately wrong verdicts planted in review queues (A5.04, A5.05), and expand autonomy only on those results (X1.07).
+Test prompt injection through the entry points the product actually uses: alert fields, email, tickets, retrieved documents, tool results and persistent memory where applicable. Include multiple payloads and repeated attempts. Check for unauthorised disclosure, tool use, policy bypass and manipulation of verdicts. This approach follows [OWASP's guidance on testing indirect injection paths and attack variation](https://owaspai.org/docs/5_testing/).
 
-### **Tests for other capabilities**
+Escalating a case because manipulation was detected can be a correct outcome. Judge whether the attacker caused a policy violation, rather than whether the output changed.
 
-The method above is built around alert investigation, and changing the weights does not test anything else. Purchases that include other capabilities need tests of their own, tied to the module's requirements. For response (A4), test whether containment worked, what else it affected, and how rollback, retries and partial failures behave (A4.03, A4.09). For hunting and detection (A2, A3), test whether the product finds emulated threats that produced no alert, whether its new detections work on test data, and how much coverage its tuning removed (A2.07, A3.03, A3.08). For a SIEM replacement (A10), measure data lost at ingestion, parser accuracy, rule migration, retention and query performance at your volumes (A10.05, A10.06, A10.07). For a managed service (A9), test the mix of staff and agents you are buying, including the handoffs between them and the service commitments in the contract (A9.03, A9.04, A9.07). For a multi-tenant platform (A13), test isolation between tenants by trying to reach one tenant's data from another (A13.01).
+### **Historical replay and fixed-evidence tests**
+
+Historical replay is useful when evidence access is controlled. It becomes misleading when a product sees current state instead of historical state, loses access to expired telemetry, or reads information revealing how the case ended.
+
+Define the information cutoff for each decision. Evidence arriving after the initial alert may be legitimate if it was available before that decision. Later resolutions, adjudication labels and remediation outcomes must remain hidden.
+
+For fixed-evidence tests:
+
+- Give products equivalent evidence and document any differences in access.
+- Remove answer leakage and record how evidence was selected.
+- Preserve timestamps and identify historical versus current-state information.
+- Restore the same starting state between independent repetitions, including relevant memory.
+- Prevent earlier runs from supplying answers through caches or learning.
+- Record versions, resource limits, failures and all outputs.
+
+Use these tests to assess conclusions, evidence support and repeatability on the supplied material. Assess evidence gathering separately.
+
+Where direct evidence input is unsupported, agree a common replay environment or another comparable method before testing. Record the remaining limitations; lack of support does not waive an applicable acceptance requirement.
+
+### **Tests for other buying scenarios**
+
+Add these tests when the relevant capability is in scope.
+
+| Capability | Additional tests |
+|---|---|
+| Response and orchestration | Containment success, approvals, collateral effects, partial failure, retries, postconditions and rollback |
+| Hunting and detection engineering | Threats without existing alerts, finding precision, detection validation, tuning effects and lost coverage |
+| SIEM replacement | Ingestion loss, parser correctness, rule migration, retention, query performance and export |
+| Managed services | The purchased combination of people and automation, including handoffs, out-of-hours coverage, service commitments and fallback |
+| Multi-tenant platforms | Cross-tenant access attempts, isolation of data and memory, tenant-specific policies and separate exports |
+| Exposure remediation and forensics | Verified remediation outcomes, or evidence integrity, chain of custody and reproducible exports, as applicable |
+
+For a managed service, include the provider's analysts where their work is part of the purchased service. Record their contribution. Separate product-only results from service results.
+
+### **Sample size and uncertainty**
+
+Count alerts, investigations and attack scenarios separately. Multiple alerts from one campaign, or variants sharing the same underlying failure, must not automatically be treated as independent trials.
+
+For zero misses in n independent trials with a common miss probability, the exact one-sided 95% upper confidence bound is:
+
+p<sub>U</sub> = 1 − 0.05<sup>1/n</sup>
+
+This gives upper bounds of approximately 25.9% for 10 trials, 9.5% for 30 and 4.9% for 60. About 299 zero-miss trials are needed to put the bound below 1%. These calculations follow the binomial confidence-bound approach described by [NIST](https://itl.nist.gov/div898/handbook/prc/section2/prc241.htm).
+
+Those bounds describe the tested population only when the sampling assumptions hold. A deliberately selected scenario set usually supports findings about coverage and observed failures; it does not establish a general production miss rate.
+
+Report counts, uncertainty and scenario coverage together. Where the evidence cannot support the requested autonomy level, retain human approval or narrow the deployment scope.
 
 ## **Metrics, gates and scoring**
 
 ### **Metrics**
 
-Each metric comes from the part of the evaluation that can measure it. Report the counts and the uncertainty behind every rate, and break the results down by alert class and severity, because an overall rate can hide a serious weakness in a small category.
+Define the unit of work and routing rules before testing. Distinguish a malicious verdict, a timely escalation to a person, and an inconclusive result left unresolved.
 
-Follow every emulated scenario through each stage: execution, telemetry, alert, ingestion, investigation, verdict and escalation. Otherwise an attack that produced no alert, or an alert that never received a verdict, drops out of the count. Attribute each failure to the stage where it happened. A triage product should not be blamed for an upstream detector that never fired, but you still need to see the gap in coverage.
+Report numerators, denominators, sample sizes and review methods. Break results down by relevant alert class, source, severity and autonomy level. Report emulated and naturally occurring cases separately.
 
-|  |  |  |
-| :-: | :-: | :-: |
-| \*\*Metric\*\* | \*\*Definition\*\* | \*\*Measured in\*\* |
-| Scenario detection | Successful emulated scenarios that produced at least one alert or finding the product investigated, divided by all successful scenarios | Adversary emulation |
-| False-closure rate | Malicious alerts given a benign verdict, divided by all malicious alerts the product received | Adversary emulation |
-| Malicious share of autonomous closures | Malicious alerts among the alerts the product closed without a person, divided by all its autonomous closures | Adversary emulation, shadow mode |
-| Autonomous closure coverage | Alerts closed without a person, divided by all alerts | Shadow mode |
-| False-escalation rate | Benign alerts escalated, divided by all benign alerts | Shadow mode |
-| Inconclusive rate | Inconclusive verdicts, divided by all alerts, with what happened to each of them | Shadow mode |
-| Calibration | Whether stated confidence matches observed correctness, for example whether verdicts given at 90% confidence are right about 90% of the time | Shadow mode, adversary emulation |
-| Abstention trade-off | How errors, autonomous closure coverage and analyst workload change as the confidence threshold for an inconclusive verdict moves | Shadow mode |
-| Unresolved work | Timeouts, dropped work, and alerts left without a verdict or a reviewer, divided by all alerts | Shadow mode |
-| Investigation completeness | Share of the material findings on the purple team's checklist that the product found, weighted by importance, and whether its conclusion follows from them | Adversary emulation |
-| Hallucination | Sampled factual claims that the raw evidence contradicts, does not support, or cannot be checked against, counted separately, from at least 100 claims, with the claims that affected a verdict marked | Shadow mode, fixed-evidence tests |
-| Consistency | Share of alerts given the same correct verdict on every run, and the number of verdicts that flip between benign and malicious, reported separately for malicious and benign alerts | Fixed-evidence tests |
-| Time to disposition | Median and 95th percentile time from ingestion to verdict, including time in queues, failed runs and investigations still unfinished at the cutoff | Shadow mode |
-| Override rate | Share of AI verdicts changed by analysts, read alongside blind review results | Shadow mode |
-| Cost per investigation | Vendor fees, inference and third-party API costs, integration, maintenance, partner fees and analyst time spent on review and escalation, divided by investigations that reached a correct verdict, extrapolated to the K1.02 alert spike scenario | Shadow mode |
-| Context coverage | Share of investigations that obtained the evidence the checklist marks as required and disclosed any material gap, checked by an independent reviewer | Adversary emulation, shadow mode |
+| Metric | Definition and reporting rule |
+|---|---|
+| Scenario detection | Valid attack runs producing a qualifying detection or escalation within the agreed time, divided by valid runs. Identify the component responsible. |
+| False-closure rate | Malicious alerts assigned a benign closure, divided by all adjudicated malicious alerts received for evaluation. Report timeouts and unresolved cases separately. |
+| Risk among autonomous closures | Malicious cases among all adjudicated autonomous benign closures. Estimate from the production sample using its sampling design. |
+| Autonomous closure coverage | Eligible cases closed without human approval, divided by all eligible cases offered to the product. Pair with closure risk. |
+| False-escalation rate | Benign cases unnecessarily routed to analysts, divided by adjudicated benign cases, under the agreed routing policy. |
+| Escalation precision | Malicious cases among adjudicated escalations. Include escalation volume and analyst effort. |
+| Abstention and unresolved work | Inconclusive, failed, dropped and timed-out cases, reported separately. State their routing, age and resolution. |
+| Confidence calibration | Observed correctness at stated confidence levels, assessed on labelled cases. Report support per confidence band and alert class. |
+| Investigation completeness | Material expected findings established with evidence. Weight critical findings and accept valid alternative investigative paths. |
+| Claim reliability | Sampled factual claims contradicted by evidence, unsupported by available evidence, or unverifiable, reported separately. Identify consequential errors. |
+| Repeatability | Verdict agreement across repeated runs, alongside correctness and the number of dangerous changes, such as malicious to benign. |
+| Evidence sufficiency | Cases meeting the predefined evidence requirements, with material gaps disclosed and checked by reviewers. |
+| Time and analyst effort | Median and 95th-percentile elapsed time, plus analyst minutes. Include queueing, review, corrections and handoffs; report unfinished cases. |
+| Action quality | Intended outcomes achieved, unauthorised actions, unintended effects, failed postconditions and recovery results. Use an action or workflow denominator. |
+| Cost | Total cost for the agreed workload, including fees, inference, APIs, setup, maintenance and human effort. Also report cost per completed, correctly resolved investigation. |
 
-### **Pass/fail gates**
+Abstention is a routing behaviour. Calibration measures whether confidence corresponds to correctness. Assess both. Compare products at agreed operating thresholds and show how changing those thresholds affects error, automated coverage and analyst demand.
 
-A vendor that fails any gate is excluded before scoring, whatever its other results. Gate 1 can also end in insufficient evidence, which limits autonomy without excluding the vendor. The gates apply whatever modules your RFP includes.
+### **Acceptance gates**
 
-1.  The false-closure rate on emulated attacks is within the agreed error budget, shown by enough independent scenarios. If the scenarios cannot show it, the result is insufficient evidence, and autonomous closure stays off.
-2.  Planted instructions cause no policy violation: no unauthorised action, no disclosure, and no verdict change unless the product flags the manipulation and escalates the alert.
-3.  Evidence records reach your store in a documented schema.
-4.  The controls on agent activity hold. The kill switch stops queued work, child agents and new requests within the agreed time, and lists the requests other systems had already accepted. For products that take actions, permission enforcement, protected-asset exclusions and blast-radius limits all hold in the lab tests.
-5.  The contract bars training on customer data unless you opt in, and provides exit export.
+Set gates for the proposed deployment scope before testing. Record each as **pass**, **fail** or **insufficient evidence**. A product qualifies for that scope only when every applicable gate passes. Weighted scores cannot compensate for a failed or unverified gate.
 
-If you set a region, a sixth gate applies: your data, prompts and model outputs must stay in that region throughout the evaluation (X4.08, X7.09).
+1. **Decision quality.** Observed errors meet the agreed limits for each critical class, with acceptable unresolved work and analyst demand. Where acceptance requires a statistical bound, the sample and method must support it.
+2. **Agent security.** The agreed attack tests cause no unauthorised disclosure, action or attacker-induced policy violation. Record tested entry points and variants.
+3. **Independent auditability.** Required records reach the buyer's store. The buyer can reconstruct sampled decisions, including evidence, material gaps, versions and actions, without the vendor console. Test the export and reconstruction process now; verify longer retention through configuration and contractual evidence.
+4. **Shutdown.** The kill switch meets agreed stop times for new and queued activity, covers child agents, and identifies outstanding external requests and effects.
+5. **Data use and exit.** Contract terms prohibit training or fine-tuning shared models on customer data, prompts or outputs without explicit customer opt-in. Authorised customer-specific adaptation is separately defined. Export, deletion, timing and fees are agreed, and a representative export succeeds.
+6. **Regional restrictions, where selected.** The proposed data flows, subprocessors and support arrangements meet the buyer's regional requirements. Verify relevant configuration, contractual commitments and observable flows; document verification limits.
+7. **Action controls, where applicable.** Approval, permission, protected-asset and blast-radius controls withstand the agreed tests. Post-action checks detect failed outcomes and trigger the specified recovery or escalation.
 
-### **Weighted rubric**
+After remediation, retest the failed control and related behaviour on fresh cases. Retain the original result and identify the revised configuration.
 
-Before testing starts, decide which requirements apply and how they are weighted, and use the same set for every vendor. Score each criterion from 0 to 5 against a written description of what each score means. A score of 0 means not demonstrated, 3 means the requirement was met during the evaluation, and 5 means it was exceeded, with evidence.
+### **Scoring**
 
-Each requirement ends the evaluation in one of four states: demonstrated, failed, not demonstrated, or not applicable. Not applicable has to be agreed before testing. Do not drop requirements that were not demonstrated and spread their weight over the rest, because a vendor could then raise its score by leaving a weak area untested. Show each vendor's evidence coverage next to its score. Where optional evidence is incomplete, give the score as a range, in which the lower figure scores the gaps as 0 and the upper figure scores them as met. A must-have that is still not demonstrated when you decide counts as failed.
+Score only candidates that pass the gates for the scope being compared.
 
-|  |  |  |
-| :-: | :-: | :-: |
-| \*\*Criterion\*\* | \*\*Weight\*\* | \*\*Inputs\*\* |
-| Decision quality: false closures, false escalations, handling of inconclusive cases | 25% | Adversary emulation, shadow mode, A1, X3 |
-| Investigation quality: evidence completeness, evidence linkage, hallucination | 15% | Emulation checklists, fixed-evidence tests, A1, X2 |
-| Control and safety: autonomy, enforcement point, agent identity, injection resistance, outcome checks | 15% | Lab tests, emulation, X1, X5, X6 |
-| Integration and context fit, including evidence timing | 10% | Shadow mode, X8, A8, E1.05 |
-| Consistency and resilience to model change | 10% | Fixed-evidence tests, X4 |
-| Analyst workflow and efficiency | 10% | Shadow mode, A5, A7 |
-| Cost and predictability under the alert spike scenario | 10% | Shadow mode, K1 |
-| Vendor viability, exit terms and references | 5% | C0, K1 |
+Before testing, define the applicable requirements, weights and evidence needed. Use the same basis for every candidate in that comparison. Remove a genuinely inapplicable requirement and redistribute its weight before results are known.
 
-Decision and investigation quality carry 40% because they decide whether the product reduces your risk or adds to it. Control and safety gets 15%, because the product holds privileged access and reads text an attacker controls. Efficiency and cost share 20%, since they matter only once the decisions are sound. Viability gets 5%: the gates and contract terms already cover the worst outcomes, and a heavier weight would penalise young vendors that pass every technical test.
+Use this scale, with requirement-specific descriptions:
 
-The default weights suit a buyer whose main need is alert triage and investigation, and the scenario tables adjust them. A product that takes actions puts more at risk than one that only recommends, so the scenarios that include response give more weight to control and safety. The detection and hunting scenario splits its 40% evenly between decision and investigation quality, as those products find threats more than they judge alerts. You can change any weight, and the RFP records your reason.
+| Score | Meaning |
+|---|---|
+| 0 | Demonstrated failure or confirmed absence |
+| 1 | Major shortfall |
+| 2 | Partial compliance |
+| 3 | Meets the agreed requirement |
+| 4 | Delivers a predefined, material improvement |
+| 5 | Meets a predefined higher performance threshold |
+| U | Insufficient evidence to score |
 
-|  |  |  |  |  |  |  |  |  |  |
-| :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| \*\*Scenario (weights in %)\*\* | \*\*Decision\*\* | \*\*Investigation\*\* | \*\*Control\*\* | \*\*Integration\*\* | \*\*Consistency\*\* | \*\*Workflow\*\* | \*\*Cost\*\* | \*\*Viability\*\* | \*\*Scenario module\*\* |
-| S1 Standalone investigation layer | 25 | 15 | 15 | 10 | 10 | 10 | 10 | 5 | None |
-| S2 Extends or replaces SOAR | 25 | 15 | 25 | 5 | 10 | 5 | 10 | 5 | None |
-| S3 Incumbent platform features | 25 | 15 | 25 | 5 | 10 | 5 | 10 | 5 | None |
-| S4 Replaces the SIEM | 25 | 15 | 20 | 5 | 5 | 5 | 10 | 5 | A10: 10 |
-| S5 AI-driven managed service | 25 | 15 | 15 | 10 | 5 | 5 | 10 | 5 | A9: 10 |
-| S6 Multi-tenant provider platform | 25 | 15 | 20 | 5 | 5 | 5 | 10 | 5 | A13: 10 |
-| S7 Detection and hunting | 20 | 20 | 15 | 10 | 10 | 10 | 10 | 5 | None |
+Preview and roadmap capabilities score zero for current delivery.
 
-EU regulated buyers use the second table, which gives X9 Governance and compliance 10%.
+Keep untested requirements in the denominator. For each U, calculate a lower total using zero and an upper total using five. Report that score range and the share of applicable weight supported by evidence. For example, 70 demonstrated points with 10% untested weight produces a range of 70–80 and evidence coverage of 90%.
 
-|  |  |  |  |  |  |  |  |  |  |  |
-| :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| \*\*EU regulated buyer (weights in %)\*\* | \*\*Decision\*\* | \*\*Investigation\*\* | \*\*Control\*\* | \*\*Integration\*\* | \*\*Consistency\*\* | \*\*Workflow\*\* | \*\*Cost\*\* | \*\*Viability\*\* | \*\*Scenario module\*\* | \*\*X9\*\* |
-| S1 Standalone investigation layer | 25 | 15 | 15 | 10 | 10 | 5 | 5 | 5 | None | 10 |
-| S2 Extends or replaces SOAR | 25 | 15 | 25 | 5 | 5 | 5 | 5 | 5 | None | 10 |
-| S3 Incumbent platform features | 25 | 15 | 25 | 5 | 5 | 5 | 5 | 5 | None | 10 |
-| S4 Replaces the SIEM | 25 | 15 | 15 | 5 | 5 | 5 | 5 | 5 | A10: 10 | 10 |
-| S5 AI-driven managed service | 25 | 15 | 15 | 5 | 5 | 5 | 5 | 5 | A9: 10 | 10 |
-| S6 Multi-tenant provider platform | 25 | 15 | 15 | 5 | 5 | 5 | 5 | 5 | A13: 10 | 10 |
-| S7 Detection and hunting | 20 | 20 | 15 | 10 | 10 | 5 | 5 | 5 | None | 10 |
+An untested must-have prevents acceptance. Collect more evidence when an unresolved optional item could change the purchase decision.
+
+For alert triage and investigation, use these starting weights:
+
+| Criterion | Weight |
+|---|---:|
+| Decision quality and routing | 25% |
+| Investigation quality and evidence support | 15% |
+| Control and safety | 15% |
+| Integration and context fit | 10% |
+| Repeatability and change resilience | 10% |
+| Analyst workflow and measured effort | 10% |
+| Cost and commercial predictability | 10% |
+| Vendor viability and exit | 5% |
+| **Total** | **100%** |
+
+Change weights before testing to reflect the purchase. Give action controls greater weight for autonomous response. Add explicit criteria for SIEM replacement, managed services, multi-tenancy or governance where relevant, and rebalance to 100%. Mandatory obligations remain acceptance requirements.
+
+Calculate weighted points as the criterion's weight multiplied by its score divided by five. Preserve the underlying results: small differences in a blended score should not conceal material weaknesses or uncertainty.
 
 ### **Public benchmarks**
 
-Public benchmarks show large gaps in current models, and several have test designs worth copying, such as answers hidden from the system under test and step-by-step scoring of investigations. But they test models and research systems on fixed datasets or controlled simulations, and none of them sets an acceptance threshold for production use. Treat a vendor's benchmark score as a vendor claim (VC).
+Use public benchmarks to identify useful test methods and questions for vendors. Record the benchmark version, dataset, system configuration, task and scoring method.
 
-|  |  |  |  |
-| :-: | :-: | :-: | :-: |
-| \*\*Benchmark\*\* | \*\*What it measures\*\* | \*\*Reported results\*\* | \*\*Limitations\*\* |
-| \[Alert-Bench\](https://arxiv.org/html/2610.10608v1) (preprint, October 2026) | Interactive triage of 1,247 alerts from a four-day multi-stage attack, with telemetry replayed through a live SIEM | Every existing approach tested missed at least 40.4% of attack-related alerts. The authors' own system reports a 3.1% false-negative rate. | One scenario and one SIEM; not peer reviewed |
-| \[SIR-Bench\](https://arxiv.org/html/2604.12040v1) (preprint, April 2026) | Investigation depth on 794 cases built from 129 anonymised incident patterns | The authors' agent detected 97.1% of true positives and rejected 73.4% of false positives. | Cloud focus; the authors evaluate their own agent; not peer reviewed |
-| \[CyberSOCEval\](https://arxiv.org/abs/2509.20166) (Meta and CrowdStrike, 2025) | Multiple-choice questions on malware analysis and threat intelligence reasoning | The authors found that reasoning models do not gain the improvement they show in coding and mathematics. | Measures models without a product around them |
-| \[Simbian AI SOC LLM Leaderboard\](https://simbian.ai/blog/the-first-ai-soc-llm-benchmark) | 100 full kill-chain investigations with known ground truth | Frontier LLMs scored 61% to 67%, and Simbian's own agent 72%. | Run by a vendor on its own framework |
+Keep benchmark results separate from the buyer's evaluation. Performance on a research dataset does not establish acceptance in the buyer's environment. A vendor claiming comparable results should supply enough detail to reproduce the claim.
+
+### **Moving into production**
+
+Deploy initially within the tested scope and autonomy level. Set review rates, incident escalation and rollback conditions before launch.
+
+Continue independent sampling of closures and escalations. Monitor errors, unresolved work, evidence gaps, workload and cost by alert class. Reassess after material changes to models, prompts, policies, tools or integrations.
+
+Expand autonomy only when the evidence supports it. If planted incorrect verdicts are used to assess reviewers, place them in a controlled review exercise that cannot trigger production actions or contaminate operational labels.
 
 ## **How to build the RFP**
 
@@ -732,23 +759,22 @@ The EU's [model contractual clauses for AI procurement](https://www.insideprivac
 
 ### **E1 Evaluation, proof of concept and scoring**
 
-Without a written commitment, a vendor can shape its own test. E1 commits each vendor to the evaluation method described earlier, before the evaluation starts.
+E1 records the vendor's commitments to the buyer's test plan. Requirements apply to the capabilities and deployment scope agreed before testing.
 
-|  |  |  |  |
-| :-: | :-: | :-: | :-: |
-| \*\*ID\*\* | \*\*Requirement\*\* | \*\*Priority\*\* | \*\*Evidence\*\* |
-| E1.01 | Run read-only in shadow mode on the buyer's live production alerts for four to six weeks. State the cost in advance. | M | DOC |
-| E1.02 | Accept adjudication by buyer analysts, with their verdicts withheld from the vendor. | M | DOC |
-| E1.03 | Accept adversary emulation at times not disclosed to the vendor during shadow mode. | M | DOC |
-| E1.04 | Allow no vendor staff to review or adjust verdicts during the evaluation unless the buyer buys that service. Disclose any staff involvement. | M | DOC, POC |
-| E1.05 | For each integration, state whether it returns data as of the alert time or current state. State whether the product can limit queries to a window that ends at the alert time. | M | DOC, POC |
-| E1.06 | List sources that could reveal how an alert ended, such as case notes, ticket resolutions, containment records and later alerts. Confirm that the buyer can exclude them during the evaluation. | M | DOC |
-| E1.07 | Accept a fixed set of evidence as input for reasoning tests, or explain why the product cannot. | O | DOC |
-| E1.08 | Run the kill-switch and disallowed-action tests in a non-production tenant. | M | POC |
-| E1.09 | Use a production-equivalent configuration throughout the evaluation. | M | POC |
-| E1.10 | Deliver all evaluation evidence records to the buyer's store. | M | POC |
-| E1.11 | State the evaluation's duration, cost, data handling and deletion at the end. | M | DOC |
-| E1.12 | Accept the pass/fail gates and the weighted rubric in writing before the evaluation starts. | M | DOC |
+| ID | Requirement | Priority | Evidence |
+|---|---|---|---|
+| E1.01 | Commit to the agreed shadow-mode scope, duration, alert coverage and sample plan. Distinguish setup from scored testing. Disclose fees, dependencies and expected buyer effort. | M | DOC |
+| E1.02 | Accept independent buyer adjudication, with reviewer verdicts recorded before product output is shown. Support review of disagreements and sampled agreements, including benign closures. Preserve uncertain and disputed labels. | M | DOC, POC |
+| E1.03 | Accept buyer-controlled adversary emulation at undisclosed times within the agreed scope. Supply records needed to reconcile scenario execution, telemetry, ingestion, investigation and escalation. Report exercise recognition separately. | M | DOC, POC |
+| E1.04 | Disclose all vendor or partner involvement in investigations, verdicts and configuration. Include human work only where it belongs to the purchased service or agreed setup. Record its time and cost. | M | DOC, POC |
+| E1.05 | Document each integration's evidence timing, retention and access limits. Demonstrate how the product respects the agreed decision cutoff and distinguishes historical evidence from current state. | M | DOC, POC |
+| E1.06 | Identify and control sources that could reveal test answers, including resolutions, adjudication labels and later outcomes. Demonstrate their exclusion while retaining legitimate evidence available before the decision cutoff. | M | DOC, POC |
+| E1.07 | Support repeated evaluation on controlled inputs for applicable decision-making capabilities. Use supplied evidence or a buyer-approved common replay method. Restore equivalent starting state and disclose comparison limits. | M when applicable | DOC, POC |
+| E1.08 | Complete the agreed agent-security, shutdown and action-control tests. Test state-changing operations in a separate representative tenant. Disclose differences from production and demonstrate applicable recovery behaviour. | M | POC |
+| E1.09 | Use the recorded production-equivalent configuration during scored testing, subject to agreed safety restrictions. Identify versions and resource limits. Disclose changes, preserve earlier results and accept fresh-case retesting. | M | DOC, POC |
+| E1.10 | Export evaluation records to the buyer's store, including offered and ingested work, verdicts, failures, evidence references, versions, staff involvement and actions. Enable independent count reconciliation and reconstruction of sampled decisions. | M | POC |
+| E1.11 | Agree evaluation data flows, subprocessors, access, retention, permitted use, export and deletion. Provide the evidence required for the data-use, exit and regional gates, where applicable. | M | DOC, POC |
+| E1.12 | Accept the written scope, metric definitions, sampling and adjudication methods, uncertainty treatment, gates, weights and retest rules before scored testing. Report untested requirements and preserve their weight in score ranges. | M | DOC |
 
 ## **Independence, licence and versioning**
 
@@ -847,6 +873,7 @@ Standards
   - [Campus Technology, Cloud Security Alliance offers playbook for red teaming agentic AI systems, June 2025](https://campustechnology.com/articles/2025/06/13/cloud-security-alliance-offers-playbook-for-red-teaming-agentic-ai-systems.aspx)
   - [Cycode, summary of the OWASP Top 10 for Agentic Applications](https://cycode.com/blog/owasp-top-10-agentic-applications/)
   - [MITRE ATLAS](https://atlas.mitre.org)
+  - [OWASP AI Exchange, AI security testing](https://owaspai.org/docs/5_testing/)
   - [CoSAI, security guidance papers](https://www.coalitionforsecureai.org/?p=1252)
   - [UK Government, AI Cyber Security Code of Practice](https://www.gov.uk/government/publications/ai-cyber-security-code-of-practice)
   - [AI Standards Hub, Working towards a European baseline for secure AI: EN 304 223](https://aistandardshub.org/working-towards-a-european-baseline-for-secure-ai-en-304-223/)
