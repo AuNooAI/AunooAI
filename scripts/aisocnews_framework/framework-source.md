@@ -18,7 +18,11 @@ This is version 0.9, a public draft, and comments on any requirement are welcome
 
 ## **How to assemble an RFP**
 
-Every RFP includes C0, the core module, which covers the vendor itself: its ownership and funding, its customers, and how the product is built and deployed. Every RFP also includes the nine AI modules, X1 to X9. They deal with the questions that any product built on models and agents raises, from how much it may do without a person to how its agents are secured and where your data ends up, and each has its own section below. The last two fixed modules are K1, for pricing and contract terms, and E1, which commits the vendor to the evaluation method.
+Every RFP includes C0, the core module, because in a market this young you need to know whether the vendor will still be there at the end of the contract. AI SOC products have already started to change hands, so C0 asks who owns and funds the vendor, who its customers are, and what happens to your contract if it is acquired.
+
+Products built on models and agents also bring risks of their own, whatever job they are bought to do. An agent may act without a person, an attacker can plant instructions in the alert text it reads, and the vendor can change the model underneath you. The nine AI modules, X1 to X9, cover these risks, which is why every RFP includes them. Each has its own section below.
+
+The last two of the twelve modules that every RFP includes are K1, which makes prices comparable when every vendor charges in a different way, and E1, which commits each vendor to the evaluation method before you start.
 
 The capability modules, A1 to A13, cover the work itself, such as triaging alerts, hunting, responding or reporting. Which of them you need depends on what you are buying, and the table gives a starting point for seven typical buying scenarios. A8 holds separate packs for identity, cloud, email, endpoint and OT alerts, so you include only the packs that match your own alert sources.
 
