@@ -18,14 +18,9 @@ This is version 0.9, a public draft. Comments on any requirement are open for 30
 
 ## **How to assemble an RFP**
 
-Start with the twelve modules that every RFP includes:
+Every RFP built from the framework contains the same twelve modules, whatever you are buying. C0 Core asks who the vendor is, what its customers and finances look like, and how the product is built and deployed. The nine AI modules, X1 to X9, cover the risks that come from using models and agents at all: what the AI may do without a person (X1), explanations and audit trails (X2), accuracy and errors (X3), model choice and model changes (X4), security of the agents (X5), the agents' permissions (X6), data handling and residency (X7), integrations (X8), and governance and compliance (X9). K1 covers pricing and contract terms, and E1 sets how the vendor takes part in your test and how you score it.
 
-- **C0 Core:** who the vendor is, its customers and finances, and how the product is built and deployed.
-- **X1 to X9, the AI modules:** the risks that come from using models and agents, whatever job the product does. They cover what the AI may do without a person (X1), explanations and audit trails (X2), accuracy and errors (X3), model choice and model changes (X4), security of the agents (X5), the agents' permissions (X6), data handling and residency (X7), integrations (X8), and governance and compliance (X9).
-- **K1 Commercial:** pricing and contract terms.
-- **E1 Evaluation:** how the vendor takes part in your test, and how you score it.
-
-Then add capability modules (A1 to A13) for the job you are buying. Each covers one kind of SOC work, such as alert triage (A1), response (A4) or reporting (A7). The table shows which ones each buying scenario needs. A8 is a set of packs for identity, cloud, email, endpoint and OT alerts, and you include the packs that match your alerts.
+On top of these, you add capability modules (A1 to A13) for the job you are buying. Each covers one kind of SOC work, such as alert triage (A1), response (A4) or reporting (A7), and the table shows which ones each buying scenario needs. A8 is a set of packs for identity, cloud, email, endpoint and OT alerts, and you include the packs that match your alerts.
 
 |  |  |
 | :-: | :-: |
