@@ -1655,6 +1655,8 @@ class TrialRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     email: str = Field(..., min_length=3, max_length=254)
     title: Optional[str] = Field(None, max_length=200)
+    nickname: Optional[str] = Field(None, max_length=300)   # honeypot, see market_contact
+    elapsed_ms: Optional[float] = None                        # page load -> submit
 
 
 _TRIAL_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
@@ -1711,6 +1713,9 @@ async def market_trial_request(market_id: int, body: TrialRequest, request: Requ
     if not name or not _TRIAL_EMAIL_RE.match(email):
         raise HTTPException(status_code=422,
                             detail="A name and a valid email address are required")
+    from app.services import market_contact as mc
+    spam = mc.spam_reason(honeypot=body.nickname, elapsed_ms=body.elapsed_ms, email=email,
+                          texts=[("name", name), ("title", title)])
     ip = _client_ip(request)
     agent = (request.headers.get("user-agent") or "")[:400]
 
@@ -1728,13 +1733,16 @@ async def market_trial_request(market_id: int, body: TrialRequest, request: Requ
                                         detail="Too many requests from this address today")
             row_id = conn.execute(text("""
                 INSERT INTO market_trial_requests
-                    (market_id, name, email, title, surface, viewer_reason, ip, user_agent)
-                VALUES (:m, :n, :e, :t, 'report.html', 'shared view', :ip, :ua)
+                    (market_id, name, email, title, surface, viewer_reason, ip, user_agent,
+                     spam_reason)
+                VALUES (:m, :n, :e, :t, 'report.html', 'shared view', :ip, :ua, :spam)
                 RETURNING id
             """), {"m": market_id, "n": name, "e": email, "t": title,
-                   "ip": ip, "ua": agent}).scalar()
+                   "ip": ip, "ua": agent, "spam": spam}).scalar()
             conn.commit()
-            if _notify_trial_request(market, row_id, name, email, title):
+            if spam:
+                logger.info("trial request %s from %s held by the bot check: %s", row_id, ip, spam)
+            elif _notify_trial_request(market, row_id, name, email, title):
                 conn.execute(text("UPDATE market_trial_requests SET notified = true "
                                   "WHERE id = :i"), {"i": row_id})
                 conn.commit()
@@ -1750,6 +1758,8 @@ class VendorRequest(BaseModel):
     website: Optional[str] = Field(None, max_length=300)
     email: str = Field(..., min_length=3, max_length=254)
     note: Optional[str] = Field(None, max_length=2000)
+    nickname: Optional[str] = Field(None, max_length=300)   # honeypot, see market_contact
+    elapsed_ms: Optional[float] = None                        # page load -> submit
 
 
 def _notify_vendor_request(market: Dict[str, Any], row_id: int, company: str,
@@ -1798,6 +1808,9 @@ async def market_vendor_request(market_id: int, body: VendorRequest, request: Re
     if not company or not _TRIAL_EMAIL_RE.match(email):
         raise HTTPException(status_code=422,
                             detail="A company name and a valid email address are required")
+    from app.services import market_contact as mc
+    spam = mc.spam_reason(honeypot=body.nickname, elapsed_ms=body.elapsed_ms, email=email,
+                          texts=[("company", company), ("note", note)])
     ip = _client_ip(request)
     agent = (request.headers.get("user-agent") or "")[:400]
 
@@ -1817,13 +1830,15 @@ async def market_vendor_request(market_id: int, body: VendorRequest, request: Re
                                         detail="Too many requests from this address today")
             row_id = conn.execute(text("""
                 INSERT INTO market_vendor_requests
-                    (market_id, company, website, email, note, ip, user_agent)
-                VALUES (:m, :c, :w, :e, :n, :ip, :ua)
+                    (market_id, company, website, email, note, ip, user_agent, spam_reason)
+                VALUES (:m, :c, :w, :e, :n, :ip, :ua, :spam)
                 RETURNING id
             """), {"m": market_id, "c": company, "w": website, "e": email,
-                   "n": note, "ip": ip, "ua": agent}).scalar()
+                   "n": note, "ip": ip, "ua": agent, "spam": spam}).scalar()
             conn.commit()
-            if _notify_vendor_request(market, row_id, company, website, email, note):
+            if spam:
+                logger.info("vendor request %s from %s held by the bot check: %s", row_id, ip, spam)
+            elif _notify_vendor_request(market, row_id, company, website, email, note):
                 conn.execute(text("UPDATE market_vendor_requests SET notified = true "
                                   "WHERE id = :i"), {"i": row_id})
                 conn.commit()
@@ -1841,6 +1856,8 @@ class ContactRequest(BaseModel):
     company: Optional[str] = Field(None, max_length=200)
     title: Optional[str] = Field(None, max_length=200)
     note: Optional[str] = Field(None, max_length=2000)
+    nickname: Optional[str] = Field(None, max_length=300)   # honeypot, see market_contact
+    elapsed_ms: Optional[float] = None                        # page load -> submit
 
 
 @router.post("/markets/{market_id}/contact-request", status_code=201)
@@ -1857,6 +1874,9 @@ async def market_contact_request(market_id: int, body: ContactRequest, request: 
     if not name or not mc.EMAIL_RE.match(email):
         raise HTTPException(status_code=422,
                             detail="A name and a valid email address are required")
+    spam = mc.spam_reason(honeypot=body.nickname, elapsed_ms=body.elapsed_ms, email=email,
+                          texts=[("name", name), ("company", body.company),
+                                 ("title", body.title), ("note", body.note)])
     ip = _client_ip(request)
     agent = request.headers.get("user-agent") or ""
 
@@ -1870,7 +1890,8 @@ async def market_contact_request(market_id: int, body: ContactRequest, request: 
             row_id = mc.store(conn, market, kind=kind, name=name, email=email,
                               company=(body.company or "").strip() or None,
                               title=(body.title or "").strip() or None,
-                              note=(body.note or "").strip() or None, ip=ip, ua=agent)
+                              note=(body.note or "").strip() or None, ip=ip, ua=agent,
+                              spam=spam)
             return {"ok": True, "id": row_id}
         finally:
             conn.close()
@@ -1882,6 +1903,8 @@ class NewsTip(BaseModel):
     url: str = Field(..., min_length=8, max_length=1000)
     note: Optional[str] = Field(None, max_length=2000)
     email: Optional[str] = Field(None, max_length=254)
+    nickname: Optional[str] = Field(None, max_length=300)   # honeypot, see market_contact
+    elapsed_ms: Optional[float] = None                        # page load -> submit
 
 
 _TIP_URL_RE = re.compile(r"^https?://[^\s/]+\.[^\s]+$", re.I)
@@ -1925,6 +1948,9 @@ async def market_news_tip(market_id: int, body: NewsTip, request: Request):
         raise HTTPException(status_code=422, detail="A link starting with http:// or https:// is required")
     if email and not _TRIAL_EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="That email address does not look right")
+    from app.services import market_contact as mc
+    spam = mc.spam_reason(honeypot=body.nickname, elapsed_ms=body.elapsed_ms, email=email,
+                          texts=[("note", note)])
     ip = _client_ip(request)
     agent = (request.headers.get("user-agent") or "")[:400]
 
@@ -1945,12 +1971,15 @@ async def market_news_tip(market_id: int, body: NewsTip, request: Request):
                     raise HTTPException(status_code=429,
                                         detail="Too many requests from this address today")
             row_id = conn.execute(text("""
-                INSERT INTO market_news_tips (market_id, url, note, email, ip, user_agent)
-                VALUES (:m, :u, :n, :e, :ip, :ua)
+                INSERT INTO market_news_tips (market_id, url, note, email, ip, user_agent, spam_reason)
+                VALUES (:m, :u, :n, :e, :ip, :ua, :spam)
                 RETURNING id
-            """), {"m": market_id, "u": url, "n": note, "e": email, "ip": ip, "ua": agent}).scalar()
+            """), {"m": market_id, "u": url, "n": note, "e": email, "ip": ip, "ua": agent,
+                   "spam": spam}).scalar()
             conn.commit()
-            if _notify_news_tip(market, row_id, url, note, email):
+            if spam:
+                logger.info("news tip %s from %s held by the bot check: %s", row_id, ip, spam)
+            elif _notify_news_tip(market, row_id, url, note, email):
                 conn.execute(text("UPDATE market_news_tips SET notified = true WHERE id = :i"),
                              {"i": row_id})
                 conn.commit()

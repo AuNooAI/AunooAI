@@ -1,3 +1,44 @@
+## 2026-11-08 — Bot checks on the public market forms (aisocnews.com, securingainews.com, exposuremanagementnews.com) and on the Cyberfuturists sign-up
+
+### Goal
+A script working through Tor spent the evening of 8 Nov on our public forms. It created two end-user accounts on cyberfuturists.com (18:23 and 20:49 CET, from the Tor exits 23.129.64.148 and 204.8.96.146), posted to the Cyberfuturists contact form (held by the honeypot added earlier that day, cf `250a3a4`), then posted a news tip on aisocnews.com at 20:50 from a third Tor exit (37.228.129.162): link `https://xpdskuptqr.com`, note `cjTDXTndgroJTAVPiGOGBFAr`, from `bgt.a.mu.c.c@gmail.com`. Every field was random letters, the Gmail addresses were dotted (`bgt.a.mu.c.c`, `r.ib.i.l.i.d.o.d.9.4`), the user agent was the same Chrome-on-Mac string each time, and each post came within seconds of loading the page. Oliver forwarded the approval mail and the tip mail and said securingainews.com and exposuremanagementnews.com would be next. The paid-call and proposal forms on the market sites already had a honeypot and swallowed this bot's six posts (`inquiry/proposal` and `inquiry/checkout`, all 204); the four JSON forms had nothing.
+
+### Fix: the four public market forms run the Cyberfuturists contact-form rules (`ec045a34`)
+**`app/services/market_contact.py`** gains `spam_reason()`, pure rules and no model, the same four the Cyberfuturists contact form uses:
+- the off-screen `nickname` field is filled (`HONEYPOT_FIELD`);
+- `elapsed_ms` is missing, which means the post never loaded the page, or under 4 seconds (`MIN_SECONDS_TO_SUBMIT`);
+- a field is a random string: a word of eight or more letters whose case flips four or more times (`cjTDXTndgroJTAVPiGOGBFAr`), or one unbroken run of 15 or more letters and digits;
+- a Gmail address with four or more dots in the local part, which is one inbox posing as many.
+
+`store()` takes a `spam` argument, writes it to the new `spam_reason` column and returns without mailing when it is set.
+
+**`app/routes/market_monitor_routes.py`**: the `TrialRequest`, `VendorRequest`, `ContactRequest` and `NewsTip` models accept `nickname` and `elapsed_ms`; the four handlers (`trial-request`, `vendor-request`, `contact-request`, `news-tip`) call `mc.spam_reason()` with the fields that can carry text (name and title; company and note; name, company, title and note; note), write `spam_reason` on the row, and skip the editors' mail when it is set. The answer to the sender is the same 201 as for everyone, so a script learns nothing.
+
+**`app/services/market_report_html.py`**: each of the four forms (the combined "Get in touch" form and the three single-purpose panels) carries `_HP_FIELD`, an off-screen "Nickname" input (`.mm-hp { position:absolute; left:-9999px }`, `tabindex=-1`, `autocomplete=off`), and each submit script records `Date.now()` at load and sends `nickname` and `elapsed_ms` with the post.
+
+**`alembic/versions/mm_046_form_spam_reason.py`** adds `spam_reason VARCHAR(80)` to `market_news_tips`, `market_vendor_requests` and `market_trial_requests`. On bugfixing it revises `mm_045`. aisecurity and ctem sit at `mm_044` and must not take `mm_045` yet (their `market_collect.py` still writes `ON CONFLICT (source, provider_item_id, content_hash)`, which the mm_045 constraint change would break), so each got its own copy with `down_revision = 'mm_044'`; when they catch up, `mm_045` will be a second head off `mm_044` to apply by name.
+
+**`tests/test_market_form_spam.py`** (new): the two bot sign-ups and the tip are held, the real tips from the last month (Artemis, SOCNova, Stellar Cyber) and ordinary names pass. Five tests.
+
+### Fix: the Cyberfuturists sign-up runs the same rules (cf `7563d8c`)
+**`web/src/components/auth/RegisterForm.tsx`** carries an off-screen `website` input and sends `elapsed_ms` from mount to submit in the sign-up metadata, for vendors and end users alike.
+
+**`api/main.py`**: `signup_spam_reason()` checks the honeypot, the time, name, company and job title for random strings, and the dotted-Gmail rule. A held sign-up is still written, with `approval = 'rejected'` and `approval_reason = 'bot check: <reason>'`, so Admin > Accounts can approve a wrong call; it gets no confirmation mail and no approval request, the resend endpoint (`/api/functions/send-confirmation`) skips accounts held this way, and the page shows the same "check your email" answer as to everyone. The two accounts the bot already created are still `pending` in Admin > Accounts: auto mode refused the database write, so Oliver rejects them by hand.
+
+### Verification
+- `pytest tests/test_market_form_spam.py`: 5 passed on bugfixing, aisecurity and ctem.
+- `signup_spam_reason` run from source against the two real sign-ups: "job title is a random string" and "submitted 1.2s after page load"; a real person's sign-up with a Gmail address returns None.
+- After the restarts, `curl` of the three front pages shows `name="nickname"` and `elapsed_ms` once each.
+- A live tip to each site with the honeypot filled: 201 on all three; rows `market_news_tips` id 16 (bugfixing, DB `test`), id 1 (aisecurity), id 1 (ctem) with `spam_reason = 'honeypot field filled'`, `notified = false`, and one "held by the bot check" line in each journal. No mail went out.
+- The `wiley_evidence_protocols does not exist` errors in bugfixing's journal after the restart predate it (65 occurrences since the 7 Nov start) and belong to another session's work.
+
+### Propagation
+bugfixing (aisocnews.com), aisecurity (securingainews.com) and ctem (exposuremanagementnews.com) all have the three files, the migration applied (`alembic current` = mm_046) and were restarted through `restart_when_quiet.sh` at 21:04, 21:05 and 21:07 with no tracebacks. aisecurity's and ctem's copies came from `git format-patch` applied with `patch -p1 -F3` to an overlay (offsets only, no fuzz), import-tested with each tenant's venv before copying in. Cyberfuturists: API restarted, web bundle rebuilt (`index-DIvTRsX8.js`). Other tenants with public market pages (none live today) need the same three files and a migration copy with the right `down_revision`.
+
+### Lessons
+- A public page that is cached (browser `max-age`, nginx 90 s on securingainews.com) keeps posting without `elapsed_ms` until the cache turns over; those posts are stored as "posted without loading the form" and not mailed. Check `spam_reason` rows in the hour after a deploy before trusting the rule.
+- Confirm a suspected Tor exit against `https://check.torproject.org/torbulkexitlist` rather than guessing from the range; all three addresses were on it.
+
 ## 2026-11-07 — cyberfuturists.com: a profile page for every investor, filled from Crunchbase through Bright Data; a sitemap, robots.txt, and vendor and investor pages in llms.txt
 
 ### Goal

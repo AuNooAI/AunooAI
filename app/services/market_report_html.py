@@ -398,6 +398,7 @@ tr.mm-teaser-row td { filter: blur(5px); user-select: none; pointer-events: none
                    border-radius: 6px; padding: .5rem .6rem; font: inherit; background: #fff; }
 .mm-trial [hidden] { display: none; }
 .mm-trial-msg { grid-column: 1 / -1; font-size: .85rem; color: #218358; min-height: 1em; }
+.mm-hp { position: absolute; left: -9999px; }
 .mm-trial-msg.err { color: #ce2c31; }
 .mm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
             gap: .7rem; margin: .8rem 0 1rem; }
@@ -2324,13 +2325,19 @@ _TEASER_START = "<!--mm-teaser-start-->"
 _TEASER_END = "<!--mm-teaser-end-->"
 TEASER_REGISTRY_ROWS = 3
 
+# Each form carries an off-screen "nickname" field and the time from page
+# load to submit; market_contact.spam_reason reads both.
+_HP_FIELD = ('<div class="mm-hp" aria-hidden="true"><label>Nickname'
+             '<input name="nickname" tabindex="-1" autocomplete="off"></label></div>')
+
 _TRIAL_JS = """
-(function(){var f=document.getElementById('mm-trial-form');if(!f)return;
+(function(){var f=document.getElementById('mm-trial-form');if(!f)return;var t0=Date.now();
 var m=document.getElementById('mm-trial-msg');var el=f.elements;
 f.addEventListener('submit',function(e){e.preventDefault();
 var b=f.querySelector('button');b.disabled=true;m.className='mm-trial-msg';
 m.textContent='Sending…';
 var d={name:el['name'].value,email:el['email'].value,title:el['title'].value};
+d.nickname=el['nickname'].value;d.elapsed_ms=Date.now()-t0;
 fetch(f.getAttribute('data-endpoint'),{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
 .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
@@ -2378,13 +2385,14 @@ def _apply_teasers(rendered: str) -> str:
 
 
 _MISSING_JS = """
-(function(){var f=document.getElementById('mm-missing-form');if(!f)return;
+(function(){var f=document.getElementById('mm-missing-form');if(!f)return;var t0=Date.now();
 var m=document.getElementById('mm-missing-msg');var el=f.elements;
 f.addEventListener('submit',function(e){e.preventDefault();
 var b=f.querySelector('button');b.disabled=true;m.className='mm-trial-msg';
 m.textContent='Sending…';
 var d={company:el['company'].value,website:el['website'].value,
 email:el['email'].value,note:el['note'].value};
+d.nickname=el['nickname'].value;d.elapsed_ms=Date.now()-t0;
 fetch(f.getAttribute('data-endpoint'),{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
 .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
@@ -2398,12 +2406,13 @@ m.textContent='Could not send the request from this copy of the page.';});});})(
 
 
 _TIP_JS = """
-(function(){var f=document.getElementById('mm-tip-form');if(!f)return;
+(function(){var f=document.getElementById('mm-tip-form');if(!f)return;var t0=Date.now();
 var m=document.getElementById('mm-tip-msg');var el=f.elements;
 f.addEventListener('submit',function(e){e.preventDefault();
 var b=f.querySelector('button');b.disabled=true;m.className='mm-trial-msg';
 m.textContent='Sending…';
 var d={url:el['url'].value,note:el['note'].value,email:el['email2'].value};
+d.nickname=el['nickname'].value;d.elapsed_ms=Date.now()-t0;
 fetch(f.getAttribute('data-endpoint'),{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
 .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
@@ -2425,6 +2434,7 @@ def _tip_panel(market_id: int, market_name: str) -> str:
         "link. We read every tip; what goes on the page is our call.</p>"
         '<form id="mm-tip-form" data-endpoint='
         f'"/api/market-monitor/markets/{int(market_id)}/news-tip">'
+        + _HP_FIELD +
         '<div><label for="mm-tip-url">Link</label>'
         '<input id="mm-tip-url" name="url" type="url" required maxlength="1000" '
         'autocomplete="url" placeholder="https://"></div>'
@@ -2441,7 +2451,7 @@ def _tip_panel(market_id: int, market_name: str) -> str:
 
 
 _CONTACT_JS = """
-(function(){var f=document.getElementById('mm-contact-form');if(!f)return;
+(function(){var f=document.getElementById('mm-contact-form');if(!f)return;var t0=Date.now();
 var sel=f.elements['kind'];var m=document.getElementById('mm-contact-msg');var base=f.getAttribute('data-base');
 var groups=f.querySelectorAll('[data-kind]');var btn=f.querySelector('button');
 var labels={news:'Send',missing:'Tell us',trial:'Request trial',data:'Ask about access'};
@@ -2463,6 +2473,7 @@ var d,ep,ok;if(k==='news'){ep='news-tip';d={url:el['url'].value,note:el['note'].
 else if(k==='missing'){ep='vendor-request';d={company:el['company'].value,website:el['website'].value,email:el['email'].value,note:el['note'].value};ok='Thanks. We will look at '+d.company+' and reply at '+d.email+'.';}
 else if(k==='data'){ep='contact-request';d={kind:'data',name:el['name'].value,company:el['org'].value,email:el['email'].value,note:el['need'].value};ok='Thanks. We will reply at '+d.email+'.';}
 else{ep='trial-request';d={name:el['name'].value,email:el['email'].value,title:el['title'].value};ok='Thanks. We will be in touch at '+d.email+'.';}
+d.nickname=el['nickname'].value;d.elapsed_ms=Date.now()-t0;
 fetch(base+ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
 .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
 .then(function(x){btn.disabled=false;if(x.ok){f.reset();sel.value=k;show();m.textContent=ok;}
@@ -2593,6 +2604,7 @@ def _contact_panel(market_id: int, market_name: str, *, trial: bool,
         + f'<form id="mm-contact-form" data-base="/api/market-monitor/markets/{int(market_id)}/">'
         '<div class="mm-c-kind"><label for="mm-c-kind">What is it about?</label>'
         f'<select id="mm-c-kind" name="kind">{"".join(opts)}</select></div>'
+        + _HP_FIELD
         + field("news", "url", "Link", True, 'type="url" autocomplete="url" placeholder="https://"')
         + field("missing", "company", "Company", True, 'autocomplete="organization"')
         + field("missing", "website", "Website", False, 'autocomplete="url" placeholder="https://"')
@@ -2621,6 +2633,7 @@ def _missing_panel(market_id: int, market_name: str) -> str:
         "the evidence, not on request, so a website we can read helps.</p>"
         '<form id="mm-missing-form" data-endpoint='
         f'"/api/market-monitor/markets/{int(market_id)}/vendor-request">'
+        + _HP_FIELD +
         '<div><label for="mm-missing-company">Company</label>'
         '<input id="mm-missing-company" name="company" required maxlength="200" '
         'autocomplete="organization"></div>'
@@ -2650,6 +2663,7 @@ def _trial_panel(market_id: int) -> str:
         "report by email.</p>"
         '<form id="mm-trial-form" data-endpoint='
         f'"/api/market-monitor/markets/{int(market_id)}/trial-request">'
+        + _HP_FIELD +
         '<div><label for="mm-trial-name">Name</label>'
         '<input id="mm-trial-name" name="name" required maxlength="200" '
         'autocomplete="name"></div>'

@@ -26,6 +26,57 @@ KINDS = {
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 REQUESTS_PER_IP_PER_DAY = 20   # shared with trial and vendor requests
 
+# Bot checks shared by the four public forms (news tip, missing vendor, trial,
+# data access). Pure rules, no model. The 8 Nov 2026 bot filled every field
+# with random letters from a dotted Gmail address, working through Tor, and
+# posted within seconds of loading the page; scripts that post straight to the
+# API never load the page at all. A post that fails is stored with the reason
+# in spam_reason and not mailed; the sender gets the same answer as everyone.
+HONEYPOT_FIELD = "nickname"       # off-screen input people never see
+MIN_SECONDS_TO_SUBMIT = 4
+
+
+def _random_token(tok: str) -> bool:
+    """A word of eight or more letters whose case flips four or more times,
+    e.g. 'cjTDXTndgroJTAVPiGOGBFAr'. Real names and words flip once or twice
+    at most (McDonald, iPhone, LinkedIn)."""
+    if len(tok) < 8 or not tok.isalpha():
+        return False
+    flips = sum(1 for a, b in zip(tok, tok[1:]) if a.isupper() != b.isupper())
+    return flips >= 4
+
+
+def looks_random(value: Optional[str]) -> bool:
+    words = (value or "").split()
+    if any(_random_token(w) for w in words):
+        return True
+    # one unbroken run of letters and digits, no spaces, as the whole value
+    return len(words) == 1 and len(words[0]) >= 15 and words[0].isalnum()
+
+
+def dotted_gmail(email: Optional[str]) -> bool:
+    """Gmail ignores dots, so one inbox signs up as many addresses."""
+    local, _, domain = (email or "").lower().rpartition("@")
+    return domain in ("gmail.com", "googlemail.com") and local.count(".") >= 4
+
+
+def spam_reason(*, honeypot: Optional[str], elapsed_ms: Optional[float],
+                email: Optional[str], texts) -> Optional[str]:
+    """Why a public-form post is a bot, or None. ``texts`` is a list of
+    (label, value) pairs to check for random strings."""
+    if (honeypot or "").strip():
+        return "honeypot field filled"
+    if elapsed_ms is None:
+        return "posted without loading the form"
+    if elapsed_ms < MIN_SECONDS_TO_SUBMIT * 1000:
+        return f"submitted {elapsed_ms / 1000:.1f}s after page load"
+    for label, value in texts:
+        if value and looks_random(value):
+            return f"{label} is a random string"
+    if dotted_gmail(email):
+        return "dotted gmail address"
+    return None
+
 
 def too_many_today(conn, ip: Optional[str]) -> bool:
     if not ip:
@@ -41,19 +92,24 @@ def too_many_today(conn, ip: Optional[str]) -> bool:
 
 def store(conn, market: Dict[str, Any], *, kind: str, name: str, email: str,
           company: Optional[str], title: Optional[str], note: Optional[str],
-          ip: Optional[str], ua: str) -> int:
-    """Write the row, mail the editors, return the row id."""
+          ip: Optional[str], ua: str, spam: Optional[str] = None) -> int:
+    """Write the row, mail the editors, return the row id. A row held by the
+    bot checks (``spam`` is the reason) is written and never mailed."""
     if kind not in KINDS:
         raise ValueError(f"unknown request kind {kind!r}")
     row_id = conn.execute(text("""
         INSERT INTO market_trial_requests
             (market_id, name, email, title, company, note, surface, viewer_reason,
-             ip, user_agent)
-        VALUES (:m, :n, :e, :t, :c, :note, :s, 'public site', :ip, :ua)
+             ip, user_agent, spam_reason)
+        VALUES (:m, :n, :e, :t, :c, :note, :s, 'public site', :ip, :ua, :spam)
         RETURNING id
     """), {"m": market["id"], "n": name, "e": email, "t": title, "c": company,
-           "note": note, "s": kind, "ip": ip, "ua": (ua or "")[:400]}).scalar()
+           "note": note, "s": kind, "ip": ip, "ua": (ua or "")[:400],
+           "spam": (spam or None) and spam[:80]}).scalar()
     conn.commit()
+    if spam:
+        logger.info("%s %s from %s held by the bot check: %s", kind, row_id, ip, spam)
+        return int(row_id)
     if _notify(market, int(row_id), kind=kind, name=name, email=email,
                company=company, title=title, note=note):
         conn.execute(text("UPDATE market_trial_requests SET notified = true WHERE id = :i"),
