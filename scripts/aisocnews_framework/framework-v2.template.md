@@ -6,7 +6,7 @@ Version 0.9, public draft for comment · 4 November 2026 · Oliver Rochford
 
 Buying an AI SOC product is harder than it should be. Vendors describe autonomous analysts, but in our research most practitioners were using AI for enrichment, investigation summaries and report drafts. Buyers get little independent help in telling the two apart. Gartner's selection criteria are open only to its clients, and most of the RFP checklists published openly were written by vendors.
 
-This framework is an open alternative for CISOs, SOC leaders and procurement teams. It applies whether you are buying a standalone investigation layer, a platform that extends or replaces SOAR or the SIEM, agentic features from a platform you already run, or a managed service that runs on AI. It has two parts. The first is a method for testing products in your own environment, which is the only place most vendor claims can be checked. The second is a bank of 216 RFP requirements, which you assemble into an RFP that fits your needs. Vendors are welcome to use it to prepare their answers.
+This framework is an open alternative for CISOs, SOC leaders and procurement teams. It applies whether you are buying a standalone investigation layer, a platform that extends or replaces SOAR or the SIEM, agentic features from a platform you already run, or a managed service that runs on AI. It combines a method for testing products in your own environment, which is the only place most vendor claims can be checked, with a bank of 216 RFP requirements that you assemble into an RFP that fits your needs. Vendors are welcome to use it to prepare their answers.
 
 This is version 0.9, a public draft. Comments on any requirement are welcome until 7 December 2026.
 
@@ -18,11 +18,11 @@ Gartner expects 70% of large SOCs to pilot AI agents for Tier 1 and Tier 2 work 
 
 Surveys of current users show how far production lags the pilots. The [2026 SANS SOC Survey](https://www.sans.org/research/security-operations-report) found that 79% of SOCs use AI or ML tools, but only 36% have built them into a defined workflow. In the SOC-CMM 2026 Maturity Report, which covers about 200 SOCs, 10% said AI gave them excellent value and 71% reported some value or none ([The Hacker News, June 2026](https://thehackernews.com/2026/06/only-10-of-socs-say-theyre-getting.html)).
 
-Part of the gap lies in how claims are made. Many performance figures never define the metric. A promise of "50% faster investigations" means little without a baseline and test conditions. A fall in alert counts can simply mean that signals were suppressed ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)). Prophet Security's 2026 survey reports that up to 40% of organisations have turned off detection rules they lacked the capacity to handle, and that 57% still need a person to review every AI decision before an alert closes ([Help Net Security, September 2026](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). The same survey found that 72% of AI users tried to build their own tools, and that 46% of those builds were stopped, never reached production or were replaced by a commercial product. A vendor published these figures, and we treat them as an indication only. The framework scores internal builds on the same rubric as commercial products.
+Part of the gap lies in how claims are made. Many performance figures never define the metric. A promise of "50% faster investigations" means little without a baseline and test conditions. A fall in alert counts can simply mean that signals were suppressed ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)). Prophet Security's 2026 survey reports that up to 40% of organisations have turned off detection rules they lacked the capacity to handle, and that 57% still need a person to review every AI decision before an alert closes ([Help Net Security, September 2026](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). The same survey found that 72% of AI users tried to build their own tools, and that 46% of those builds were stopped, never reached production or were replaced by a commercial product. A vendor published these figures, and we treat them as an indication only. If you are weighing an internal build, score it on the same rubric as the commercial products.
 
 ### **Gaps in existing RFP templates**
 
-Most published material treats accuracy as one number, and that number can hide a product that misses real attacks. Vendors report accuracy or false-positive reduction without saying how many real attacks the product closed as benign. One practitioner ran an LLM against 348 known false positives and a single synthetic attack. It scored 71% accuracy and missed the attack ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)).
+Most published material treats accuracy as one number. Vendors report accuracy or false-positive reduction without saying how many real attacks the product closed as benign, and a high score can hide exactly that failure. One practitioner ran an LLM against 348 known false positives and a single synthetic attack. It scored 71% accuracy and missed the attack ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)).
 
 The templates also say little about the risks that come with agents. Few ask what stops a model's decision from becoming an unauthorised action, although a system prompt only tells a model how to behave and cannot enforce anything. Alert fields carry text that attackers wrote, which makes prompt injection an operational risk, yet few templates turn the OWASP and MITRE ATLAS guidance on agent security into RFP questions. When a vendor changes its model, buyers seldom get notice, the option to stay on the old version, or test results that show what changed.
 
@@ -46,7 +46,7 @@ Pricing models differ too much to compare list prices. UnderDefense, an MDR prov
 
 ## **How to evaluate products**
 
-In this framework the evaluation counts for more than the written answers, because most of what vendors claim can only be checked in your own environment. Each shortlisted product runs read-only on your live alerts in shadow mode. During the same period your purple team runs attacks at times the vendors are not told, which gives you real attacks with known answers. Live traffic rarely contains enough of them to measure anything. Lab tests in a non-production tenant cover the controls that a read-only product cannot exercise, and fixed-evidence tests compare how the products reason on identical input. Scoring starts once every result is in, and the whole evaluation takes six to eight weeks.
+In this framework the evaluation counts for more than the written answers, because most of what vendors claim can only be checked in your own environment. Each shortlisted product runs read-only on your live alerts in shadow mode. During the same period your purple team runs attacks at times the vendors are not told, which gives you real attacks with known answers. Live traffic rarely contains enough of them to measure how many a product misses. Lab tests in a non-production tenant cover the controls that a read-only product cannot exercise, and fixed-evidence tests compare how the products reason on identical input. Scoring starts once every result is in, and the whole evaluation takes six to eight weeks.
 
 ### **How much testing you need**
 
@@ -64,7 +64,7 @@ The full evaluation suits a large SOC with its own purple team. A smaller team c
 | Fixed-evidence tests | Reasoning, consistency, explanation quality and hallucination on identical input | 100 closed alerts, each run three times | Several hundred alerts in a stratified sample, each run three to five times, with telemetry frozen in a separate tenant |
 | Contract and data-flow review | No training on your data and exit export (gate 5), and data kept in region (gate 6) | Read the contract terms and the vendor's data-flow documentation | Also monitor where data goes during the evaluation (X7.09) |
 
-No evaluation, however large, can prove a very low miss rate. With no misses in 30 scenarios you can only say the rate is below about 10%, as the section on scenario numbers below explains. The evaluation rules out products that fail, and production monitoring has to do the rest.
+No evaluation, however large, can prove a very low miss rate, for the reasons given under "How many attack scenarios are enough". The evaluation rules out products that fail, and production monitoring has to do the rest.
 
 ### **The problem with replaying old alerts**
 
@@ -99,7 +99,7 @@ Your analysts work the same alerts as the products and record their own verdict 
 
 ### **Adversary emulation during shadow mode**
 
-The purple team executes attack scenarios on production or on a representative segment, at times the vendors are not told. It logs every run with timestamps, so the correct verdict is known in advance. These runs supply most of the real attacks behind the false-closure rate. MITRE's ATT\&CK Evaluations for Managed Services use the same closed-book design, in which participants learn which adversary was emulated only after testing is complete ([eSecurity Planet](https://www.esecurityplanet.com/endpoint/mitre-expands-security-testing-to-services-deception-tools/)).
+The purple team runs attack scenarios on production or on a representative segment, at times the vendors are not told. It logs every run with timestamps, so the correct verdict is known in advance. These runs supply most of the real attacks behind the false-closure rate. MITRE's ATT\&CK Evaluations for Managed Services use the same closed-book design, in which participants learn which adversary was emulated only after testing is complete ([eSecurity Planet](https://www.esecurityplanet.com/endpoint/mitre-expands-security-testing-to-services-deception-tools/)).
 
   - Cover the techniques you most want automated, such as lateral movement, privilege escalation, credential abuse, living-off-the-land activity, and cloud and identity abuse.
   - Build matched pairs: run the same technique in two contexts that should produce different verdicts, for example from an administrator's workstation and from a standard user's laptop (A1.04).
@@ -168,7 +168,7 @@ Public benchmarks show large gaps in current models, and several have test desig
 
 ## **How to build the RFP**
 
-The requirements are grouped into modules, each on one topic. Every RFP includes the same twelve modules, C0 Core, the nine AI modules X1 to X9, K1 Commercial and E1 Evaluation, and each module's section in the question bank says what problem it addresses. The capability modules, A1 to A13, depend on what you are buying, and the table suggests a set for seven typical buying scenarios.
+The requirements are grouped into modules, each on one topic. Twelve of them are in every RFP: C0 Core, the nine AI modules (X1 to X9), K1 Commercial and E1 Evaluation. Each module's section in the question bank explains what it is for. The capability modules, A1 to A13, depend on what you are buying, and the table suggests a set for seven typical buying scenarios.
 
 {{T0}}
 
@@ -358,7 +358,7 @@ Without a written commitment, a vendor can shape its own test. E1 commits each v
 
 ## **Independence, licence and versioning**
 
-aisocnews.com publishes this framework free of charge, with no registration. Vendors cannot pay to add, remove or reword a requirement. The author, Oliver Rochford, advises security vendors through Cyberfuturists, and paid clients have no influence over the content. The author wrote [When Marketing Fails](https://cyberfuturists.com/research/when-marketing-fails) with Anton Chuvakin, and Reasoning Meets Reliability, a paper Swimlane commissioned. This draft reviews both as sources.
+aisocnews.com publishes this framework free of charge, with no registration. Vendors cannot pay to add, remove or reword a requirement. Oliver Rochford, the author, advises security vendors through Cyberfuturists, and paid clients have no influence over the content. Oliver also co-wrote [When Marketing Fails](https://cyberfuturists.com/research/when-marketing-fails) with Anton Chuvakin, and wrote Reasoning Meets Reliability, a paper Swimlane commissioned. This draft reviews both as sources.
 
 ### **Licence and credit**
 
