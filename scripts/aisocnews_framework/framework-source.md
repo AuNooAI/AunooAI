@@ -4,7 +4,7 @@ Version 0.9, public draft for comment · 4 November 2026 · Oliver Rochford
 
 ## **Summary**
 
-Buying an AI SOC product is harder than it should be. Vendors describe autonomous analysts, yet when Anton Chuvakin and I compared their claims with what practitioners told us, most teams were using AI for enrichment, investigation summaries and report drafts. The help available to buyers is thin. Gartner's selection criteria are open only to its clients, and most of the RFP checklists published openly were written by vendors.
+Buying an AI SOC product is harder than it should be. Vendors describe autonomous analysts, but in our research most practitioners were using AI for enrichment, investigation summaries and report drafts. The help available to buyers is thin. Gartner's selection criteria are open only to its clients, and most of the RFP checklists published openly were written by vendors.
 
 This framework is an open alternative: a bank of RFP questions, with a method for testing the answers. It is written for CISOs, SOC leaders and procurement teams buying AI SOC, agentic SOC or SOC automation products. That includes standalone investigation layers, platforms that extend or replace SOAR or the SIEM, agentic features sold as part of a platform you already own, and managed detection and response services that run on AI. Vendors are welcome to use it to prepare their answers.
 
