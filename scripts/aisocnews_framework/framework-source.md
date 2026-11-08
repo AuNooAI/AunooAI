@@ -4,23 +4,21 @@ Version 0.9, public draft for comment · 4 November 2026 · Oliver Rochford
 
 ## **Summary**
 
-AI SOC vendors claim more than most production deployments show. Asked what they actually use these products for, security teams mostly name enrichment, investigation summaries and report drafts, not the autonomous analyst the marketing describes. Buyers also have little independent help: most published RFP checklists come from vendors, and the one analyst tool built for this market is open only to Gartner clients.
+Buying an AI SOC product is harder than it should be. Vendors describe autonomous analysts, yet when Anton Chuvakin and I compared their claims with what practitioners told us, most teams were using AI for enrichment, investigation summaries and report drafts. The help available to buyers is thin. Gartner's selection criteria are open only to its clients, and most of the RFP checklists published openly were written by vendors.
 
-This framework is an open question bank and test plan for buying AI SOC, agentic SOC and SOC automation products. It covers standalone investigation layers, platforms that extend or replace SOAR or the SIEM, agentic features bought from a platform you already run, and AI-driven managed services. It is written for CISOs, SOC leaders and procurement teams, and vendors can use it to prepare their answers.
+This framework is an open alternative: a bank of RFP questions, with a method for testing the answers. It is written for CISOs, SOC leaders and procurement teams buying AI SOC, agentic SOC or SOC automation products. That includes standalone investigation layers, platforms that extend or replace SOAR or the SIEM, agentic features sold as part of a platform you already own, and managed detection and response services that run on AI. Vendors are welcome to use it to prepare their answers.
 
-You build your RFP from modules, which are groups of questions on one topic. Twelve modules go into every RFP, because they cover what matters for any AI product: who the vendor is, what the AI may do on its own, how it is secured, where your data goes, what it costs and how you will test it. You then add the modules for the work you want to automate, such as alert triage, threat hunting or response.
+The questions are grouped into modules, and an RFP is put together from them. Twelve of the modules go into every RFP, because the risks they deal with come with any AI product, whatever it is bought to do. The others depend on the work you want to automate, so a team that needs help with alert triage picks different modules from one that is replacing its SIEM.
 
-Every vendor has to prove its claims in your environment, not in a demo. Each product runs read-only on your live alerts (shadow mode) while your purple team runs attacks at times the vendors are not told, so you know which alerts were real. A vendor that fails any of the pass/fail gates, for example a kill switch that does not stop the product in time, is out before weighted scoring starts. Replaying old alerts plays only a small part, because these products collect evidence from your environment as it is when they investigate, and an old alert no longer matches it.
+The central idea is that vendors prove their claims in your environment. Each shortlisted product runs read-only on your live alerts for four to six weeks, and during that time your purple team runs attacks the vendors are not told about. Because the team logs every attack, you know which alerts were real and can see which ones each product missed. A vendor must also pass five pass/fail gates before any weighted scoring. One of them, for example, requires the product to stop all activity within the agreed time when you press the kill switch. Replaying historical alerts plays only a small part, for reasons the evaluation section explains.
 
-Every requirement has an ID that never changes, a priority, and the weakest evidence you should accept for it.
-
-This is version 0.9, a public draft. Comments on any requirement are open for 30 days after publication.
+Every requirement carries a permanent ID, a priority and the minimum evidence you should accept. This is version 0.9, a public draft, and comments on any requirement are welcome for 30 days after publication.
 
 ## **How to assemble an RFP**
 
-Every RFP built from the framework contains the same twelve modules, whatever you are buying. C0 Core asks who the vendor is, what its customers and finances look like, and how the product is built and deployed. The nine AI modules, X1 to X9, cover the risks that come from using models and agents at all: what the AI may do without a person (X1), explanations and audit trails (X2), accuracy and errors (X3), model choice and model changes (X4), security of the agents (X5), the agents' permissions (X6), data handling and residency (X7), integrations (X8), and governance and compliance (X9). K1 covers pricing and contract terms, and E1 sets how the vendor takes part in your test and how you score it.
+Every RFP includes C0, the core module, which covers the vendor itself: its ownership and funding, its customers, and how the product is built and deployed. Every RFP also includes the nine AI modules, X1 to X9. They deal with the questions that any product built on models and agents raises, from how much it may do without a person to how its agents are secured and where your data ends up, and each has its own section below. The last two fixed modules are K1, for pricing and contract terms, and E1, which commits the vendor to the evaluation method.
 
-On top of these, you add capability modules (A1 to A13) for the job you are buying. Each covers one kind of SOC work, such as alert triage (A1), response (A4) or reporting (A7), and the table shows which ones each buying scenario needs. A8 is a set of packs for identity, cloud, email, endpoint and OT alerts, and you include the packs that match your alerts.
+The capability modules, A1 to A13, cover the work itself, such as triaging alerts, hunting, responding or reporting. Which of them you need depends on what you are buying, and the table gives a starting point for seven typical buying scenarios. A8 holds separate packs for identity, cloud, email, endpoint and OT alerts, so you include only the packs that match your own alert sources.
 
 |  |  |
 | :-: | :-: |
@@ -108,7 +106,7 @@ Gartner's vendor selection tool for AI SOC agents is open only to Gartner client
 
 ### **Where the sources agree**
 
-The credible sources agree on six things to require: graduated autonomy, with a person approving consequential actions; an evidence trail you can audit; testing on your own data; integration with your existing SIEM and data lake; limits on how your data is used and whether models train on it; and pricing that stays predictable when alerts spike. All six sit in modules that every RFP includes.
+The sources in the table broadly agree on six requirements. A person should approve consequential actions, and autonomy should be granted step by step. Every decision should leave an evidence trail that can be audited. Products should be tested on the buyer's own data and work with the SIEM and data lake already in place. Customer data needs limits on how it is used and whether models are trained on it, and pricing should stay predictable when alert volumes spike. The modules that go into every RFP cover all six.
 
 ### **What existing material misses**
 
@@ -139,7 +137,7 @@ Some common RFP questions favour a particular architecture or sales approach. Ea
 
 ### **C0 Core and common**
 
-C0 asks who the vendor is, how you can deploy the product, and whether the vendor is likely to last the contract term. That last point matters more here than in a mature market, because well-funded and fragile vendors often sit on the same shortlist. Give C0.01 to C0.03 and C0.09 more weight than you would elsewhere.
+C0 covers the vendor itself: who owns and funds it, how the product can be deployed, and whether the company is likely to last the contract term. That last question deserves more attention than it would in a mature market, because well-funded and fragile vendors often end up on the same shortlist. C0.01 to C0.03 and C0.09 should therefore carry extra weight.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -157,11 +155,11 @@ C0 asks who the vendor is, how you can deploy the product, and whether the vendo
 
 ## **Capability modules**
 
-Each capability module covers one kind of SOC work. Add the ones for the job you are buying. The first lines of each module say what it tests and when you need it.
+Each capability module covers one kind of SOC work, and its opening lines explain what it tests and which purchases need it.
 
 ### **A1 Alert triage and investigation**
 
-Include A1 whenever the product handles alerts. Its requirements show whether the product actually investigates, forming hypotheses and changing its queries as results come back, or only runs a fixed set of enrichment lookups.
+A1 belongs in any RFP where the product handles alerts. Its requirements separate products that investigate, forming hypotheses and adjusting their queries as results come back, from products that run a fixed set of enrichment lookups.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -178,7 +176,7 @@ Include A1 whenever the product handles alerts. Its requirements show whether th
 
 ### **A2 Threat hunting**
 
-Add A2 if you want the purchase to give you more hunting capacity. It covers hunts that start from a hypothesis and hunts that start from threat intelligence.
+A2 is for buyers who want the purchase to add hunting capacity. It covers hunts that start from a hypothesis as well as hunts driven by threat intelligence.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -193,7 +191,7 @@ Add A2 if you want the purchase to give you more hunting capacity. It covers hun
 
 ### **A3 Detection engineering and tuning**
 
-Add A3 if a detection backlog or noisy alerts are why you are buying. It covers how the product helps your engineers write and tune detections, and test them against historical data.
+A3 is relevant when a detection backlog or noisy alerts are the reason for buying. It covers how the product helps engineers write and tune detections and test them against historical data.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -209,7 +207,7 @@ Add A3 if a detection backlog or noisy alerts are why you are buying. It covers 
 
 ### **A4 Response and orchestration**
 
-Include A4 for any product that can change the state of a system. It sets out what the product may do, and how you limit and reverse its actions.
+Any product that can change the state of a system needs A4. It defines what the product is allowed to do and how its actions are limited and reversed.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -227,7 +225,7 @@ Include A4 for any product that can change the state of a system. It sets out wh
 
 ### **A5 Case management and analyst workflow**
 
-Use A5 if the product holds cases itself or feeds them into your case system. It looks at how your analysts review and correct what the AI produced.
+A5 applies when the product holds cases itself or passes them to the buyer's case system. It looks at how analysts review and correct the AI's output.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -244,7 +242,7 @@ Use A5 if the product holds cases itself or feeds them into your case system. It
 
 ### **A6 Threat intelligence enrichment**
 
-A6 goes with A1 or A2. It asks which intelligence sources sit behind each verdict, and how much each one influenced it.
+A6 goes with A1 or A2 and asks which intelligence sources lie behind each verdict, and how much weight each one carried.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -260,7 +258,7 @@ A6 goes with A1 or A2. It asks which intelligence sources sit behind each verdic
 
 ### **A7 Reporting and metrics**
 
-Include A7 if the results go to leadership. It makes the product report how good its decisions are, not only how fast it makes them.
+A7 belongs in any RFP whose results will be reported to leadership. It requires the product to report the quality of its decisions as well as their speed.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -276,7 +274,7 @@ Include A7 if the results go to leadership. It makes the product report how good
 
 ### **A8 Use-case packs: identity, cloud, email, endpoint and OT**
 
-A8 is a set of packs for alerts from identity, cloud, email, endpoint and operational technology (OT). The first four produce most alert volume, and the OT pack is for SOCs that monitor industrial systems. Include the packs that match your alerts, and repeat the rows for each one.
+A8 contains packs for identity, cloud, email, endpoint and operational technology (OT) alerts. The first four account for most alert volume, while the OT pack is for SOCs that monitor industrial systems. Buyers include the packs that match their alert sources and repeat the rows for each one.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -293,7 +291,7 @@ A8 is a set of packs for alerts from identity, cloud, email, endpoint and operat
 
 ### **A9 AI-driven managed services**
 
-Use A9 if you are an enterprise buying an AI-driven managed detection and response service. It separates the work the provider's staff do from the work its agents do, and sets the contract terms for when either fails.
+A9 is for enterprises buying a managed detection and response service that runs on AI. It separates the work done by the provider's staff from the work done by its agents, and sets the contract terms that apply when either falls short.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -308,7 +306,7 @@ Use A9 if you are an enterprise buying an AI-driven managed detection and respon
 
 ### **A10 Data layer and SIEM replacement**
 
-Use A10 if the product stores your security data or queries it where it lies, and above all if it replaces your SIEM. Many agentic platforms now bring their own data layer, and its cost, limits and exit terms decide much of what you will pay overall.
+A10 applies when the product stores security data or queries it where it already sits, and above all when it replaces the SIEM. Many agentic platforms now bring their own data layer, and its cost, limits and exit terms account for much of the total cost.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -325,7 +323,7 @@ Use A10 if the product stores your security data or queries it where it lies, an
 
 ### **A11 Exposure validation and remediation**
 
-A11 is optional. Add it if a SOC product also validates or fixes exposures. Products that do only exposure management are outside this framework.
+A11 is optional and suits SOC products that also validate or remediate exposures. Products that only manage exposures are outside the scope of this framework.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -339,7 +337,7 @@ A11 is optional. Add it if a SOC product also validates or fixes exposures. Prod
 
 ### **A12 Forensics and incident response**
 
-A12 is optional. Add it if the product collects forensic evidence or supports incident response, especially if findings may reach regulators, insurers or a court.
+A12 is optional too. It applies when the product collects forensic evidence or supports incident response, particularly where findings may end up with regulators, insurers or a court.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -354,7 +352,7 @@ A12 is optional. Add it if the product collects forensic evidence or supports in
 
 ### **A13 Multi-tenant platform for service providers**
 
-Use A13 if you are a managed security provider buying a platform to serve many customers. It covers how customers are kept apart, and pricing you can pass on to them.
+A13 is for managed security providers buying a platform to serve many customers. It covers how customers are kept apart and whether the pricing can be passed on to them.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -518,7 +516,7 @@ X8 checks that the product can reach the data and tools it needs, and that it te
 
 ### **X9 Governance and compliance**
 
-X9 covers AI governance and the rules of your sector. Weight it by how regulated you are.
+X9 covers AI governance and sector regulation, and its weight should reflect how heavily regulated the buyer is.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
