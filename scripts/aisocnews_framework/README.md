@@ -1,7 +1,7 @@
 # AI SOC RFP framework page (aisocnews.com/framework)
 
 - `framework-source.md`: Oliver Rochford's framework (Google Doc 1Fm2Glf5j4Jiz_18QPsu7TF9RqktR6lhSiqcjOpyhJ18, v0.9,
-  4 Nov 2026), edited on 7 Nov 2026 to plain technical English (cyberfuturists `api/ste.py` checks: 0 issues).
+  4 Nov 2026), edited on 7 Nov 2026 to plain technical English, then rewritten on 8 Nov 2026 for the reader: it speaks to the buyer as "you", says what each module code means at first use, and keeps STE only for the requirement rows.
   Requirement IDs, priorities, evidence codes, numbers and links are unchanged from the doc.
 - `build.py`: makes `index.html` and `framework.md` from it. The PDF is printed from `index.html` with Playwright.
 
