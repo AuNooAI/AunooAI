@@ -24,7 +24,7 @@ Products built on models and agents also bring risks of their own, whatever job 
 
 The last two of the twelve modules that every RFP includes are K1, which makes prices comparable when every vendor charges in a different way, and E1, which commits each vendor to the evaluation method before you start.
 
-The capability modules, A1 to A13, cover the work itself, such as triaging alerts, hunting, responding or reporting. Which of them you need depends on what you are buying, and the table gives a starting point for seven typical buying scenarios. A8 holds separate packs for identity, cloud, email, endpoint and OT alerts, so you include only the packs that match your own alert sources.
+The rest of the RFP depends on what you are buying. The table suggests which capability modules to add for seven typical purchases.
 
 |  |  |
 | :-: | :-: |
@@ -39,7 +39,7 @@ The capability modules, A1 to A13, cover the work itself, such as triaging alert
 
 A11 (exposure validation and remediation) and A12 (forensics and incident response) are optional in any scenario. Add them if the product also does that work.
 
-If your data and AI processing must stay in one jurisdiction, also choose a region, such as the UK or the EU, and a sovereignty level. The level decides which data-location requirements become must-haves, and whether a sixth pass/fail gate applies.
+If your data and AI processing must stay in one jurisdiction, such as the UK or the EU, you also choose a sovereignty level. The table shows what each level asks of the vendor.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
