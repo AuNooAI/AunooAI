@@ -12,7 +12,9 @@ The questions are grouped into modules, and an RFP is put together from them. Tw
 
 The central idea is that vendors prove their claims in your environment. Each shortlisted product runs read-only on your live alerts for four to six weeks, and during that time your purple team runs attacks the vendors are not told about. Because the team logs every attack, you know which alerts were real and can see which ones each product missed. A vendor must also pass five pass/fail gates before any weighted scoring. One of them, for example, requires the product to stop all activity within the agreed time when you press the kill switch. Replaying historical alerts plays only a small part, for reasons the evaluation section explains.
 
-Every requirement carries a permanent ID, a priority and the minimum evidence you should accept. This is version 0.9, a public draft, and comments on any requirement are welcome for 30 days after publication.
+Each requirement also states how strong the vendor's proof has to be, so a claim in a written answer does not count where you need a demonstration or your own test. Requirement IDs never change, which means a vendor can reuse an answer from one RFP to the next.
+
+This is version 0.9, a public draft, and comments on any requirement are welcome for 30 days after publication.
 
 ## **How to assemble an RFP**
 
