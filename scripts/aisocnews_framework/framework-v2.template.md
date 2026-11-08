@@ -18,11 +18,11 @@ Gartner expects 70% of large SOCs to pilot AI agents for Tier 1 and Tier 2 work 
 
 Surveys of current users show how far production lags the pilots. The 2026 SANS SOC Survey found that 79% of SOCs use AI or ML tools, but only 36% have built them into a defined workflow ([source](https://www.sans.org/research/security-operations-report)). In the SOC-CMM 2026 Maturity Report, which covers about 200 SOCs, 10% said AI gave them excellent value and 71% reported some value or none ([coverage](https://thehackernews.com/2026/06/only-10-of-socs-say-theyre-getting.html)).
 
-Part of the gap lies in how claims are made. Many performance figures never define the metric, so a promise of "50% faster investigations" means little without a baseline and test conditions. A fall in alert counts can simply mean that signals were suppressed ([coverage](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)). Prophet Security's 2026 survey reports that up to 40% of organisations have turned off detection rules they lacked the capacity to handle, and that 57% still need a person to review every AI decision before an alert closes ([source](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). The same survey found that 72% of AI users tried to build their own tools, and that 46% of those builds were stopped, never reached production or were replaced by a commercial product. A vendor published these figures, so we treat them as an indication only, and the framework scores internal builds on the same rubric as commercial products.
+Part of the gap lies in how claims are made. Many performance figures never define the metric. A promise of "50% faster investigations" means little without a baseline and test conditions. A fall in alert counts can simply mean that signals were suppressed ([coverage](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)). Prophet Security's 2026 survey reports that up to 40% of organisations have turned off detection rules they lacked the capacity to handle, and that 57% still need a person to review every AI decision before an alert closes ([source](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). The same survey found that 72% of AI users tried to build their own tools, and that 46% of those builds were stopped, never reached production or were replaced by a commercial product. A vendor published these figures, and we treat them as an indication only. The framework scores internal builds on the same rubric as commercial products.
 
 ### **What existing RFP material misses**
 
-Most published material treats accuracy as one number, which hides the failure that matters most. Vendors report accuracy or false-positive reduction without saying how many real attacks the product closed as benign. One practitioner ran an LLM against 348 known false positives and a single synthetic attack. It scored 71% accuracy and missed the attack ([source](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)).
+Most published material treats accuracy as one number, and that number can hide a product that misses real attacks. Vendors report accuracy or false-positive reduction without saying how many real attacks the product closed as benign. One practitioner ran an LLM against 348 known false positives and a single synthetic attack. It scored 71% accuracy and missed the attack ([source](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)).
 
 The templates also say little about the risks that come with agents. Few ask what stops a model's decision from becoming an unauthorised action, although a system prompt only tells a model how to behave and cannot enforce anything. Alert fields carry text that attackers wrote, which makes prompt injection an operational risk, yet few templates turn the OWASP and MITRE ATLAS guidance on agent security into RFP questions. When a vendor changes its model, buyers seldom get notice, the option to stay on the old version, or test results that show what changed.
 
@@ -40,17 +40,17 @@ Some common RFP questions reward a particular architecture or sales posture more
 
 The market is consolidating. In August 2026, Cribl bought the technology assets of Radiant Security's AI SOC product ([source](https://cribl.io/news/cribl-advances-ai-powered-security-operations-with-new-ai-soc-acquisition/)). In September 2026, Palo Alto Networks bought Console, which automates identity and IT operations tasks, for its Cortex platform ([source](https://securityboulevard.com/2026/09/palo-alto-acquires-console-to-expand-cortex-agentic-security/)). After an asset purchase, your contract can stay with a company that no longer owns the product. That is why the framework asks about ownership, runway and acquisition commitments (C0.01 to C0.03, C0.09) and asks for termination rights on a change of control (K1.11).
 
-Platform vendors are also folding agentic features into licences you may already hold. Microsoft includes Security Copilot with Microsoft 365 E5, with an allowance of 400 Security Compute Units a month per 1,000 users, up to 10,000 a month in total ([source](https://www.schneider.im/microsoft-365-e5-security-copilot-now-included/)). If one platform vendor generates more than 70% of your alerts, a standalone product has to show measurable value beyond the incumbent's included AI on the same alerts, so put the incumbent's AI into the evaluation as a competitor. If your tools come from many vendors, investigation across them (A1.01, X8.01) deserves more weight.
+Platform vendors are also folding agentic features into licences you may already hold. Microsoft includes Security Copilot with Microsoft 365 E5, with an allowance of 400 Security Compute Units a month per 1,000 users, up to 10,000 a month in total ([source](https://www.schneider.im/microsoft-365-e5-security-copilot-now-included/)). If one platform vendor generates more than 70% of your alerts, put its included AI into the evaluation as a competitor. A standalone product then has to show measurable value beyond it, on the same alerts. If your tools come from many vendors, investigation across them (A1.01, X8.01) deserves more weight.
 
 Pricing models differ too much to compare list prices. UnderDefense, an MDR provider, puts Dropzone AI at about $36,000 a year for 4,000 investigations, and Prophet Security at about $50,000 for 5,000 investigations with a $10 overage charge ([source](https://underdefense.com/blog/ai-soc-pricing/)). D3 Security sells Morpheus in fixed annual tiers by daily alert volume ([source](https://d3security.com/morpheus/pricing/)). Per-investigation prices rise when alerts spike, while per-endpoint and flat prices do not. K1.02 therefore asks every vendor to price the same three workloads: a baseline month, a week at three times normal alert volume, and 24 months of growth.
 
 ## **How to evaluate products**
 
-Most of what vendors claim can only be checked in your own environment, so in this framework the evaluation counts for more than the written answers. Each shortlisted product runs read-only on your live alerts in shadow mode. During the same period your purple team runs attacks at times the vendors are not told, which gives you real attacks with known answers. Live traffic rarely contains enough of them to measure anything. Lab tests in a non-production tenant cover the controls that a read-only product cannot exercise, and fixed-evidence tests compare how the products reason on identical input. Scoring starts once every result is in, and the whole evaluation takes six to eight weeks.
+In this framework the evaluation counts for more than the written answers, because most of what vendors claim can only be checked in your own environment. Each shortlisted product runs read-only on your live alerts in shadow mode. During the same period your purple team runs attacks at times the vendors are not told, which gives you real attacks with known answers. Live traffic rarely contains enough of them to measure anything. Lab tests in a non-production tenant cover the controls that a read-only product cannot exercise, and fixed-evidence tests compare how the products reason on identical input. Scoring starts once every result is in, and the whole evaluation takes six to eight weeks.
 
 ### **What each test proves, and how much testing is enough**
 
-The full evaluation suits a large SOC with its own purple team. A smaller team can run a minimum version of each test, and the table shows what that costs in certainty. If you have to cut, shortlist fewer products before you drop a test, because the tests that decide pass/fail gates cannot be skipped.
+The full evaluation suits a large SOC with its own purple team. A smaller team can run a minimum version of each test, and the table shows what that costs in certainty. If you have to cut, shortlist fewer products before you drop a test, because a vendor that has not been through the tests behind the pass/fail gates cannot pass them.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -95,7 +95,7 @@ Shadow mode is read-only, so the controls on actions have to be tested separatel
 
 ### **Shadow mode on live alerts**
 
-Your analysts work the same alerts as the products and record their own verdict before they see the AI's, and a senior analyst settles any disagreement. Recording the verdict first matters, because an analyst who has already seen a confident AI verdict is no longer an independent judge. This phase shows how each product behaves under real conditions: how often it escalates benign alerts, how often it cannot decide, how long it takes, what each investigation costs, how often analysts override it, and how well it gathers evidence.
+Your analysts work the same alerts as the products and record their own verdict before they see the AI's, since an analyst who has already seen a confident AI verdict is no longer an independent judge. A senior analyst settles any disagreement. This phase shows how each product behaves under real conditions: how often it escalates benign alerts, how often it cannot decide, how long it takes, what each investigation costs, how often analysts override it, and how well it gathers evidence.
 
 ### **Adversary emulation during shadow mode**
 
@@ -112,7 +112,7 @@ A product can often recognise commercial attack simulation tools from their agen
 
 These tests give every product the same input, which is the only way to compare reasoning directly. Take a stratified sample of several hundred closed alerts, and export each one with the evidence the analyst used at the time. Give every vendor the same set (E1.07), and run each alert three to five times to see how consistent the verdicts are.
 
-The results measure reasoning, consistency, explanation quality and hallucination. They say nothing about how well a product gathers evidence, so report them separately from decision quality. If you have a data lake, you can go further and load the sample period's telemetry into a separate tenant, so that the products query a frozen copy of your environment, as in Alert-Bench. Integrations that report current state are still not frozen.
+The results measure reasoning, consistency, explanation quality and hallucination. Report them separately from decision quality, since they say nothing about how well a product gathers evidence. If you have a data lake, you can go further and load the sample period's telemetry into a separate tenant, so that the products query a frozen copy of your environment, as in Alert-Bench. Integrations that report current state are still not frozen.
 
 ### **How many attack scenarios are enough**
 
@@ -152,7 +152,7 @@ Score each criterion from 0 to 5 against a written description of what each scor
 
 Decision and investigation quality carry 40% because they decide whether the product reduces your risk or adds to it. Control and safety gets 15%, because the product holds privileged access and reads text an attacker controls. Efficiency and cost share 20%, since they matter only once the decisions are sound. Viability gets 5%: the gates and contract terms already cover the worst outcomes, and a heavier weight would penalise young vendors that pass every technical test.
 
-The default weights suit a purchase for alert triage and investigation, and the scenario tables adjust them. A product that takes actions puts more at risk than one that only recommends, so the scenarios that include response give more weight to control and safety. Detection and hunting products find threats more than they judge alerts, so that scenario splits its 40% evenly between decision and investigation quality. You can change any weight, and the RFP records your reason.
+The default weights suit a purchase for alert triage and investigation, and the scenario tables adjust them. A product that takes actions puts more at risk than one that only recommends, so the scenarios that include response give more weight to control and safety. The detection and hunting scenario splits its 40% evenly between decision and investigation quality, as those products find threats more than they judge alerts. You can change any weight, and the RFP records your reason.
 
 {{T34}}
 
@@ -168,7 +168,7 @@ Public benchmarks show large gaps in current models, and several have test desig
 
 ## **How to build the RFP**
 
-The requirements are grouped into modules, each on one topic. Twelve modules go into every RFP, because the risks they cover come with any AI product, whatever it is bought to do. They are C0 Core, the nine AI modules X1 to X9, K1 Commercial and E1 Evaluation. The capability modules, A1 to A13, depend on what you are buying, and the table suggests a set for seven typical purchases.
+The requirements are grouped into modules, each on one topic. Every RFP includes the same twelve modules, C0 Core, the nine AI modules X1 to X9, K1 Commercial and E1 Evaluation, and each module's section in the question bank says what problem it addresses. The capability modules, A1 to A13, depend on what you are buying, and the table suggests a set for seven typical purchases.
 
 {{T0}}
 
@@ -184,7 +184,7 @@ A written answer is the weakest kind of proof, so each requirement names the wea
 
 {{T2}}
 
-Vendors also state how available each capability is. A feature that needs your own engineering, or that exists only on the roadmap, carries cost and delivery risk that the requirement text does not show, so it scores differently.
+Vendors also state how available each capability is. A feature that needs your own engineering, or that exists only on the roadmap, carries cost and delivery risk that the requirement text does not show. Preview and roadmap features therefore score zero.
 
 {{T3}}
 
@@ -216,7 +216,7 @@ A2 is for purchases meant to add hunting capacity. Hunting output is hard to jud
 
 ### **A3 Detection engineering and tuning**
 
-When a detection backlog or noisy alerts are the reason for buying, the risk is that coverage disappears quietly as the product tunes it away. A3 keeps detection changes under human approval and makes lost coverage visible.
+When a detection backlog or noisy alerts are the reason for buying, the risk is that the product tunes detections away and nobody notices the coverage that is lost. A3 keeps detection changes under human approval and makes lost coverage visible.
 
 {{T9}}
 
@@ -228,7 +228,7 @@ A product that can isolate hosts, disable accounts or pull emails can cause an o
 
 ### **A5 Case management and analyst workflow**
 
-Review is where AI mistakes get caught, so it has to be designed for that. A5 covers how analysts review and correct the AI's work, and how you can measure whether they catch its errors.
+Analyst review is the last chance to catch a wrong AI verdict before an alert is closed. A5 covers how analysts review and correct the AI's work, and how you can measure whether they catch its errors.
 
 {{T11}}
 
@@ -270,7 +270,7 @@ A11 is optional, for SOC products that also validate or remediate exposures. Pro
 
 ### **A12 Forensics and incident response**
 
-A12 is optional, for products that collect forensic evidence or support incident response. It matters most where findings may reach regulators, insurers or a court, because the evidence has to be kept apart from the AI's analysis of it.
+A12 is optional, for products that collect forensic evidence or support incident response. It is most important where findings may reach regulators, insurers or a court, because they will want the original evidence, kept apart from the AI's analysis of it.
 
 {{T18}}
 
@@ -282,7 +282,7 @@ A provider that serves many customers from one platform has to keep each custome
 
 ### **The AI modules, X1 to X9**
 
-Products built on models and agents bring risks of their own, whatever job they are bought to do, so these nine modules go into every RFP with their must-have requirements in force.
+These nine modules go into every RFP with their must-have requirements in force. Each covers a way that a product built on models and agents can fail or be attacked, whatever job it was bought for.
 
 ### **X1 Autonomy and human-in-the-loop controls**
 
