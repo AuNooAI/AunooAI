@@ -4,7 +4,7 @@ Version 0.9, public draft for comment · 4 November 2026 · Oliver Rochford
 
 ## **Summary**
 
-Buying an AI SOC product is harder than it should be. Vendors describe autonomous analysts, but in our research most practitioners were using AI for enrichment, investigation summaries and report drafts. Buyers get little independent help in telling the two apart. Gartner's selection criteria are open only to its clients, and most of the RFP checklists published openly were written by vendors.
+AI SOC products are hard to evaluate before you buy them. Vendors describe autonomous analysts, but in our research most practitioners were using AI for enrichment, investigation summaries and report drafts. Buyers get little independent help in telling the two apart. Gartner's selection criteria are open only to its clients, and most of the RFP checklists published openly were written by vendors.
 
 This framework is an open alternative for CISOs, SOC leaders and procurement teams. It applies whether you are buying a standalone investigation layer, a platform that extends or replaces SOAR or the SIEM, agentic features from a platform you already run, or a managed service that runs on AI. It combines a method for testing products in your own environment, which is the only place most vendor claims can be checked, with a bank of 216 RFP requirements that you assemble into an RFP that fits your needs. Vendors are welcome to use it to prepare their answers.
 
@@ -18,7 +18,9 @@ Gartner expects 70% of large SOCs to pilot AI agents for Tier 1 and Tier 2 work 
 
 Surveys of current users show how far production lags the pilots. The [2026 SANS SOC Survey](https://www.sans.org/research/security-operations-report) found that 79% of SOCs use AI or ML tools, but only 36% have built them into a defined workflow. In the SOC-CMM 2026 Maturity Report, which covers about 200 SOCs, 10% said AI gave them excellent value and 71% reported some value or none ([The Hacker News, June 2026](https://thehackernews.com/2026/06/only-10-of-socs-say-theyre-getting.html)).
 
-Part of the gap lies in how claims are made. Many performance figures never define the metric. A promise of "50% faster investigations" means little without a baseline and test conditions. A fall in alert counts can simply mean that signals were suppressed ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)). Prophet Security's 2026 survey reports that up to 40% of organisations have turned off detection rules they lacked the capacity to handle, and that 57% still need a person to review every AI decision before an alert closes ([Help Net Security, September 2026](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). The same survey found that 72% of AI users tried to build their own tools, and that 46% of those builds were stopped, never reached production or were replaced by a commercial product. A vendor published these figures, and we treat them as an indication only. If you are weighing an internal build, score it on the same rubric as the commercial products.
+Part of the gap lies in how claims are made. Many performance figures never define the metric. A promise of "50% faster investigations" means little without a baseline and test conditions. A fall in alert counts can simply mean that signals were suppressed ([Help Net Security, March 2026](https://www.helpnetsecurity.com/2026/03/26/future-ai-soc-vendor-claims/)).
+
+Prophet Security's 2026 survey reports that up to 40% of organisations have turned off detection rules they lacked the capacity to handle, and that 57% still need a person to review every AI decision before an alert closes ([Help Net Security, September 2026](https://www.helpnetsecurity.com/2026/09/09/prophet-security-evaluating-ai-soc-agents/)). The same survey found that 72% of AI users tried to build their own tools, and that 46% of those builds were stopped, never reached production or were replaced by a commercial product. A vendor published these figures, and we treat them as an indication only. If you are weighing an internal build, score it on the same rubric as the commercial products.
 
 ### **Gaps in existing RFP templates**
 
@@ -26,9 +28,9 @@ Most published material treats accuracy as one number. Vendors report accuracy o
 
 The templates also say little about the risks that come with agents. Few ask what stops a model's decision from becoming an unauthorised action, although a system prompt only tells a model how to behave and cannot enforce anything. Alert fields carry text that attackers wrote, which makes prompt injection an operational risk, yet few templates turn the OWASP and MITRE ATLAS guidance on agent security into RFP questions. When a vendor changes its model, buyers seldom get notice, the option to stay on the old version, or test results that show what changed.
 
-Other gaps affect how you can test and comply. No template asks whether an integration returns data as it stood when the alert fired or as it stands when the product queries it, although the answer decides how you can evaluate the product and what an audit can reconstruct later. Sovereignty questions are rare. Templates seldom ask where inference runs, whether models can run in region or on premises, or whether the product works disconnected. Only UnderDefense's report maps capabilities to NIS2 and DORA articles, and none of the other templates we reviewed maps to the EU AI Act, NIST AI RMF, ISO/IEC 42001, DORA or NIS2. None compares a standalone product with the AI features you already license from your SIEM, XDR or productivity suite vendor. And all of them are documents or spreadsheets, with no stable requirement IDs and nothing that procurement tools can read.
+Other gaps affect how you can test and comply. No template asks whether an integration returns data as it stood when the alert fired or as it stands when the product queries it, although the answer decides how you can evaluate the product and what an audit can reconstruct later. Few templates ask about sovereignty, such as where inference runs, whether models can run in region or on premises, or whether the product works disconnected. Only UnderDefense's report maps capabilities to NIS2 and DORA articles, and none of the other templates we reviewed maps to the EU AI Act, NIST AI RMF, ISO/IEC 42001, DORA or NIS2. None compares a standalone product with the AI features you already license from your SIEM, XDR or productivity suite vendor. And all of them are documents or spreadsheets, with no stable requirement IDs and nothing that procurement tools can read.
 
-Where the sources agree, the framework follows them. They broadly ask for graduated autonomy with a person approving consequential actions, an evidence trail that can be audited, testing on the buyer's own data, integration with the existing SIEM and data lake, limits on data use and model training, and pricing that stays predictable when alerts spike. Every RFP built from the framework includes all six. The material we reviewed is listed, with what each source adds and lacks, at the end of this document.
+Where the sources agree, the framework follows them. They broadly ask for graduated autonomy with a person approving consequential actions, an evidence trail that can be audited, testing on the buyer's own data, integration with the existing SIEM and data lake, limits on data use and model training, and pricing that stays predictable when alerts spike. Every RFP built from the framework includes these requirements. The material we reviewed is listed, with what each source adds and lacks, at the end of this document.
 
 ### **Questions that favour some vendors**
 
@@ -129,7 +131,7 @@ p\_{95} \\approx \\frac{3}{n}
 
 With no misses in 30 scenarios, you can say the miss rate is below about 10%. Sixty scenarios bring that down to about 5%.
 
-Keep measuring once the product is in production, with blind reviews and deliberately wrong verdicts planted in review queues (A5.04, A5.05), and expand autonomy only on those results (X1.07). If you have no purple team, you can buy attack emulation from a consultancy or an MDR provider.
+Keep measuring once the product is in production, with blind reviews and deliberately wrong verdicts planted in review queues (A5.04, A5.05), and expand autonomy only on those results (X1.07).
 
 ## **Metrics, gates and scoring**
 
@@ -539,7 +541,7 @@ You set the level for each type of action and class of asset (A4.02), and a capa
 
 ### **X2 Explainability, reasoning transparency and audit trails**
 
-If you cannot reconstruct why the product closed an alert, you cannot defend the decision to an auditor or learn from a mistake. X2 lets you reconstruct any decision without the vendor's help, months later.
+If you cannot reconstruct why the product closed an alert, you cannot defend the decision to an auditor or learn from a mistake. X2 lets you reconstruct any decision months later, without the vendor's help.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -588,7 +590,7 @@ Most products run on models from third parties, and a model change can alter ver
 
 ### **X5 Security of the agents**
 
-An AI SOC holds privileged access and reads text that attackers wrote, which makes it a target in its own right. X5 draws on the OWASP Top 10 for LLM Applications, the OWASP Top 10 for Agentic Applications 2026 and MITRE ATLAS.
+An AI SOC holds privileged access and reads text that attackers wrote, which makes it a target in its own right. X5 asks how the product resists planted instructions and poisoned memory, and draws on the OWASP Top 10 for LLM Applications, the OWASP Top 10 for Agentic Applications 2026 and MITRE ATLAS.
 
 |  |  |  |  |
 | :-: | :-: | :-: | :-: |
@@ -673,7 +675,7 @@ If you are regulated, you will have to show auditors and regulators how AI decis
 
 ### **K1 Commercial and contract terms**
 
-Vendors charge per alert, per investigation, per endpoint or a flat fee, so list prices cannot be compared. K1 has every vendor price the same workloads (K1.02), and adds the contract protections that AI products need, such as notice of model changes and liability for autonomous actions.
+K1 has every vendor price the same workloads (K1.02), so that different pricing models can be compared, and adds the contract protections that AI products need, such as notice of model changes and liability for autonomous actions.
 
 The EU's [model contractual clauses for AI procurement](https://www.insideprivacy.com/artificial-intelligence/eus-community-of-practice-publishes-updated-ai-model-contractual-clauses/) (MCC-AI) are a useful starting point for K1.06 to K1.11. The EU wrote them for public buyers, so private buyers will need to adapt them.
 
