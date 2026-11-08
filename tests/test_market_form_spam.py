@@ -38,3 +38,19 @@ def test_random_strings_are_caught():
         assert mc.looks_random(v), v
     # the sign-up names alone slip through: six letters, one case change
     assert not mc.looks_random("Imuymn")
+
+
+def test_tor_exits_from_the_shared_file(tmp_path, monkeypatch):
+    f = tmp_path / "tor_exits.txt"
+    f.write_text("23.129.64.148\n204.8.96.146\n37.228.129.162\n")
+    monkeypatch.setattr(mc, "TOR_EXITS_FILE", str(f))
+    monkeypatch.setattr(mc, "_tor_cache", {"mtime": None, "checked": 0.0, "ips": frozenset()})
+    # the 8 Nov 2026 tip, from its real address, with every other field innocent
+    assert mc.spam_reason(**OK, email="editor@example.com", ip="37.228.129.162",
+                          texts=[("note", "Stellar Cyber named a leader")]) == "Tor exit address"
+    assert mc.spam_reason(**OK, email="editor@example.com", ip="5.9.100.178", texts=[]) is None
+    assert not mc.is_tor_exit(None)
+    # a missing file switches the rule off instead of holding everyone
+    monkeypatch.setattr(mc, "TOR_EXITS_FILE", str(tmp_path / "missing.txt"))
+    monkeypatch.setattr(mc, "_tor_cache", {"mtime": None, "checked": 0.0, "ips": frozenset()})
+    assert not mc.is_tor_exit("37.228.129.162")

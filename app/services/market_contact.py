@@ -60,12 +60,48 @@ def dotted_gmail(email: Optional[str]) -> bool:
     return domain in ("gmail.com", "googlemail.com") and local.count(".") >= 4
 
 
+# Tor exit addresses, one per line, refreshed hourly by
+# scripts/tor_exits_refresh.sh from Tor's bulk exit list. All three of the
+# 8 Nov 2026 bot's addresses were on it. Missing or stale file = rule skipped.
+TOR_EXITS_FILE = os.getenv("TOR_EXITS_FILE", "/home/orochford/tenants/_shared/tor_exits.txt")
+TOR_EXITS_MAX_AGE_S = 6 * 3600
+_tor_cache: Dict[str, Any] = {"mtime": None, "checked": 0.0, "ips": frozenset()}
+
+
+def is_tor_exit(ip: Optional[str]) -> bool:
+    """True when ``ip`` is on the Tor exit list. The file is re-read when its
+    mtime changes, checked at most once a minute."""
+    if not ip:
+        return False
+    import time
+    now = time.time()
+    if now - _tor_cache["checked"] > 60:
+        _tor_cache["checked"] = now
+        try:
+            st = os.stat(TOR_EXITS_FILE)
+            if now - st.st_mtime > TOR_EXITS_MAX_AGE_S:
+                if _tor_cache["ips"]:
+                    logger.warning("tor exit list %s is %.0f h old; rule skipped",
+                                   TOR_EXITS_FILE, (now - st.st_mtime) / 3600)
+                _tor_cache.update(mtime=None, ips=frozenset())
+            elif st.st_mtime != _tor_cache["mtime"]:
+                with open(TOR_EXITS_FILE, encoding="ascii", errors="ignore") as fh:
+                    ips = frozenset(line.strip() for line in fh if line.strip())
+                _tor_cache.update(mtime=st.st_mtime, ips=ips)
+        except OSError as exc:
+            logger.warning("tor exit list %s unreadable (%s); rule skipped", TOR_EXITS_FILE, exc)
+            _tor_cache.update(mtime=None, ips=frozenset())
+    return ip.strip() in _tor_cache["ips"]
+
+
 def spam_reason(*, honeypot: Optional[str], elapsed_ms: Optional[float],
-                email: Optional[str], texts) -> Optional[str]:
+                email: Optional[str], texts, ip: Optional[str] = None) -> Optional[str]:
     """Why a public-form post is a bot, or None. ``texts`` is a list of
     (label, value) pairs to check for random strings."""
     if (honeypot or "").strip():
         return "honeypot field filled"
+    if is_tor_exit(ip):
+        return "Tor exit address"
     if elapsed_ms is None:
         return "posted without loading the form"
     if elapsed_ms < MIN_SECONDS_TO_SUBMIT * 1000:

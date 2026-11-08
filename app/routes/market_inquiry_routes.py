@@ -105,6 +105,9 @@ async def inquiry_checkout(market_id: int, request: Request,
         return await asyncio.to_thread(_page, "Booking is not available right now.", 503)
 
     ip, ua, base = inq.client_ip(request), inq.user_agent(request), inq.base_url(request)
+    from app.services import market_contact as mc
+    if mc.is_tor_exit(ip):
+        return Response(status_code=204)   # like the honeypot: no Stripe session for a Tor exit
 
     def _work():
         c = inq.conn()
@@ -166,6 +169,7 @@ async def inquiry_proposal(market_id: int, request: Request,
     if not mc.EMAIL_RE.match(values["email"]):
         return await asyncio.to_thread(_page, "That email address does not look right.", 422)
     ip, ua = inq.client_ip(request), inq.user_agent(request)
+    spam = "Tor exit address" if mc.is_tor_exit(ip) else None
 
     def _work():
         c = inq.conn()
@@ -175,7 +179,7 @@ async def inquiry_proposal(market_id: int, request: Request,
                 return None
             mc.store(c, market, kind="advisory", name=values["name"], email=values["email"],
                      company=values["company"] or None, title=values["title"] or None,
-                     note=values["note"] or None, ip=ip, ua=ua)
+                     note=values["note"] or None, ip=ip, ua=ua, spam=spam)
             return inq.build_proposal_sent_page(market, email=values["email"],
                                                 front_href=front, about_href=about)
         finally:

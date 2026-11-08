@@ -1713,10 +1713,10 @@ async def market_trial_request(market_id: int, body: TrialRequest, request: Requ
     if not name or not _TRIAL_EMAIL_RE.match(email):
         raise HTTPException(status_code=422,
                             detail="A name and a valid email address are required")
+    ip = _client_ip(request)
     from app.services import market_contact as mc
     spam = mc.spam_reason(honeypot=body.nickname, elapsed_ms=body.elapsed_ms, email=email,
-                          texts=[("name", name), ("title", title)])
-    ip = _client_ip(request)
+                          ip=ip, texts=[("name", name), ("title", title)])
     agent = (request.headers.get("user-agent") or "")[:400]
 
     def _work():
@@ -1808,10 +1808,10 @@ async def market_vendor_request(market_id: int, body: VendorRequest, request: Re
     if not company or not _TRIAL_EMAIL_RE.match(email):
         raise HTTPException(status_code=422,
                             detail="A company name and a valid email address are required")
+    ip = _client_ip(request)
     from app.services import market_contact as mc
     spam = mc.spam_reason(honeypot=body.nickname, elapsed_ms=body.elapsed_ms, email=email,
-                          texts=[("company", company), ("note", note)])
-    ip = _client_ip(request)
+                          ip=ip, texts=[("company", company), ("note", note)])
     agent = (request.headers.get("user-agent") or "")[:400]
 
     def _work():
@@ -1874,10 +1874,10 @@ async def market_contact_request(market_id: int, body: ContactRequest, request: 
     if not name or not mc.EMAIL_RE.match(email):
         raise HTTPException(status_code=422,
                             detail="A name and a valid email address are required")
-    spam = mc.spam_reason(honeypot=body.nickname, elapsed_ms=body.elapsed_ms, email=email,
-                          texts=[("name", name), ("company", body.company),
-                                 ("title", body.title), ("note", body.note)])
     ip = _client_ip(request)
+    spam = mc.spam_reason(honeypot=body.nickname, elapsed_ms=body.elapsed_ms, email=email,
+                          ip=ip, texts=[("name", name), ("company", body.company),
+                                        ("title", body.title), ("note", body.note)])
     agent = request.headers.get("user-agent") or ""
 
     def _work():
@@ -1948,10 +1948,10 @@ async def market_news_tip(market_id: int, body: NewsTip, request: Request):
         raise HTTPException(status_code=422, detail="A link starting with http:// or https:// is required")
     if email and not _TRIAL_EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="That email address does not look right")
+    ip = _client_ip(request)
     from app.services import market_contact as mc
     spam = mc.spam_reason(honeypot=body.nickname, elapsed_ms=body.elapsed_ms, email=email,
-                          texts=[("note", note)])
-    ip = _client_ip(request)
+                          ip=ip, texts=[("note", note)])
     agent = (request.headers.get("user-agent") or "")[:400]
 
     def _work():
