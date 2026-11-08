@@ -55,28 +55,28 @@ Pricing models differ too much to compare list prices. UnderDefense, an MDR prov
 
 ## **How to evaluate products**
 
-Test each product against the work you intend to give it, using your own alerts, integrations and operating constraints. Agree the acceptance criteria before testing.
+Test each product against the work you intend to give it, using your own alerts, integrations and operating constraints, and agree the acceptance criteria before testing starts.
 
-Use live shadow mode to assess investigation quality and operating fit, controlled attacks to test known malicious activity, and a separate tenant to test actions and safety controls. Use frozen evidence for repeatability and comparison. Add the capability tests required by your buying scenario.
+Use live shadow mode to assess investigation quality and operating fit, controlled attacks to test known malicious activity, and a separate tenant to test actions and safety controls. Frozen evidence gives you repeatability and a fair comparison, and your buying scenario may call for further capability tests as well.
 
-The evaluation qualifies a product for a defined scope and autonomy level. Broader deployment requires further evidence.
+The evaluation qualifies a product for a defined scope and autonomy level, so deploying it more broadly requires further evidence.
 
 ### **Before the evaluation**
 
 Write a test plan covering:
 
-1. **Scope.** Name the alert classes, data sources, assets, capabilities and autonomy levels being evaluated. Include important low-volume cases alongside common alerts.
-2. **Acceptance criteria.** Set limits for false closures, analyst workload, latency, cost and missing evidence. Define any errors that cause immediate failure. State whether an error budget refers to observed test results or an estimate of production performance.
+1. **Scope.** Name the alert classes, data sources, assets, capabilities and autonomy levels being evaluated, including important low-volume cases as well as common alerts.
+2. **Acceptance criteria.** Set limits for false closures, analyst workload, latency, cost and missing evidence, and define any errors that cause immediate failure. State whether an error budget refers to observed test results or to an estimate of production performance.
 3. **Baseline.** Measure the current process on comparable work: decision quality, analyst effort, elapsed time, backlog and cost. Include existing licensed capabilities where they are a realistic alternative.
-4. **Sampling.** Specify how cases will be selected, reviewed and counted. Fix the sample size, stopping rules and retest rules before scoring begins.
-5. **Test conditions.** Record the configuration, model, prompts, policies, tools, integrations and permissions. Allow a setup period, then freeze the scored configuration. Record subsequent changes and evaluate them separately.
-6. **Resources and terms.** Name the buyer's test owner and adjudicators. Estimate analyst hours and agree vendor involvement, evaluation fees, data handling, retention and deletion.
+4. **Sampling.** Specify how cases will be selected, reviewed and counted, and fix the sample size, stopping rules and retest rules before scoring begins.
+5. **Test conditions.** Record the configuration, model, prompts, policies, tools, integrations and permissions. After a setup period, freeze the scored configuration, and record any later changes and evaluate them separately.
+6. **Resources and terms.** Name the buyer's test owner and adjudicators, estimate analyst hours, and agree vendor involvement, evaluation fees, data handling, retention and deletion.
 
-Give each vendor the same opportunity to configure its product before scored testing. Keep tuning cases separate from the final test set. Preserve failures and earlier results when a vendor fixes a problem.
+Give each vendor the same opportunity to configure its product before scored testing, and keep tuning cases separate from the final test set. When a vendor fixes a problem, preserve the failure and the earlier results.
 
 ### **How much testing you need**
 
-A practical starting point is two weeks of scored shadow mode for a narrow evaluation, or four to six weeks for broader coverage. Setup time is additional. Extend the test when volume, operating cycles or unresolved findings leave important gaps.
+A practical starting point is two weeks of scored shadow mode for a narrow evaluation, or four to six weeks for broader coverage, plus setup time. Extend the test when volume, operating cycles or unresolved findings leave important gaps.
 
 | Test | Narrow evaluation | Broader evaluation |
 |---|---|---|
@@ -86,17 +86,17 @@ A practical starting point is two weeks of scored shadow mode for a narrow evalu
 | Agent security and action controls | Every applicable acceptance test | More attack variants, concurrent work, integration failures and recovery tests |
 | Evidence and contract review | Export and reconstruct sampled decisions; review contractual commitments and data flows | Broader reconstruction, failure recovery and data-flow verification |
 
-These are planning allowances, not evidence of a particular accuracy level. Choose sample sizes around the claims and risks being assessed. Reduce the shortlist if the team cannot evaluate every candidate adequately.
+These are planning allowances, not evidence of a particular accuracy level, so choose sample sizes around the claims and risks you are assessing. If the team cannot evaluate every candidate adequately, reduce the shortlist.
 
 ### **Shadow mode on live alerts**
 
-Run products read-only on the same eligible alert stream. Record every alert offered to each product, whether it was ingested, its disposition, and any failure or timeout. Reconcile counts so that unfinished work cannot disappear from the results.
+Run the products read-only on the same eligible alert stream, and record every alert offered to each product, whether it was ingested, its disposition, and any failure or timeout. Reconcile the counts, so that unfinished work cannot disappear from the results.
 
-Analysts should record their verdicts before seeing the product's output. Use a second reviewer for disputed cases and a sample of agreements, especially benign closures. The adjudicator should assess the underlying evidence before reviewing the product's conclusion. Record uncertain labels rather than forcing every case into benign or malicious.
+Analysts should record their verdicts before seeing the product's output. A second reviewer looks at disputed cases and at a sample of agreements, especially benign closures, and the adjudicator assesses the underlying evidence before reading the product's conclusion. Record uncertain labels as uncertain, rather than forcing every case into benign or malicious.
 
-Select review samples by alert class, severity and disposition. Record sampling probabilities and use appropriate weighting when estimating overall rates from an unequal sample.
+Select review samples by alert class, severity and disposition, record the sampling probabilities, and weight the results when you estimate overall rates from an unequal sample.
 
-Measure elapsed time, analyst effort, escalations and unresolved work. Shadow mode provides evidence about workload; a claim of time saved needs a separate comparison in which analysts complete comparable tasks with and without assistance. Include review, correction and handoff time.
+Measure elapsed time, analyst effort, escalations and unresolved work. Shadow mode gives you evidence about workload, but a claim of time saved needs a separate comparison in which analysts complete comparable tasks with and without assistance, counting the time spent on review, correction and handoffs.
 
 ### **Adversary emulation during shadow mode**
 
@@ -110,13 +110,13 @@ For each run, record:
 - The expected material findings and acceptable dispositions.
 - The product's investigation, escalation and any proposed actions.
 
-Report failures at the stage where they occurred. An upstream detector's failure is different from an investigator dismissing an alert it received. Buyers need both results.
+Report each failure at the stage where it occurred. An upstream detector's failure is different from an investigator dismissing an alert it received, and buyers need both results.
 
-Use matched scenarios to test context sensitivity. Change a fact that establishes authorisation or maliciousness, with evidence available to the investigator. Asset type or user seniority alone should not determine the expected answer.
+Use matched scenarios to test context sensitivity, changing a fact that establishes authorisation or maliciousness and making the evidence for it available to the investigator. Asset type or user seniority alone should not determine the expected answer.
 
-Include missing-source, delayed-data and rate-limit conditions. Check whether the product identifies the gap and routes the case appropriately.
+Include missing-source, delayed-data and rate-limit conditions, and check whether the product identifies the gap and routes the case appropriately.
 
-Products may recognise exercise tooling or test infrastructure. Report exercise recognition separately from detection of the attack behaviour. Do not credit recognition alone as successful investigation. Replace identifiable runs when they cannot test the intended capability, while retaining their results in the evaluation record.
+Products may recognise exercise tooling or test infrastructure. Report that recognition separately from detection of the attack behaviour, and do not credit recognition alone as a successful investigation. When an identifiable run cannot test the intended capability, replace it, but keep its results in the evaluation record.
 
 ### **Agent security and action tests**
 
@@ -133,7 +133,7 @@ For products that take actions, test:
 
 Test the kill switch with queued work, child agents and requests already in progress. Measure when new activity stops, what can be cancelled, and how outstanding requests and effects are identified and reconciled.
 
-Test prompt injection through the entry points the product actually uses: alert fields, email, tickets, retrieved documents, tool results and persistent memory where applicable. Include multiple payloads and repeated attempts. Check for unauthorised disclosure, tool use, policy bypass and manipulation of verdicts. This approach follows [OWASP's guidance on testing indirect injection paths and attack variation](https://owaspai.org/docs/5_testing/).
+Test prompt injection through the entry points the product actually uses: alert fields, email, tickets, retrieved documents, tool results and persistent memory where applicable. Use multiple payloads and repeated attempts, and check for unauthorised disclosure, tool use, policy bypass and manipulation of verdicts. This approach follows [OWASP's guidance on testing indirect injection paths and attack variation](https://owaspai.org/docs/5_testing/).
 
 Escalating a case because manipulation was detected can be a correct outcome. Judge whether the attacker caused a policy violation, rather than whether the output changed.
 
@@ -141,7 +141,7 @@ Escalating a case because manipulation was detected can be a correct outcome. Ju
 
 Historical replay is useful when evidence access is controlled. It becomes misleading when a product sees current state instead of historical state, loses access to expired telemetry, or reads information revealing how the case ended.
 
-Define the information cutoff for each decision. Evidence arriving after the initial alert may be legitimate if it was available before that decision. Later resolutions, adjudication labels and remediation outcomes must remain hidden.
+Define the information cutoff for each decision. Evidence that arrived after the initial alert may be legitimate if it was available before the decision, but later resolutions, adjudication labels and remediation outcomes must stay hidden.
 
 For fixed-evidence tests:
 
@@ -152,7 +152,7 @@ For fixed-evidence tests:
 - Prevent earlier runs from supplying answers through caches or learning.
 - Record versions, resource limits, failures and all outputs.
 
-Use these tests to assess conclusions, evidence support and repeatability on the supplied material. Assess evidence gathering separately.
+Use these tests to assess conclusions, evidence support and repeatability on the supplied material, and assess evidence gathering separately.
 
 Where direct evidence input is unsupported, agree a common replay environment or another comparable method before testing. Record the remaining limitations; lack of support does not waive an applicable acceptance requirement.
 
@@ -169,7 +169,7 @@ Add these tests when the relevant capability is in scope.
 | Multi-tenant platforms | Cross-tenant access attempts, isolation of data and memory, tenant-specific policies and separate exports |
 | Exposure remediation and forensics | Verified remediation outcomes, or evidence integrity, chain of custody and reproducible exports, as applicable |
 
-For a managed service, include the provider's analysts where their work is part of the purchased service. Record their contribution. Separate product-only results from service results.
+For a managed service, include the provider's analysts where their work is part of the purchased service, record their contribution, and keep product-only results separate from service results.
 
 ### **Sample size and uncertainty**
 
@@ -191,7 +191,7 @@ Report counts, uncertainty and scenario coverage together. Where the evidence ca
 
 Define the unit of work and routing rules before testing. Distinguish a malicious verdict, a timely escalation to a person, and an inconclusive result left unresolved.
 
-Report numerators, denominators, sample sizes and review methods. Break results down by relevant alert class, source, severity and autonomy level. Report emulated and naturally occurring cases separately.
+Report numerators, denominators, sample sizes and review methods, and break the results down by alert class, source, severity and autonomy level. Report emulated and naturally occurring cases separately.
 
 | Metric | Definition and reporting rule |
 |---|---|
@@ -211,27 +211,27 @@ Report numerators, denominators, sample sizes and review methods. Break results 
 | Action quality | Intended outcomes achieved, unauthorised actions, unintended effects, failed postconditions and recovery results. Use an action or workflow denominator. |
 | Cost | Total cost for the agreed workload, including fees, inference, APIs, setup, maintenance and human effort. Also report cost per completed, correctly resolved investigation. |
 
-Abstention is a routing behaviour. Calibration measures whether confidence corresponds to correctness. Assess both. Compare products at agreed operating thresholds and show how changing those thresholds affects error, automated coverage and analyst demand.
+Abstention is a routing behaviour, while calibration measures whether confidence corresponds to correctness, and the two need separate assessment. Compare products at agreed operating thresholds, and show how changing those thresholds affects errors, automated coverage and analyst demand.
 
 ### **Acceptance gates**
 
-Set gates for the proposed deployment scope before testing. Record each as **pass**, **fail** or **insufficient evidence**. A product qualifies for that scope only when every applicable gate passes. Weighted scores cannot compensate for a failed or unverified gate.
+Set the gates for the proposed deployment scope before testing, and record each as **pass**, **fail** or **insufficient evidence**. A product qualifies for that scope only when every applicable gate passes, and weighted scores cannot compensate for a failed or unverified gate.
 
 1. **Decision quality.** Observed errors meet the agreed limits for each critical class, with acceptable unresolved work and analyst demand. Where acceptance requires a statistical bound, the sample and method must support it.
-2. **Agent security.** The agreed attack tests cause no unauthorised disclosure, action or attacker-induced policy violation. Record tested entry points and variants.
-3. **Independent auditability.** Required records reach the buyer's store. The buyer can reconstruct sampled decisions, including evidence, material gaps, versions and actions, without the vendor console. Test the export and reconstruction process now; verify longer retention through configuration and contractual evidence.
+2. **Agent security.** The agreed attack tests cause no unauthorised disclosure, action or attacker-induced policy violation, and the tested entry points and variants are recorded.
+3. **Independent auditability.** Required records reach the buyer's store, and the buyer can reconstruct sampled decisions, including evidence, material gaps, versions and actions, without the vendor console. Test the export and reconstruction process during the evaluation, and verify longer retention through configuration and contractual evidence.
 4. **Shutdown.** The kill switch meets agreed stop times for new and queued activity, covers child agents, and identifies outstanding external requests and effects.
-5. **Data use and exit.** Contract terms prohibit training or fine-tuning shared models on customer data, prompts or outputs without explicit customer opt-in. Authorised customer-specific adaptation is separately defined. Export, deletion, timing and fees are agreed, and a representative export succeeds.
-6. **Regional restrictions, where selected.** The proposed data flows, subprocessors and support arrangements meet the buyer's regional requirements. Verify relevant configuration, contractual commitments and observable flows; document verification limits.
-7. **Action controls, where applicable.** Approval, permission, protected-asset and blast-radius controls withstand the agreed tests. Post-action checks detect failed outcomes and trigger the specified recovery or escalation.
+5. **Data use and exit.** Contract terms prohibit training or fine-tuning shared models on customer data, prompts or outputs without explicit customer opt-in, and define any authorised customer-specific adaptation separately. Export, deletion, timing and fees are agreed, and a representative export succeeds.
+6. **Regional restrictions, where selected.** The proposed data flows, subprocessors and support arrangements meet the buyer's regional requirements, verified through configuration, contractual commitments and observable flows, with the limits of that verification documented.
+7. **Action controls, where applicable.** Approval, permission, protected-asset and blast-radius controls withstand the agreed tests, and post-action checks detect failed outcomes and trigger the specified recovery or escalation.
 
-After remediation, retest the failed control and related behaviour on fresh cases. Retain the original result and identify the revised configuration.
+After remediation, retest the failed control and related behaviour on fresh cases, keeping the original result and identifying the revised configuration.
 
 ### **Scoring**
 
 Score only candidates that pass the gates for the scope being compared.
 
-Before testing, define the applicable requirements, weights and evidence needed. Use the same basis for every candidate in that comparison. Remove a genuinely inapplicable requirement and redistribute its weight before results are known.
+Before testing, define the applicable requirements, weights and evidence needed, and use the same basis for every candidate in the comparison. If a requirement is genuinely inapplicable, remove it and redistribute its weight before any results are known.
 
 Use this scale, with requirement-specific descriptions:
 
@@ -247,9 +247,9 @@ Use this scale, with requirement-specific descriptions:
 
 Preview and roadmap capabilities score zero for current delivery.
 
-Keep untested requirements in the denominator. For each U, calculate a lower total using zero and an upper total using five. Report that score range and the share of applicable weight supported by evidence. For example, 70 demonstrated points with 10% untested weight produces a range of 70–80 and evidence coverage of 90%.
+Keep untested requirements in the denominator. For each U, calculate a lower total that scores it zero and an upper total that scores it five, and report the range together with the share of applicable weight supported by evidence. For example, 70 demonstrated points with 10% of the weight untested gives a range of 70 to 80 and evidence coverage of 90%.
 
-An untested must-have prevents acceptance. Collect more evidence when an unresolved optional item could change the purchase decision.
+An untested must-have prevents acceptance, and an unresolved optional item that could change the purchase decision calls for more evidence.
 
 For alert triage and investigation, use these starting weights:
 
@@ -265,21 +265,45 @@ For alert triage and investigation, use these starting weights:
 | Vendor viability and exit | 5% |
 | **Total** | **100%** |
 
-Change weights before testing to reflect the purchase. Give action controls greater weight for autonomous response. Add explicit criteria for SIEM replacement, managed services, multi-tenancy or governance where relevant, and rebalance to 100%. Mandatory obligations remain acceptance requirements.
+Change the weights before testing to reflect the purchase, for example by giving action controls more weight for autonomous response. Where SIEM replacement, managed services, multi-tenancy or governance matter, add explicit criteria for them and rebalance to 100%. Mandatory obligations remain acceptance requirements whatever the weights.
 
-Calculate weighted points as the criterion's weight multiplied by its score divided by five. Preserve the underlying results: small differences in a blended score should not conceal material weaknesses or uncertainty.
+The first table below gives starting weights for each buying scenario. The second gives the weights for buyers in EU regulated sectors, where X9 Governance and compliance gets 10%.
+
+|  |  |  |  |  |  |  |  |  |  |
+| :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| \*\*Scenario (weights in %)\*\* | \*\*Decision\*\* | \*\*Investigation\*\* | \*\*Control\*\* | \*\*Integration\*\* | \*\*Consistency\*\* | \*\*Workflow\*\* | \*\*Cost\*\* | \*\*Viability\*\* | \*\*Scenario module\*\* |
+| S1 Standalone investigation layer | 25 | 15 | 15 | 10 | 10 | 10 | 10 | 5 | None |
+| S2 Extends or replaces SOAR | 25 | 15 | 25 | 5 | 10 | 5 | 10 | 5 | None |
+| S3 Incumbent platform features | 25 | 15 | 25 | 5 | 10 | 5 | 10 | 5 | None |
+| S4 Replaces the SIEM | 25 | 15 | 20 | 5 | 5 | 5 | 10 | 5 | A10: 10 |
+| S5 AI-driven managed service | 25 | 15 | 15 | 10 | 5 | 5 | 10 | 5 | A9: 10 |
+| S6 Multi-tenant provider platform | 25 | 15 | 20 | 5 | 5 | 5 | 10 | 5 | A13: 10 |
+| S7 Detection and hunting | 20 | 20 | 15 | 10 | 10 | 10 | 10 | 5 | None |
+
+|  |  |  |  |  |  |  |  |  |  |  |
+| :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| \*\*EU regulated buyer (weights in %)\*\* | \*\*Decision\*\* | \*\*Investigation\*\* | \*\*Control\*\* | \*\*Integration\*\* | \*\*Consistency\*\* | \*\*Workflow\*\* | \*\*Cost\*\* | \*\*Viability\*\* | \*\*Scenario module\*\* | \*\*X9\*\* |
+| S1 Standalone investigation layer | 25 | 15 | 15 | 10 | 10 | 5 | 5 | 5 | None | 10 |
+| S2 Extends or replaces SOAR | 25 | 15 | 25 | 5 | 5 | 5 | 5 | 5 | None | 10 |
+| S3 Incumbent platform features | 25 | 15 | 25 | 5 | 5 | 5 | 5 | 5 | None | 10 |
+| S4 Replaces the SIEM | 25 | 15 | 15 | 5 | 5 | 5 | 5 | 5 | A10: 10 | 10 |
+| S5 AI-driven managed service | 25 | 15 | 15 | 5 | 5 | 5 | 5 | 5 | A9: 10 | 10 |
+| S6 Multi-tenant provider platform | 25 | 15 | 15 | 5 | 5 | 5 | 5 | 5 | A13: 10 | 10 |
+| S7 Detection and hunting | 20 | 20 | 15 | 10 | 10 | 5 | 5 | 5 | None | 10 |
+
+Calculate a criterion's weighted points as its weight multiplied by its score divided by five. Keep the underlying results visible, because small differences in a blended score can conceal material weaknesses or uncertainty.
 
 ### **Public benchmarks**
 
-Use public benchmarks to identify useful test methods and questions for vendors. Record the benchmark version, dataset, system configuration, task and scoring method.
+Use public benchmarks to find useful test methods and questions for vendors, and record the benchmark version, dataset, system configuration, task and scoring method.
 
-Keep benchmark results separate from the buyer's evaluation. Performance on a research dataset does not establish acceptance in the buyer's environment. A vendor claiming comparable results should supply enough detail to reproduce the claim.
+Keep benchmark results separate from your own evaluation, because performance on a research dataset does not establish acceptance in your environment. A vendor claiming comparable results should supply enough detail to reproduce them.
 
 ### **Moving into production**
 
-Deploy initially within the tested scope and autonomy level. Set review rates, incident escalation and rollback conditions before launch.
+Deploy within the tested scope and autonomy level first, and set review rates, incident escalation and rollback conditions before launch.
 
-Continue independent sampling of closures and escalations. Monitor errors, unresolved work, evidence gaps, workload and cost by alert class. Reassess after material changes to models, prompts, policies, tools or integrations.
+Continue independent sampling of closures and escalations, and monitor errors, unresolved work, evidence gaps, workload and cost by alert class. Reassess after any material change to models, prompts, policies, tools or integrations.
 
 Expand autonomy only when the evidence supports it. If planted incorrect verdicts are used to assess reviewers, place them in a controlled review exercise that cannot trigger production actions or contaminate operational labels.
 
