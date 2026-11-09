@@ -308,6 +308,18 @@ week and must not appear in yours:
   a human; anything outside the rules still waits for one." Words like
   "leverage", "seamless", "empower", "robust", "comprehensive", "enable",
   "ensure", "end-to-end" and "defined limits" never appear.
+- Every sentence parses on first reading: one subject, one main verb, and
+  lists of like items only. Never put question clauses ("who owns each
+  one", "what it can reach") inside a comma list of nouns, and every "it"
+  or "they" has exactly one thing it can refer to. Bad: "launched a 7 day
+  AI use inventory that lists the AI apps, agents and tools running in a
+  company's estate, who owns each one, what it can reach and which
+  actions run without an approval step." Good: "now offers a seven-day
+  inventory of the AI tools and agents running in a company. For each one
+  it names the business owner, the systems it can reach and the actions
+  it takes with no human approval." Two short sentences beat one long
+  one; the three-sentence limit counts them, so choose fewer developments
+  rather than cram.
 - For a partnership or integration, say what the partner is if the text
   says (a data platform, a cloud security vendor) and what the two now do
   together. For funding, give the amount and the investor when the text
