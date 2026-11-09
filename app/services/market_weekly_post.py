@@ -367,59 +367,70 @@ def _names_in(text_: str, vendor: str) -> bool:
 
 
 def _vendor_check(unit: str, item: Dict[str, Any], cited: Dict[str, Any], vendors: set,
-                  incumbents: set) -> Optional[str]:
-    """The tracked vendor a development is about, or None with the reason
-    logged. Checked on the whole unit (one or two sentences), not sentence
+                  incumbents: set) -> Tuple[Optional[str], Optional[str]]:
+    """The tracked vendor a development is about, or None and the reason. Checked on the whole unit (one or two sentences), not sentence
     by sentence: the second sentence may start with "It". The unit must
     start with a tracked vendor's name, every tracked vendor it names must
     be one its source names, and at least one of them is not a large
     incumbent."""
     named = sorted(_named_loosely(unit, vendors), key=lambda v: _alias_pos(unit, v))
     if not named:
-        logger.info("weekly post: dropped, names no tracked vendor: %s", unit[:110])
-        return None
+        return None, "names no tracked vendor"
     seen = f"{item.get('vendor') or ''} {cited.get('title') or ''} {item.get('body') or ''}"
     stray = [v for v in named if not _names_in(seen, v)]
     if stray:
-        logger.info("weekly post: dropped, names a vendor its source does not (%s): %s",
-                    ", ".join(stray), unit[:110])
-        return None
+        return None, f"names a vendor its source does not: {', '.join(stray)}"
     if not any(pat.match(unit) for v in named for pat in _alias_patterns(v)):
-        logger.info("weekly post: dropped, does not start with the vendor: %s", unit[:110])
-        return None
+        return None, "does not start with the vendor"
     if all(v in incumbents for v in named):
-        logger.info("weekly post: dropped, large incumbent only: %s", unit[:110])
-        return None
-    return named[0]
+        return None, "large incumbent only"
+    return named[0], None
 
 
 def assemble(kept: List[Dict[str, Any]], citation_index: Dict[str, Any],
-             vendors: set, incumbents: set = frozenset()) -> List[Dict[str, Any]]:
-    """The bullets from the kept developments. Code checks each unit
-    (length, banned words, citation, _vendor_check), keeps one development
-    per vendor and kind (the most confident, so a launch two posts
-    announced appears once), takes the PER_KIND most confident per kind,
-    and joins them in kind order."""
+             vendors: set, incumbents: set = frozenset()
+             ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """The bullets from the kept developments, and the developments the
+    checks left out, each with its reason, for the editors' mail. Code
+    checks each unit (length, banned words, citation, _vendor_check), keeps
+    one development per vendor and kind (the most confident, so a launch
+    two posts announced appears once), takes the PER_KIND most confident
+    per kind within BULLET_WORDS, and joins them in kind order. What the
+    model wrote and the checks refused is a paste away from the post if the
+    editors disagree with the check."""
     best: Dict[Tuple[int, str], Dict[str, Any]] = {}
+    dropped: List[Dict[str, Any]] = []
+
+    def drop(k: Dict[str, Any], reason: str) -> None:
+        logger.info("weekly post: dropped, %s: %s", reason, k["sentence"][:100])
+        dropped.append({"vendor": k["item"].get("vendor") or "", "kind": k["kind"],
+                        "reason": reason, "sentence": k["sentence"],
+                        "title": k["item"].get("title"), "uri": k["item"].get("uri")})
+
     for k in kept:
         unit = k["sentence"]
         if len(unit.split()) > MAX_WORDS:
-            logger.info("weekly post: dropped, over %d words: %s", MAX_WORDS, unit[:100])
+            drop(k, f"over {MAX_WORDS} words")
             continue
         if _BANNED.search(unit):
-            logger.info("weekly post: dropped, banned word: %s", unit[:100])
+            drop(k, "banned word")
             continue
         cite_id = k["item"].get("cite_id")
         cited = citation_index.get(cite_id)
         if not cited:
+            drop(k, "no citation")
             continue
-        vendor = _vendor_check(unit, k["item"], cited, vendors, incumbents)
+        vendor, reason = _vendor_check(unit, k["item"], cited, vendors, incumbents)
         if not vendor:
+            drop(k, reason or "vendor check")
             continue
         key = (KIND_NUM[k["kind"]], vendor)
+        if key in best:
+            loser = k if k["confidence"] <= best[key]["confidence"] else best[key]["kept"]
+            drop(loser, f"same development as another {k['kind']} item for {vendor}")
         if key not in best or k["confidence"] > best[key]["confidence"]:
             best[key] = {"text": unit, "confidence": k["confidence"], "kind": KIND_NUM[k["kind"]],
-                         "vendor": vendor, "sources": [dict(cited, id=cite_id)]}
+                         "vendor": vendor, "sources": [dict(cited, id=cite_id)], "kept": k}
     by_kind: Dict[int, List[Dict[str, Any]]] = {}
     for b in best.values():
         by_kind.setdefault(b["kind"], []).append(b)
@@ -428,15 +439,20 @@ def assemble(kept: List[Dict[str, Any]], citation_index: Dict[str, Any],
         picked, words = [], 0
         for b in sorted(by_kind[kind], key=lambda x: -x["confidence"]):
             n = len(b["text"].split())
+            if len(picked) >= PER_KIND:
+                drop(b["kept"], f"bullet already has {PER_KIND} developments")
+                continue
             if picked and words + n > BULLET_WORDS:
+                drop(b["kept"], f"bullet would pass {BULLET_WORDS} words")
                 continue
             picked.append(b)
             words += n
-            if len(picked) >= PER_KIND:
-                break
         out.append({"text": " ".join(b["text"] for b in picked),
                     "sources": [s for b in picked for s in b["sources"]], "kind": kind})
-    return out[:MAX_BULLETS]
+    for extra in out[MAX_BULLETS:]:
+        for b in by_kind[extra["kind"]]:
+            drop(b["kept"], f"more than {MAX_BULLETS} bullets")
+    return out[:MAX_BULLETS], dropped
 
 
 def _sentences(text_: str) -> List[str]:
@@ -635,6 +651,7 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     model = POST_MODEL or default_model("standard")
     items = facts["announcements"][:MAX_FACTS] + facts["coverage"][:MAX_FACTS]
     bullets: List[Dict[str, Any]] = []
+    dropped: List[Dict[str, Any]] = []
     summary = None
     if items:
         system = build_prompt(market, span, facts, incumbents, prior)
@@ -653,7 +670,7 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
                 kept.append(k)
         logger.info("weekly post: %d items in %d batches, %d kept by the model",
                     len(items), (len(items) + BATCH_SIZE - 1) // BATCH_SIZE, len(kept))
-        bullets = assemble(kept, facts["citation_index"], vendors, incumbents)
+        bullets, dropped = assemble(kept, facts["citation_index"], vendors, incumbents)
 
     lines = [f"{market['name']}, last week:"]
     lines += [f"  - {b['text']}" for b in bullets]
@@ -665,7 +682,7 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
         lines.append("")
         lines.append(f"Tracking {registry} vendors based on scale and momentum.")
     return {"content": "\n".join(lines), "bullets": bullets, "summary": summary,
-            "open_roles": open_roles, "model": model, "span": span,
+            "dropped": dropped, "open_roles": open_roles, "model": model, "span": span,
             "week_start": week_start}
 
 
@@ -718,11 +735,21 @@ def mail(market: Dict[str, Any], post: Dict[str, Any]) -> bool:
             "The movers, open roles and vendor count lines are written from the "
             "data; the other bullets were written by an AI model from the facts "
             "listed under the post.")
+    drop_lines, drop_html = [], []
+    for d in post.get("dropped") or []:
+        who = d.get("vendor") or (d.get("title") or "")[:60]
+        drop_lines.append(f"- {who} ({d['kind']}; left out: {d['reason']})\n  {d['sentence']}\n  {d.get('uri')}")
+        drop_html.append(f"<li><strong>{_esc(who)}</strong> ({_esc(d['kind'])}; left out: {_esc(d['reason'])})"
+                         f"<br>{_esc(d['sentence'])}<br><a href=\"{_esc(d.get('uri'))}\">{_esc(d.get('uri'))}</a></li>")
+    drop_note = ("Written by the model, left out by the checks. Paste one in if the check is wrong."
+                 if drop_lines else "")
     text_body = (note + "\n\n---\n\n" + post["content"] + "\n\n---\nSources, for checking. Not part of the post.\n\n"
-                 + "\n".join(src_lines))
+                 + "\n".join(src_lines)
+                 + (f"\n\n---\n{drop_note}\n\n" + "\n".join(drop_lines) if drop_lines else ""))
     html_body = (f"<p>{_esc(note)}</p><hr><pre style=\"white-space:pre-wrap;"
                  f"font-family:inherit\">{_esc(post['content'])}</pre><hr>"
-                 "<h3>Sources, for checking. Not part of the post.</h3>" + "".join(src_html))
+                 "<h3>Sources, for checking. Not part of the post.</h3>" + "".join(src_html)
+                 + (f"<hr><h3>{_esc(drop_note)}</h3><ul>" + "".join(drop_html) + "</ul>" if drop_html else ""))
     subject = f"LinkedIn post: {market['name']}, week of {post['span']}"
     return svc.send_email(to, subject, html_body, text_body, ai_generated=True)
 
