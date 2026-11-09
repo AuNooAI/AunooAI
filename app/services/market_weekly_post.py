@@ -298,6 +298,16 @@ week and must not appear in yours:
   text under each first line; the first line is only the hook. A
   development you cannot name and explain from the text is left out;
   never write "a named feature", "a new way to" or "a recent report".
+- Write the way a person tells a colleague what a vendor shipped: short
+  words, concrete verbs, what happens for the security team. Do not reuse
+  the vendor's own abstractions; translate them. Bad: "launched Agentic
+  Approvals, where separate approver agents evaluate a sensitive action
+  against stated requirements and evidence before it runs, within defined
+  limits." Good: "launched Agentic Approvals, which lets an AI agent sign
+  off routine actions that other agents ask for, so they do not queue for
+  a human; anything outside the rules still waits for one." Words like
+  "leverage", "seamless", "empower", "robust", "comprehensive", "enable",
+  "ensure", "end-to-end" and "defined limits" never appear.
 - For a partnership or integration, say what the partner is if the text
   says (a data platform, a cloud security vendor) and what the two now do
   together. For funding, give the amount and the investor when the text
