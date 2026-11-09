@@ -42,6 +42,13 @@ MAX_SENTENCES = 3
 # posts; the noise among them (job ads for one person, event photos) is the
 # model's to skip, but the list has to stay readable.
 MAX_FACTS = 80
+# Characters of each vendor post's own text shown under its first line. The
+# first line alone is a hook ("Keep the hunt running as new activity appears",
+# "Twine Security was mentioned in a recent Gartner report!"), and on 9 Nov
+# 2026 the model, told to use only the facts, wrote exactly that: "a named
+# feature", "a recent Gartner report". The feature's name (Continuous Hunt
+# Watching) and the report's title were in the post body all along.
+BODY_CHARS = 400
 
 # The publisher's own post of 2 October 2026, trimmed to the bullets. Given
 # to the model for shape and register only; its facts are from another week.
@@ -187,15 +194,38 @@ def _vendor_names(conn, market_id: int) -> set:
     """), {"m": market_id}).fetchall() if r[0]}
 
 
-def _facts_block(facts: Dict[str, Any], incumbents: set) -> str:
+def _bodies(conn, facts: Dict[str, Any]) -> Dict[str, str]:
+    """The text of each vendor post shown to the model, by uri, cut to
+    BODY_CHARS at a word boundary. The briefing's facts carry titles only."""
+    uris = [a["uri"] for a in facts["announcements"][:MAX_FACTS]]
+    if not uris:
+        return {}
+    rows = conn.execute(text(
+        "SELECT uri, summary FROM articles WHERE uri = ANY(:u)"), {"u": uris}).all()
+    out = {}
+    for uri, body in rows:
+        body = re.sub(r"\s+", " ", body or "").strip()
+        if len(body) > BODY_CHARS:
+            body = body[:BODY_CHARS].rsplit(" ", 1)[0] + " ..."
+        if body:
+            out[uri] = body
+    return out
+
+
+def _facts_block(facts: Dict[str, Any], incumbents: set,
+                 bodies: Optional[Dict[str, str]] = None) -> str:
     from app.services.market_briefing import source_label
 
-    lines = ["VENDOR POSTS (each is the vendor's own claim about itself):"]
+    bodies = bodies or {}
+    lines = ["VENDOR POSTS (each is the vendor's own claim about itself; the",
+             "first line, then the post's text):"]
     for a in facts["announcements"][:MAX_FACTS]:
         tag = " (large incumbent)" if a["vendor"] in incumbents else ""
         lines.append(f"[{a['cite_id']}] {(a.get('publication_date') or '')[:10]} "
                      f"{a['vendor']}{tag} ({a.get('kind')}): {a['title']}"
                      + (f" | {a['reason']}" if a.get("reason") else ""))
+        if bodies.get(a["uri"]):
+            lines.append(f"      Post text: {bodies[a['uri']]}")
     lines.append("\nTHIRD-PARTY COVERAGE:")
     for c in facts["coverage"][:MAX_FACTS]:
         lines.append(f"[{c['cite_id']}] {(c.get('publication_date') or '')[:10]} "
@@ -223,7 +253,8 @@ def _published_block(prior: List[Dict[str, Any]]) -> str:
 
 
 def build_prompt(market: Dict[str, Any], span: str, facts: Dict[str, Any],
-                 incumbents: set, prior: Optional[List[Dict[str, Any]]] = None) -> str:
+                 incumbents: set, prior: Optional[List[Dict[str, Any]]] = None,
+                 bodies: Optional[Dict[str, str]] = None) -> str:
     published = _published_block(prior or [])
     return f"""Write the bullets for this week's LinkedIn post about {market['name']}, covering {span}.
 
@@ -254,6 +285,12 @@ week and must not appear in yours:
 - Each bullet names the vendor and the concrete thing: the product, the
   partner, the report. One to three short sentences. Pick the most
   significant developments; the post is short, so leave the minor ones out.
+- A vendor post's first line is its hook. Take the name of the product or
+  feature, the partner, or the report's title from the post text under it,
+  and say in a few plain words what the thing does. A development you
+  cannot name (no product name, no partner, no report title in the text)
+  is left out; never write "a named feature", "a new way to" or "a recent
+  report".
 - Write about the specialist vendors. Leave out the large incumbents (marked
   below) unless a specialist is part of the development, such as a
   specialist joining an incumbent's marketplace.
@@ -274,7 +311,7 @@ week and must not appear in yours:
 - Output only the bullets.
 
 FACTS:
-{_facts_block(facts, incumbents)}
+{_facts_block(facts, incumbents, bodies)}
 """
 
 
@@ -467,6 +504,7 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     hiring, open_roles = hiring_line(conn, market["id"], previous)
     movers = movers_line(market, mc.chart(conn, market["id"]))
     registry = (facts.get("registry") or {}).get("watching")
+    bodies = _bodies(conn, facts)
     conn.commit()  # the model call below can outlast an idle transaction
 
     from app.model_tiers import default_model
@@ -478,7 +516,7 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
             {"role": "system",
              "content": "You write short factual LinkedIn posts from supplied "
                         "evidence. You never add a fact that is not in the evidence."},
-            {"role": "user", "content": build_prompt(market, span, facts, incumbents, prior)},
+            {"role": "user", "content": build_prompt(market, span, facts, incumbents, prior, bodies)},
         ]
         content = await _generate_report_with_retry(
             LiteLLMModel.get_instance(model), messages,
