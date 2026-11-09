@@ -76,6 +76,8 @@ Oliver pointed at his 4 November Google Doc and asked for "Existing templates an
 
 Oliver then caught "A product passes on what the buyer saw it do, not on what the vendor wrote" in the Overview as slop: a "not X, Y" antithesis I had written in the morning's rewrite. A grep for ", not ", "rather than" and "not because" in the prose and rows found six: that bullet, the "Gates come first" bullet, the Gartner cell in the questions table, the builder's vendor-listing note, the A5 module note and row A6.04. All six rewritten as statements; A6.04 also changed in the Buddy bank, builder rebuilt, service restarted with 0 connections (cf `a4a6831`).
 
+A full read of the page as a reader followed (cf `d43b867`): 16 more fixes, among them the date line (revised 9 November), two fragment cells in the metrics table ("Observed correctness among cases assigned similar confidence"), gate 4's wording, the A1, A6, X1, X2 and X8 module notes, and the DEMO evidence label, which lost its "rather than the buyer's" tail on the page and in the Buddy bank. Builder rebuilt, service restarted with 0 connections, 216 rows unchanged.
+
 ### Verification
 - Requirement rows: 216 before and after every step (`grep -cE '^\| (C0|A[0-9]+|X[0-9]+|K1|E1)\.'`).
 - After the swap, a diff of requirement rows and gate lines against the previous draft showed only the A1.02 change; a diff of the other tables (separators normalised) showed only the new criterion table and the DEMO wording.
