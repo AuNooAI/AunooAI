@@ -42,21 +42,24 @@ MAX_SENTENCES = 3
 # posts; the noise among them (job ads for one person, event photos) is the
 # model's to skip, but the list has to stay readable.
 MAX_FACTS = 80
-# Characters of each vendor post's own text shown under its first line. The
-# first line alone is a hook ("Keep the hunt running as new activity appears",
-# "Twine Security was mentioned in a recent Gartner report!"), and on 9 Nov
-# 2026 the model, told to use only the facts, wrote exactly that: "a named
-# feature", "a recent Gartner report". The feature's name (Continuous Hunt
-# Watching) and the report's title were in the post body all along.
-BODY_CHARS = 600
-
-# The publisher's own post of 2 October 2026, trimmed to the bullets. Given
-# to the model for shape and register only; its facts are from another week.
-EXAMPLE = """- Strike48 launched an on-premises agentic SOC appliance that can run fully air-gapped, with local inference. AiStrike launched AiStrike for Insider Threat. Spectrum Security launched Detection Health, which checks every detection rule against the live environment, then generates and applies fixes with a human in the loop.
-- Nebulock open-sourced its GATES Method, a framework for deciding when a threat hunt should become a detection.
-- Exaforce signed KDDI America and KDDI Europe to reach multinational companies across the US and EMEA, with KDDI Corporation adding managed services. At GISEC, Aquila I signed Ampcus Cyber as a global MSSP partner and Virus Rescuers for the Middle East.
-- BlinkOps connected its agentic security operations to Microsoft Sentinel Data Lake.
-- Tuskira says it is named in Gartner's 2026 Emerging Tech Impact Radar for preemptive cybersecurity, the report that also lists Kai Security and Backline AI as Sample Vendors."""
+# The Observer agents' shape (app/routes/vector_routes.py,
+# run_signal_instructions): every post goes to the model in full, in batches,
+# and the model returns one JSON object per post it keeps, carrying the post's
+# URI. Code maps the URI back to the batch, checks the sentence names its
+# vendor, and assembles the bullets. Until 9 Nov 2026 one call got a first
+# line per post and wrote five bullets from them: "launched a named feature
+# that keeps the hunt running" was the result. The Observers, fed title plus
+# full text, never wrote like that.
+BATCH_SIZE = 15
+BODY_CHARS = 1500
+MIN_CONFIDENCE = 0.6
+PER_KIND = 3          # developments per bullet
+MAX_WORDS = 45        # per development, one or two sentences
+BULLET_WORDS = 90     # a bullet stops taking developments past this
+KIND_NUM = {"launch": 1, "open_source": 2, "partnership": 3, "funding": 4, "analyst": 5}
+_BANNED = re.compile(r"\b(leverag\w*|seamless\w*|empower\w*|robust|comprehensive|end-to-end|"
+                     r"cutting-edge|next-generation|holistic|defined limits|named feature|"
+                     r"recent report|a new way to)\b", re.I)
 
 _CITE = re.compile(r"\[([AC]\d+)\]")
 
@@ -194,42 +197,46 @@ def _vendor_names(conn, market_id: int) -> set:
     """), {"m": market_id}).fetchall() if r[0]}
 
 
-def _bodies(conn, facts: Dict[str, Any]) -> Dict[str, str]:
-    """The text of each vendor post shown to the model, by uri, cut to
-    BODY_CHARS at a word boundary. The briefing's facts carry titles only."""
-    uris = [a["uri"] for a in facts["announcements"][:MAX_FACTS]]
+def _bodies(conn, market_id: int, facts: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Per uri: the post's text and the review pass's headline and summary
+    (market_post_review), for every item shown to the model."""
+    uris = ([a["uri"] for a in facts["announcements"][:MAX_FACTS]]
+            + [c["uri"] for c in facts["coverage"][:MAX_FACTS]])
     if not uris:
         return {}
-    rows = conn.execute(text(
-        "SELECT uri, summary FROM articles WHERE uri = ANY(:u)"), {"u": uris}).all()
-    out = {}
-    for uri, body in rows:
-        body = re.sub(r"\s+", " ", body or "").strip()
-        if len(body) > BODY_CHARS:
-            body = body[:BODY_CHARS].rsplit(" ", 1)[0] + " ..."
-        if body:
-            out[uri] = body
-    return out
+    rows = conn.execute(text("""
+        SELECT a.uri, a.summary, ma.review_headline, ma.review_summary
+        FROM articles a
+        LEFT JOIN bw_market_articles ma ON ma.article_uri = a.uri AND ma.market_id = :m
+        WHERE a.uri = ANY(:u)
+    """), {"u": uris, "m": market_id}).mappings().all()
+    return {r["uri"]: dict(r) for r in rows}
 
 
-def _facts_block(facts: Dict[str, Any], incumbents: set,
-                 bodies: Optional[Dict[str, str]] = None) -> str:
+def _post_block(n: int, item: Dict[str, Any], extra: Dict[str, Any], incumbents: set) -> str:
+    """One post as the Observer agents format an article: every field we
+    hold, the text last."""
     from app.services.market_briefing import source_label
 
-    bodies = bodies or {}
-    lines = ["VENDOR POSTS (each is the vendor's own claim about itself; the",
-             "first line, then the post's text):"]
-    for a in facts["announcements"][:MAX_FACTS]:
-        tag = " (large incumbent)" if a["vendor"] in incumbents else ""
-        lines.append(f"[{a['cite_id']}] {(a.get('publication_date') or '')[:10]} "
-                     f"{a['vendor']}{tag} ({a.get('kind')}): {a['title']}"
-                     + (f" | {a['reason']}" if a.get("reason") else ""))
-        if bodies.get(a["uri"]):
-            lines.append(f"      Post text: {bodies[a['uri']]}")
-    lines.append("\nTHIRD-PARTY COVERAGE:")
-    for c in facts["coverage"][:MAX_FACTS]:
-        lines.append(f"[{c['cite_id']}] {(c.get('publication_date') or '')[:10]} "
-                     f"{source_label(c.get('news_source')) or 'unknown'}: {c['title']}")
+    body = re.sub(r"\s+", " ", extra.get("summary") or "").strip()
+    if len(body) > BODY_CHARS:
+        body = body[:BODY_CHARS].rsplit(" ", 1)[0] + " ..."
+    lines = [f"Post {n}:", f"URI: {item['uri']}",
+             f"Date: {(item.get('publication_date') or '')[:10]}"]
+    if item.get("vendor"):
+        tag = " (large incumbent)" if item["vendor"] in incumbents else ""
+        lines.append(f"Vendor: {item['vendor']}{tag}")
+    else:
+        lines.append(f"Source: {source_label(item.get('news_source')) or 'unknown'}")
+    if item.get("kind"):
+        lines.append(f"Kind (from review): {item['kind']}")
+    if extra.get("review_headline"):
+        lines.append(f"Review headline: {extra['review_headline']}")
+    if extra.get("review_summary"):
+        lines.append(f"Review summary: {extra['review_summary']}")
+    lines.append(f"Title: {item['title']}")
+    if body:
+        lines.append(f"Text: {body}")
     return "\n".join(lines)
 
 
@@ -253,99 +260,183 @@ def _published_block(prior: List[Dict[str, Any]]) -> str:
 
 
 def build_prompt(market: Dict[str, Any], span: str, facts: Dict[str, Any],
-                 incumbents: set, prior: Optional[List[Dict[str, Any]]] = None,
-                 bodies: Optional[Dict[str, str]] = None) -> str:
+                 incumbents: set, prior: Optional[List[Dict[str, Any]]] = None) -> str:
+    """The system prompt: the Observer agents' instruction shape, with the
+    post's readers and kinds. The posts themselves go in the user message,
+    one batch at a time (_post_block)."""
     published = _published_block(prior or [])
-    return f"""Write the bullets for this week's LinkedIn post about {market['name']}, covering {span}.
+    return f"""You are a news-monitoring analyst writing the weekly LinkedIn post about {market['name']}, covering {span}. The readers are CISOs and senior security decision makers: buyers who do not follow these vendors and have never heard of their products.
 
-The post says WHAT the vendors did. It does not explain why, rank them,
-predict anything or give advice.
+Each post below is a vendor's own LinkedIn post or a trade-press article, with its URI, date, vendor or source, the review pass's headline and summary where it wrote one, the title, and the text. Use ALL of these fields. The Text is what the vendor actually said; the Title is only its opening line.
 
-Here is last week's post, for shape and tone only. Its facts are from another
-week and must not appear in yours:
+For EACH post that reports a development of one of these kinds, return a separate JSON object:
+{{
+    "post": the post's number from the input, as an integer,
+    "kind": "launch" | "open_source" | "partnership" | "funding" | "analyst",
+    "confidence": 0.0-1.0,
+    "sentence": "one or two sentences, {MAX_WORDS} words at most",
+    "reasoning": "what in the text supports the sentence"
+}}
 
-{EXAMPLE}
+Kinds: launch = a named product or feature now available or shipped; open_source = code, a framework or a method released openly; partnership = a partnership, channel deal, marketplace listing or integration between named companies; funding = a funding round; analyst = an analyst report or award that names the vendor.
 
-{published}Rules:
-- Use only the facts below. No company, product, figure, partner or date that
-  is not in them.
-- Write 3 to {MAX_BULLETS} bullets, each starting "- " and then the kind's
-  number in brackets, such as "- (3) ". One bullet per kind, and only for
-  the kinds the week has:
-    1. product launches and new features
-    2. open-source releases
-    3. partnerships, channel deals, marketplace listings and integrations
-    4. funding
-    5. analyst reports and awards that name a vendor
-  Every sentence in a bullet is that bullet's kind. Never mix kinds.
-- No lead-in or framing sentence: every sentence starts with a vendor's
-  name and states one development. At most three sentences per bullet.
-- When two facts report the same development (a LinkedIn post and a blog
-  post about one award), write one sentence and cite both.
-- Each bullet names the vendor and the concrete thing: the product, the
-  partner, the report. One to three short sentences. Pick the most
-  significant developments; the post is short, so leave the minor ones out.
-- The readers are CISOs and senior security decision makers: buyers, not
-  vendor staff. They do not follow these vendors and have never heard of
-  their products. Every sentence must make sense to that reader on its
-  own, in plain words: name the thing and say what it does for a security
-  team or what customers now get, as the example does ("Detection Health,
-  which checks every detection rule against the live environment"). A
-  product name, partner name, report title or acronym on its own is not a
-  development; if you use one, the same sentence says what it is. A feed
-  name, a certification code or a vendor's own vocabulary that the text
-  does not explain is left out. The name and the detail are in the post
-  text under each first line; the first line is only the hook. A
-  development you cannot name and explain from the text is left out;
-  never write "a named feature", "a new way to" or "a recent report".
-- Write the way a person tells a colleague what a vendor shipped: short
-  words, concrete verbs, what happens for the security team. Do not reuse
-  the vendor's own abstractions; translate them. Bad: "launched Agentic
-  Approvals, where separate approver agents evaluate a sensitive action
-  against stated requirements and evidence before it runs, within defined
-  limits." Good: "launched Agentic Approvals, which lets an AI agent sign
-  off routine actions that other agents ask for, so they do not queue for
-  a human; anything outside the rules still waits for one." Words like
-  "leverage", "seamless", "empower", "robust", "comprehensive", "enable",
-  "ensure", "end-to-end" and "defined limits" never appear.
-- Every sentence parses on first reading: one subject, one main verb, and
-  lists of like items only. Never put question clauses ("who owns each
-  one", "what it can reach") inside a comma list of nouns, and every "it"
-  or "they" has exactly one thing it can refer to. Bad: "launched a 7 day
-  AI use inventory that lists the AI apps, agents and tools running in a
-  company's estate, who owns each one, what it can reach and which
-  actions run without an approval step." Good: "now offers a seven-day
-  inventory of the AI tools and agents running in a company. For each one
-  it names the business owner, the systems it can reach and the actions
-  it takes with no human approval." Two short sentences beat one long
-  one; the three-sentence limit counts them, so choose fewer developments
-  rather than cram.
-- For a partnership or integration, say what the partner is if the text
-  says (a data platform, a cloud security vendor) and what the two now do
-  together. For funding, give the amount and the investor when the text
-  has them. For an analyst report, give its title.
-- Write about the specialist vendors. Leave out the large incumbents (marked
-  below) unless a specialist is part of the development, such as a
-  specialist joining an incumbent's marketplace.
-- Leave out: job adverts, event appearances, webinars, customer quotes and
-  testimonials, threat research and vulnerability disclosures, general AI
-  model releases, product teasers, marketing slogans and anything you
-  cannot state as a concrete development.
-- Name the vendor exactly as the fact you cite names it. Each sentence cites
-  the facts it rests on; a sentence naming a vendor must cite that vendor's
-  fact.
-- A vendor's claim about outside recognition is written as a claim: "X says
-  it is named in ...".
-- After each sentence, put the IDs of the facts it rests on, such as [A3] [C7].
-  Every sentence needs at least one. Copy IDs exactly.
-- Do not mention hiring, job counts, acquisitions or rankings: those lines are
-  added separately.
-- No dashes of any kind as punctuation. Plain words, no hype.
-- Output only the bullets.
+"sentence": written for a CISO who has never heard of the vendor and must understand it on first reading. Start with the vendor's name as the input gives it; a second sentence may start with "It". Name the product, partner or report and say in plain words what it does for a security team. Short words, concrete verbs, one subject and one main verb per sentence, no comma lists that mix things with "who", "what" or "which" clauses. Do not reuse the vendor's own abstractions. An analyst mention is the vendor's claim: "X says it is named in <report title>". Funding gives the amount and the investor when the text has them. Never comment on the post itself ("the post names no amount"): state what it says and nothing else. The standard:
+- "Spectrum Security launched Detection Health, which checks every detection rule against the live environment, then generates and applies fixes with a human in the loop."
+- "Bricklayer AI launched Agentic Approvals, which lets an AI agent sign off routine actions that other agents ask for, so they do not queue for a human."
+Not this: "launched a named feature that keeps the hunt running", "was mentioned in a recent Gartner report", "where separate approver agents evaluate a sensitive action against stated requirements and evidence before it runs, within defined limits".
 
-FACTS:
-{_facts_block(facts, incumbents, bodies)}
-"""
+"confidence": how sure you are that this is a concrete development a buyer should hear about: 1.0 for a shipped product with a name and a description in the text, low when the text is vague.
+
+Return nothing for: job adverts, event appearances, webinars, podcasts, interviews, customer quotes and testimonials, threat research and vulnerability disclosures, general AI model releases, product teasers, marketing slogans, sales offers such as assessments, diagnostics, checklists, guides and free trials, hiring, acquisitions and rankings (those have their own lines in the post), large incumbents unless a specialist vendor is part of the development, and anything you cannot state as a concrete, named development.
+
+When several posts report the same development, return ONE object for it, using the post with the fullest account, and name the other post numbers in its reasoning. Do not return separate objects for the same development.
+
+{published}Return a JSON array of all kept posts: [{{}}, {{}}, ...]
+If none qualify, return an empty array: []"""
+
+
+def _matches(content: Optional[str], batch: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The model's kept posts for one batch, each mapped back to the input
+    item by its number in the batch (the Observer agents' candidate-set gate:
+    a post we did not send is dropped). The review pass keys on the number
+    too; the report helper strips URLs from replies, so a URI key came back
+    blank on 9 Nov 2026."""
+    m = re.search(r"\[[\s\S]*\]", content or "")
+    if not m:
+        return []
+    try:
+        arr = json.loads(m.group())
+    except json.JSONDecodeError:
+        logger.warning("weekly post: batch reply was not JSON")
+        return []
+    out = []
+    for obj in arr:
+        if not isinstance(obj, dict):
+            continue
+        try:
+            n = int(obj.get("post"))
+        except (TypeError, ValueError):
+            n = 0
+        if not 1 <= n <= len(batch):
+            logger.warning("weekly post: post number not in batch, skipping: %r", obj.get("post"))
+            continue
+        item = batch[n - 1]
+        kind = str(obj.get("kind") or "").strip()
+        if kind not in KIND_NUM:
+            continue
+        try:
+            confidence = float(obj.get("confidence", 0))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        sentence = _clean(str(obj.get("sentence") or ""))
+        if confidence < MIN_CONFIDENCE or not sentence:
+            continue
+        out.append({"item": item, "kind": kind, "confidence": confidence, "sentence": sentence})
+    return out
+
+
+def _aliases(vendor: str) -> List[str]:
+    """How a sentence may name a vendor: the display name, the name without
+    a parenthetical ("Detections AI (was System Two Security)"), its first
+    word when that is a name ("Arthur" for Arthur AI), and the dotted form
+    a vendor uses for itself ("detections.ai"). Lower case."""
+    v = vendor.lower().strip()
+    out = [v]
+    bare = re.sub(r"\s*\(.*?\)\s*", " ", v).strip()
+    if bare and bare != v:
+        out.append(bare)
+    first = bare.split()[0] if bare.split() else ""
+    if len(first) >= 3 and first not in _COMMON:
+        out.append(first)
+        if bare.endswith(" ai"):
+            out.append(first + ".ai")
+    return out
+
+
+def _alias_pos(unit: str, vendor: str) -> int:
+    low = unit.lower()
+    hits = [low.find(a) for a in _aliases(vendor) if a in low]
+    return min(hits) if hits else len(low)
+
+
+def _named_loosely(unit: str, vendors: set) -> set:
+    low = unit.lower()
+    return {v for v in vendors
+            if any(re.search(r"(?<![\w.])" + re.escape(a) + r"(?![\w])", low) for a in _aliases(v))}
+
+
+def _vendor_check(unit: str, item: Dict[str, Any], cited: Dict[str, Any], vendors: set,
+                  incumbents: set) -> Optional[str]:
+    """The tracked vendor a development is about, or None with the reason
+    logged. Checked on the whole unit (one or two sentences), not sentence
+    by sentence: the second sentence may start with "It". The unit must
+    start with a tracked vendor's name, every tracked vendor it names must
+    be one its source names, and at least one of them is not a large
+    incumbent."""
+    named = sorted(_named_loosely(unit, vendors), key=lambda v: _alias_pos(unit, v))
+    if not named:
+        logger.info("weekly post: dropped, names no tracked vendor: %s", unit[:110])
+        return None
+    seen = f"{item.get('vendor') or ''} {cited.get('title') or ''} {item.get('body') or ''}".lower()
+    stray = [v for v in named if not any(a in seen for a in _aliases(v))]
+    if stray:
+        logger.info("weekly post: dropped, names a vendor its source does not (%s): %s",
+                    ", ".join(stray), unit[:110])
+        return None
+    head = unit.lower()
+    if not any(head.startswith(a) for v in named for a in _aliases(v)):
+        logger.info("weekly post: dropped, does not start with the vendor: %s", unit[:110])
+        return None
+    if all(v in incumbents for v in named):
+        logger.info("weekly post: dropped, large incumbent only: %s", unit[:110])
+        return None
+    return named[0]
+
+
+def assemble(kept: List[Dict[str, Any]], citation_index: Dict[str, Any],
+             vendors: set, incumbents: set = frozenset()) -> List[Dict[str, Any]]:
+    """The bullets from the kept developments. Code checks each unit
+    (length, banned words, citation, _vendor_check), keeps one development
+    per vendor and kind (the most confident, so a launch two posts
+    announced appears once), takes the PER_KIND most confident per kind,
+    and joins them in kind order."""
+    best: Dict[Tuple[int, str], Dict[str, Any]] = {}
+    for k in kept:
+        unit = k["sentence"]
+        if len(unit.split()) > MAX_WORDS:
+            logger.info("weekly post: dropped, over %d words: %s", MAX_WORDS, unit[:100])
+            continue
+        if _BANNED.search(unit):
+            logger.info("weekly post: dropped, banned word: %s", unit[:100])
+            continue
+        cite_id = k["item"].get("cite_id")
+        cited = citation_index.get(cite_id)
+        if not cited:
+            continue
+        vendor = _vendor_check(unit, k["item"], cited, vendors, incumbents)
+        if not vendor:
+            continue
+        key = (KIND_NUM[k["kind"]], vendor)
+        if key not in best or k["confidence"] > best[key]["confidence"]:
+            best[key] = {"text": unit, "confidence": k["confidence"], "kind": KIND_NUM[k["kind"]],
+                         "vendor": vendor, "sources": [dict(cited, id=cite_id)]}
+    by_kind: Dict[int, List[Dict[str, Any]]] = {}
+    for b in best.values():
+        by_kind.setdefault(b["kind"], []).append(b)
+    out = []
+    for kind in sorted(by_kind):
+        picked, words = [], 0
+        for b in sorted(by_kind[kind], key=lambda x: -x["confidence"]):
+            n = len(b["text"].split())
+            if picked and words + n > BULLET_WORDS:
+                continue
+            picked.append(b)
+            words += n
+            if len(picked) >= PER_KIND:
+                break
+        out.append({"text": " ".join(b["text"] for b in picked),
+                    "sources": [s for b in picked for s in b["sources"]], "kind": kind})
+    return out[:MAX_BULLETS]
 
 
 def _sentences(text_: str) -> List[str]:
@@ -537,26 +628,32 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     hiring, open_roles = hiring_line(conn, market["id"], previous)
     movers = movers_line(market, mc.chart(conn, market["id"]))
     registry = (facts.get("registry") or {}).get("watching")
-    bodies = _bodies(conn, facts)
-    conn.commit()  # the model call below can outlast an idle transaction
+    extras = _bodies(conn, market["id"], facts)
+    conn.commit()  # the model calls below can outlast an idle transaction
 
     from app.model_tiers import default_model
     model = POST_MODEL or default_model("standard")
+    items = facts["announcements"][:MAX_FACTS] + facts["coverage"][:MAX_FACTS]
     bullets: List[Dict[str, Any]] = []
     summary = None
-    if facts["announcements"] or facts["coverage"]:
-        messages = [
-            {"role": "system",
-             "content": "You write short factual LinkedIn posts for CISOs and "
-                        "senior security buyers from supplied evidence, in plain "
-                        "words a reader outside the vendor's company understands. "
-                        "You never add a fact that is not in the evidence."},
-            {"role": "user", "content": build_prompt(market, span, facts, incumbents, prior, bodies)},
-        ]
-        content = await _generate_report_with_retry(
-            LiteLLMModel.get_instance(model), messages,
-            label=f"weekly post {market['name']} {week_start}")
-        bullets, summary = parse(content, facts["citation_index"], vendors)
+    if items:
+        system = build_prompt(market, span, facts, incumbents, prior)
+        ai = LiteLLMModel.get_instance(model)
+        kept: List[Dict[str, Any]] = []
+        for i in range(0, len(items), BATCH_SIZE):
+            batch = items[i:i + BATCH_SIZE]
+            user = "Posts:\n\n" + "\n\n".join(
+                _post_block(n + 1, it, extras.get(it["uri"], {}), incumbents)
+                for n, it in enumerate(batch))
+            content = await _generate_report_with_retry(
+                ai, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                label=f"weekly post {market['name']} {week_start} batch {i // BATCH_SIZE + 1}")
+            for k in _matches(content, batch):
+                k["item"] = dict(k["item"], body=(extras.get(k["item"]["uri"]) or {}).get("summary"))
+                kept.append(k)
+        logger.info("weekly post: %d items in %d batches, %d kept by the model",
+                    len(items), (len(items) + BATCH_SIZE - 1) // BATCH_SIZE, len(kept))
+        bullets = assemble(kept, facts["citation_index"], vendors, incumbents)
 
     lines = [f"{market['name']}, last week:"]
     lines += [f"  - {b['text']}" for b in bullets]
