@@ -12,6 +12,9 @@ With the bodies, Sonnet 5.5 produced correct names without meaning ("SOCNova mad
 ### Fix: a person's voice, not the vendor's (`98474810`)
 The Opus output still had "Bricklayer AI launched Agentic Approvals, where separate approver agents evaluate a sensitive action against stated requirements and evidence before it runs, within defined limits": the vendor's abstractions in a row. Oliver: "What is this voice???". The prompt now shows that sentence as the bad case next to a plain rewrite ("lets an AI agent sign off routine actions that other agents ask for, so they do not queue for a human"), asks for short words and concrete verbs, and bans leverage, seamless, empower, robust, comprehensive, enable, ensure, end-to-end and "defined limits".
 
+### Fix attempted: sentences that parse (`9fc90399`), not at the bar
+The plain-voice run gave "SenseOn launched a 7 day AI use inventory that lists the AI apps, agents and tools running in a company's estate, who owns each one, what it can reach and which actions run without an approval step": noun phrases and question clauses in one comma list, "it" with no referent. A rule now asks for one subject, one main verb, lists of like items, and shows that sentence as the bad case. The dry run after it still produced a 40-word SenseOn sentence held together by a semicolon. Oliver's verdict on the series: "useless and unusable". Committed because the guidance is tighter, not because the output is fixed. Not re-sent. Five prompt revisions in one morning is the signal to stop revising the prompt.
+
 ### Ops: the post runs on Opus 5
 `MARKET_WEEKLY_POST_MODEL=claude-opus-5` in the .env of bugfixing, aisecurity, ctem, dalet and jabra. The standard tier stays Sonnet 5.5 for everything else; this is one call a week per site. Oliver: "a prompt is not going to fix a shit model". On the same inputs Opus wrote sentences a buyer can read; Sonnet name-dropped.
 
