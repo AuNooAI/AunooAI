@@ -285,10 +285,11 @@ week and must not appear in yours:
 - Each bullet names the vendor and the concrete thing: the product, the
   partner, the report. One to three short sentences. Pick the most
   significant developments; the post is short, so leave the minor ones out.
-- The reader is a security professional who does not follow these vendors
-  and has never heard of their products. Every sentence must make sense to
-  that reader on its own, in plain words: name the thing and say what it
-  does or what customers now get, as the example does ("Detection Health,
+- The readers are CISOs and senior security decision makers: buyers, not
+  vendor staff. They do not follow these vendors and have never heard of
+  their products. Every sentence must make sense to that reader on its
+  own, in plain words: name the thing and say what it does for a security
+  team or what customers now get, as the example does ("Detection Health,
   which checks every detection rule against the live environment"). A
   product name, partner name, report title or acronym on its own is not a
   development; if you use one, the same sentence says what it is. A feed
@@ -524,8 +525,10 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     if facts["announcements"] or facts["coverage"]:
         messages = [
             {"role": "system",
-             "content": "You write short factual LinkedIn posts from supplied "
-                        "evidence. You never add a fact that is not in the evidence."},
+             "content": "You write short factual LinkedIn posts for CISOs and "
+                        "senior security buyers from supplied evidence, in plain "
+                        "words a reader outside the vendor's company understands. "
+                        "You never add a fact that is not in the evidence."},
             {"role": "user", "content": build_prompt(market, span, facts, incumbents, prior, bodies)},
         ]
         content = await _generate_report_with_retry(
