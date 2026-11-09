@@ -1,3 +1,14 @@
+## 2026-11-09 — European AI SOC guide: nine report passages rewritten without AI-writing tells (cf `1b6960d`)
+
+### Goal
+Oliver read "Their common use of AI does not make them substitutes" on cyberfuturists.com/research/european-ai-soc-market-guide and asked for the guide to be checked against Wikipedia's "Signs of AI writing".
+
+### Fix
+The humanize detector run over all 358 prose fields (25,515 words) flagged only product names ("Elevate", "SYNERGY") and table dashes, so every section block was read by hand. Nine passages had the structural tells: antithesis pairs joined by a semicolon ("Imperum's distinction is control of the AI infrastructure; Sekoia's is restricted deployment of a broader SOC platform"; "Distribution provides access to the market; product capability and delivery capacity carry the competitive distinction"; "These requirements favour demonstrable operational control; European headquarters alone establishes no compliance advantage"), the negation flourish Oliver quoted, abstract nouns in place of a statement ("a shared competitive condition", "determine the substance of a regional presence", "remains the principal evidence gap", "Adoption is clearest in defined operational workflows", "substantiate ... as distinct areas of adoption") and "consequently". Each is now a plain sentence, for example "They all use AI, and a buyer cannot swap one for another" and "A distributor gets a supplier into the market. What wins the deal is the product and the capacity to deliver it." `scripts/guide_tells_2026_11_09.py` in the Cyberfuturists repo holds the exact swaps with a count assertion each. Vendor profiles, tables, the appendix method text and the advisory copy are unchanged (`git diff --stat`: 10 lines changed in `marketing/src/content/guides/european-ai-soc.json`).
+
+### Propagation
+`/api/guides/european-ai-soc` reads the JSON per request, so the signed-in guide changed on save; no restart. The Astro rebuild run afterwards (35.8 s, ok) was not needed for this text, since the static page holds only the hero and sign-in panel. Files chowned to orochford and committed as orochford, because root-owned files broke the API's rebuild on 9 Nov. Admin > Guide editor rebuilds itself from the JSON on next open.
+
 ## 2026-11-09 — aisocnews.com/framework: every sentence read and rewritten so it names who does what; six sections lost on 8 Nov restored; RFP Buddy rows kept in step
 
 ### Goal
