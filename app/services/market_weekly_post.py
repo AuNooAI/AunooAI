@@ -583,6 +583,13 @@ def movers_line(market: Dict[str, Any], data: Dict[str, Any]) -> Optional[str]:
         return None
     name = mc.title(market, len(rows))
     top = rows[0]
+    if all(r["status"] == "new" for r in rows):
+        # The chart's first frozen week: nobody moved and everyone is new,
+        # so "New this week" would list the whole chart (exposure
+        # management, 9 Nov 2026: forty names). Say who leads instead.
+        runners = [r["vendor"] for r in rows[1:3]]
+        return (f"On the {name}, its first week, {top['vendor']} is #1"
+                + (f", ahead of {mc._names(runners)}" if runners else "") + ".")
     if top["status"] in ("new", "reentry") or (top["last_week"] or 0) > 1:
         was = next((r for r in rows if r["last_week"] == 1), None)
         lead = f"{top['vendor']} took #1" + (f" from {was['vendor']}" if was else "")
