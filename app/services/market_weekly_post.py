@@ -55,7 +55,8 @@ BODY_CHARS = 1500
 MIN_CONFIDENCE = 0.6
 PER_KIND = 3          # developments per bullet
 MAX_WORDS = 45        # per development, one or two sentences
-BULLET_WORDS = 90     # a bullet stops taking developments past this
+BULLET_WORDS = 120    # a bullet stops taking developments past this: three two-sentence units
+DUPLICATE_SIMILARITY = 0.3  # two units of one vendor and kind sharing this much wording are one development
 KIND_NUM = {"launch": 1, "open_source": 2, "partnership": 3, "funding": 4, "analyst": 5}
 _BANNED = re.compile(r"\b(leverag\w*|seamless\w*|empower\w*|robust|comprehensive|end-to-end|"
                      r"cutting-edge|next-generation|holistic|defined limits|named feature|"
@@ -398,7 +399,7 @@ def assemble(kept: List[Dict[str, Any]], citation_index: Dict[str, Any],
     per kind within BULLET_WORDS, and joins them in kind order. What the
     model wrote and the checks refused is a paste away from the post if the
     editors disagree with the check."""
-    best: Dict[Tuple[int, str], Dict[str, Any]] = {}
+    best: Dict[Tuple[int, str], List[Dict[str, Any]]] = {}
     dropped: List[Dict[str, Any]] = []
 
     def drop(k: Dict[str, Any], reason: str) -> None:
@@ -424,16 +425,30 @@ def assemble(kept: List[Dict[str, Any]], citation_index: Dict[str, Any],
         if not vendor:
             drop(k, reason or "vendor check")
             continue
-        key = (KIND_NUM[k["kind"]], vendor)
-        if key in best:
-            loser = k if k["confidence"] <= best[key]["confidence"] else best[key]["kept"]
-            drop(loser, f"same development as another {k['kind']} item for {vendor}")
-        if key not in best or k["confidence"] > best[key]["confidence"]:
-            best[key] = {"text": unit, "confidence": k["confidence"], "kind": KIND_NUM[k["kind"]],
-                         "vendor": vendor, "sources": [dict(cited, id=cite_id)], "kept": k}
+        entry = {"text": unit, "confidence": k["confidence"], "kind": KIND_NUM[k["kind"]],
+                 "vendor": vendor, "sources": [dict(cited, id=cite_id)], "kept": k}
+        # One development once: a second unit for the same vendor and kind is
+        # a duplicate only when it shares the wording (Wirespeed's Upwind
+        # integration and its OpenAI/Anthropic integrations are two items;
+        # two posts about Nebulock's Alert Triage are one).
+        twin = None
+        for other in best.setdefault((entry["kind"], vendor), []):
+            a, b = _words(unit), _words(other["text"])
+            if a and b and len(a & b) / len(a | b) >= DUPLICATE_SIMILARITY:
+                twin = other
+                break
+        if twin is None:
+            best[(entry["kind"], vendor)].append(entry)
+        elif entry["confidence"] > twin["confidence"]:
+            drop(twin["kept"], f"same development as another {k['kind']} item for {vendor}")
+            best[(entry["kind"], vendor)].remove(twin)
+            best[(entry["kind"], vendor)].append(entry)
+        else:
+            drop(k, f"same development as another {k['kind']} item for {vendor}")
     by_kind: Dict[int, List[Dict[str, Any]]] = {}
-    for b in best.values():
-        by_kind.setdefault(b["kind"], []).append(b)
+    for entries in best.values():
+        for b in entries:
+            by_kind.setdefault(b["kind"], []).append(b)
     out = []
     for kind in sorted(by_kind):
         picked, words = [], 0
