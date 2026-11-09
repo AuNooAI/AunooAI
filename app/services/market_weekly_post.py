@@ -48,7 +48,7 @@ MAX_FACTS = 80
 # 2026 the model, told to use only the facts, wrote exactly that: "a named
 # feature", "a recent Gartner report". The feature's name (Continuous Hunt
 # Watching) and the report's title were in the post body all along.
-BODY_CHARS = 400
+BODY_CHARS = 600
 
 # The publisher's own post of 2 October 2026, trimmed to the bullets. Given
 # to the model for shape and register only; its facts are from another week.
@@ -285,12 +285,22 @@ week and must not appear in yours:
 - Each bullet names the vendor and the concrete thing: the product, the
   partner, the report. One to three short sentences. Pick the most
   significant developments; the post is short, so leave the minor ones out.
-- A vendor post's first line is its hook. Take the name of the product or
-  feature, the partner, or the report's title from the post text under it,
-  and say in a few plain words what the thing does. A development you
-  cannot name (no product name, no partner, no report title in the text)
-  is left out; never write "a named feature", "a new way to" or "a recent
-  report".
+- The reader is a security professional who does not follow these vendors
+  and has never heard of their products. Every sentence must make sense to
+  that reader on its own, in plain words: name the thing and say what it
+  does or what customers now get, as the example does ("Detection Health,
+  which checks every detection rule against the live environment"). A
+  product name, partner name, report title or acronym on its own is not a
+  development; if you use one, the same sentence says what it is. A feed
+  name, a certification code or a vendor's own vocabulary that the text
+  does not explain is left out. The name and the detail are in the post
+  text under each first line; the first line is only the hook. A
+  development you cannot name and explain from the text is left out;
+  never write "a named feature", "a new way to" or "a recent report".
+- For a partnership or integration, say what the partner is if the text
+  says (a data platform, a cloud security vendor) and what the two now do
+  together. For funding, give the amount and the investor when the text
+  has them. For an analyst report, give its title.
 - Write about the specialist vendors. Leave out the large incumbents (marked
   below) unless a specialist is part of the development, such as a
   specialist joining an incumbent's marketplace.
