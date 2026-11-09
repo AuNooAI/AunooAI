@@ -335,34 +335,35 @@ def _matches(content: Optional[str], batch: List[Dict[str, Any]]) -> List[Dict[s
     return out
 
 
-def _aliases(vendor: str) -> List[str]:
-    """How a sentence may name a vendor: the display name, the name without
-    a parenthetical ("Detections AI (was System Two Security)"), its first
-    word when that is a name ("Arthur" for Arthur AI), and the dotted form
-    a vendor uses for itself ("detections.ai"). Lower case."""
-    v = vendor.lower().strip()
-    out = [v]
+def _alias_patterns(vendor: str) -> List[re.Pattern]:
+    """How a sentence may name a vendor: the display name and the name
+    without a parenthetical ("Detections AI (was System Two Security)"),
+    case-insensitive; its first word when that is a name ("Arthur" for
+    Arthur AI), case-sensitive, so "detections" in "endpoint detections"
+    is not Detections AI; and the dotted form a vendor uses for itself
+    ("detections.ai")."""
+    v = vendor.strip()
     bare = re.sub(r"\s*\(.*?\)\s*", " ", v).strip()
-    if bare and bare != v:
-        out.append(bare)
+    pats = [re.compile(r"(?<![\w.])" + re.escape(x) + r"(?![\w])", re.I) for x in {v, bare} if x]
     first = bare.split()[0] if bare.split() else ""
-    if len(first) >= 3 and first not in _COMMON:
-        out.append(first)
-        if bare.endswith(" ai"):
-            out.append(first + ".ai")
-    return out
+    if len(first) >= 3 and first[0].isupper() and first.lower() not in _COMMON:
+        pats.append(re.compile(r"(?<![\w.])" + re.escape(first) + r"(?![\w])"))
+        if bare.lower().endswith(" ai"):
+            pats.append(re.compile(r"(?<![\w.])" + re.escape(first) + r"\.ai(?![\w])", re.I))
+    return pats
 
 
 def _alias_pos(unit: str, vendor: str) -> int:
-    low = unit.lower()
-    hits = [low.find(a) for a in _aliases(vendor) if a in low]
-    return min(hits) if hits else len(low)
+    hits = [m.start() for pat in _alias_patterns(vendor) for m in [pat.search(unit)] if m]
+    return min(hits) if hits else len(unit)
 
 
 def _named_loosely(unit: str, vendors: set) -> set:
-    low = unit.lower()
-    return {v for v in vendors
-            if any(re.search(r"(?<![\w.])" + re.escape(a) + r"(?![\w])", low) for a in _aliases(v))}
+    return {v for v in vendors if any(pat.search(unit) for pat in _alias_patterns(v))}
+
+
+def _names_in(text_: str, vendor: str) -> bool:
+    return any(pat.search(text_) for pat in _alias_patterns(vendor))
 
 
 def _vendor_check(unit: str, item: Dict[str, Any], cited: Dict[str, Any], vendors: set,
@@ -377,14 +378,13 @@ def _vendor_check(unit: str, item: Dict[str, Any], cited: Dict[str, Any], vendor
     if not named:
         logger.info("weekly post: dropped, names no tracked vendor: %s", unit[:110])
         return None
-    seen = f"{item.get('vendor') or ''} {cited.get('title') or ''} {item.get('body') or ''}".lower()
-    stray = [v for v in named if not any(a in seen for a in _aliases(v))]
+    seen = f"{item.get('vendor') or ''} {cited.get('title') or ''} {item.get('body') or ''}"
+    stray = [v for v in named if not _names_in(seen, v)]
     if stray:
         logger.info("weekly post: dropped, names a vendor its source does not (%s): %s",
                     ", ".join(stray), unit[:110])
         return None
-    head = unit.lower()
-    if not any(head.startswith(a) for v in named for a in _aliases(v)):
+    if not any(pat.match(unit) for v in named for pat in _alias_patterns(v)):
         logger.info("weekly post: dropped, does not start with the vendor: %s", unit[:110])
         return None
     if all(v in incumbents for v in named):
