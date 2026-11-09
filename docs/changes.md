@@ -1,3 +1,41 @@
+## 2026-11-09 — Weekly LinkedIn post: the model reads the vendor posts, writes for CISOs, runs on Opus 5
+
+### Goal
+The weekly LinkedIn post for AI in the SOC, mailed at 00:02, said Detections AI "launched a named feature that keeps the hunt running as new activity appears", Twine Security "says it was mentioned in a recent Gartner report" and SenseOn "launched a feature for the board question of which AI systems are acting in the estate". Oliver: "what the hell is this", then, of the Securing AI post ("Geordie AI extended its coverage to two more areas where Claude works"), the same. The posts go to CISOs and senior security buyers who do not follow these vendors. Four commits to `app/services/market_weekly_post.py`, copied to every live tenant, and both of this week's posts re-written and re-mailed.
+
+### Fix: the model sees each vendor post's text (`ff3f8340`)
+Root cause was the input, not the model. `compose()` fed the model `market_briefing.build_facts()`, which selects `articles.title` only, because the monthly briefing it was written for (20 Aug) lists up to 80 items a section. For a LinkedIn post the title is the page name plus the post's first line, and the prompt's anti-invention rule ("use only the facts below", added 9 Oct after the Exaforce/Exabeam mix-up) then held the model to that line. Last week's post read fine because the vendors put the fact in the first line ("TENEX.AI is partnering with Spire Solutions to bring agentic security operations to the Middle East & Africa"); this week they wrote teasers ("Board asks: Which AI systems are acting in our estate?") and the fact sat in paragraph two. The post body was in `articles.summary` all along: SenseOn's is a 7-day AI-use inventory built from the Entra tenant; detections.ai's feature is Continuous Hunt Watching; Twine's report is the 2026 Gartner Emerging Tech Impact Radar: AI Cybersecurity Ecosystem. New `_bodies()` fetches `summary` for the announcements shown and `_facts_block()` prints up to `BODY_CHARS` (600) of it under each first line. The briefing's facts and stored JSON are untouched. The Observer agents never had this problem: they hand the model title plus full summary and read fine on Kimi K2.5.
+
+### Fix: the prompt names its readers and asks for plain explanation (`fa8396b5`, `fcbf65a6`)
+With the bodies, Sonnet 5.5 produced correct names without meaning ("SOCNova made its ARTEX Feed live", "Anvilogic connected its Federated Search to Observe by Snowflake"). The prompt had no reader in it. It now says the readers are CISOs and senior security decision makers, buyers not vendor staff, who have never heard of the products; every sentence names the thing and says what it does for a security team; a product name, partner, report title or acronym alone is not a development; a feed name or certification code the text does not explain is left out; partnerships say what the partner is, funding gives amount and investor, analyst mentions give the report title. The system message says the same.
+
+### Fix: a person's voice, not the vendor's (`98474810`)
+The Opus output still had "Bricklayer AI launched Agentic Approvals, where separate approver agents evaluate a sensitive action against stated requirements and evidence before it runs, within defined limits": the vendor's abstractions in a row. Oliver: "What is this voice???". The prompt now shows that sentence as the bad case next to a plain rewrite ("lets an AI agent sign off routine actions that other agents ask for, so they do not queue for a human"), asks for short words and concrete verbs, and bans leverage, seamless, empower, robust, comprehensive, enable, ensure, end-to-end and "defined limits".
+
+### Ops: the post runs on Opus 5
+`MARKET_WEEKLY_POST_MODEL=claude-opus-5` in the .env of bugfixing, aisecurity, ctem, dalet and jabra. The standard tier stays Sonnet 5.5 for everything else; this is one call a week per site. Oliver: "a prompt is not going to fix a shit model". On the same inputs Opus wrote sentences a buyer can read; Sonnet name-dropped.
+
+### Verification
+Dry runs of `compose()` for market 2, week of 2 Nov, with a scratch script that composes and rolls back (no store, no mail), one per change:
+- Unchanged code, Sonnet 5.5: "Twine Security says it was mentioned in a recent Gartner report" reproduced.
+- Bodies, Sonnet 5.5: "Twine Security says it is included as a sample vendor in the 2026 Gartner Emerging Tech Impact Radar: AI Cybersecurity Ecosystem report"; "SOCNova made its ARTEX Feed live".
+- Bodies + reader rule, Opus 5: "Detections AI launched Continuous Hunt Watching, which keeps checking for matches after an initial threat hunt and reassesses new matches as the underlying intelligence changes."
+- Bodies + voice rule, Opus 5: "SenseOn launched a 7 day AI use inventory that lists the AI apps, agents and tools running in a company's estate, who owns each one, what it can reach and which actions run without an approval step."
+Post inputs for the 2 Nov week: 118 signal-reviewed vendor posts, all with a stored summary (average 512 characters). Cited sources this week were 11 LinkedIn posts and 1 web page; last week 12 and 2. `tests/test_market_weekly_post.py` not re-run this session.
+
+### Ops: this week's posts re-written and re-mailed
+`bw_market_weekly_posts` row 10 (bugfixing, market 2) and row 4 (aisecurity, market 1) now hold the Opus plain-voice versions, `model_used = claude-opus-5`. Each re-send through `mwp.mail()` kept the subject, so Gmail folded it into the midnight thread and Oliver saw no new mail; the final copies went with subjects prefixed "REWRITTEN ..." and arrived as their own threads. The scratch script `weekly_resend_any.py` takes tenant, market id, week, dry|send and an optional subject prefix.
+
+### Propagation
+Composer and `tests/test_market_weekly_post.py` copied to aisecurity, ctem, dalet and jabra (dalet and jabra had been 172 lines behind, without the 2 Nov repeat check). Restarted: bugfixing, aisecurity, ctem. Blocked by auto mode: dalet and jabra, whose running processes still hold the old module; their weekly post is off (`config->'chart'->>'linkedin_post'`), so nothing goes out until their next restart loads the new file. Only bugfixing market 2 and aisecurity market 1 have the post on. Nothing in saasmvp or wileytest.
+
+### Lessons
+- A title-only facts list is fine for a briefing that lists developments and wrong for a post that must explain them. When a composer reuses another feature's inputs, read what those inputs actually contain for this source type.
+- "Use only the facts below" plus thin facts forces the model to paraphrase hooks. Guard against invention by giving it the full text, not by starving it.
+- Name the reader in the prompt. Citation and misattribution checks all passed on the bad post; none of them asks whether a buyer can understand a sentence.
+- The post switch is `config->'chart'->>'linkedin_post'` on `bw_markets`, not a top-level key; a query on the top level says "off" for every market.
+- A re-send with an identical subject lands inside the old Gmail thread. Change the subject.
+
 ## 2026-11-08 — aisocnews.com/framework: third review applied, prose moved to SOC terms, then the reference-style text swapped in and published; RFP Buddy rows aligned
 
 ### Goal
