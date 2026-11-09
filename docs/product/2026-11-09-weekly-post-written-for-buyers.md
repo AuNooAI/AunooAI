@@ -6,7 +6,7 @@ Audience note: this is the post Oliver pastes to LinkedIn each week. Its readers
 ## What shipped
 - The post is written the way our Observer agents work: the writer reads each vendor post in full and decides item by item, instead of skimming a list of opening lines.
 - Every item names the product, partner or report and says in plain words what it does for a security team.
-- Items that fail our checks are left out rather than written vaguely: too long, marketing words, the wrong vendor named, or a large incumbent with no specialist involved.
+- Items that fail our checks are left out rather than written vaguely: too long, marketing words, the wrong vendor named, or a large incumbent with no specialist involved. The editors' mail lists each one with the reason.
 - The post is written by the largest model we run, Opus 5. About eleven small calls a week per site.
 - Both of this week's posts were rewritten and re-sent.
 
@@ -29,7 +29,7 @@ None. The post arrives by email to the editors and is pasted to LinkedIn by hand
 None. This is the quality of our own outbound copy, not a product capability.
 
 ## Limits and what's next
-- An item the writer cannot say in two sentences under 45 words is dropped. This week that dropped SenseOn's seven-day AI inventory offer and two open-source releases. The editors' mail does not yet list what was dropped; adding that list is the obvious next step.
+- An item the writer cannot say in two sentences under 45 words is dropped. The editors' mail now lists every dropped item with the reason, the sentence and the link, so a good item lost to a strict check is one paste away. This week that list held 14 items for AI in the SOC, among them Twine Security's Gartner mention at 48 words.
 - The post is only as good as the vendor's own text. A post that never says what the product does is left out rather than guessed at.
 - The first unattended run on the new writer is Sunday 16 November. This week's two posts were run by hand and read before sending.
 - Two sites that do not send a weekly post (dalet, jabra) still hold the older writer in memory until their next restart.
