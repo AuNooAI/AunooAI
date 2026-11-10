@@ -36,7 +36,7 @@ from .errors import ToolError
 
 MKINTEL_ROLE = "MKIntelUser"
 DEFAULT_MAX_COMPETITORS = 5
-_CACHE_TTL_SECONDS = 60.0
+_CACHE_TTL_SECONDS = 5.0   # a scope change or a reactivation must show within seconds
 
 
 @dataclass(frozen=True)

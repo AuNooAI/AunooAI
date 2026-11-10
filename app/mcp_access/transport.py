@@ -102,7 +102,7 @@ def site_guide() -> str:
         return ""
 
 
-def _instructions() -> str:
+def _instructions(ctx=None) -> str:
     names = ", ".join(r["name"] for r in recipes.list_recipes())
     base = (
         f"You are connected to {config.server_name()}, a news intelligence site. "
@@ -111,6 +111,10 @@ def _instructions() -> str:
         f"guesses for current events. Named playbooks ({names}) are available "
         "via prompts/list."
     )
+    grants = getattr(ctx, "grants", None)
+    if grants is not None and getattr(grants, "restricted", False):
+        return (base + "\n\nThis account reads one market and the brands named by list_capabilities "
+                "under access; it has no web pages on the site.")
     guide = site_guide()
     return f"{base}\n\n{guide}" if guide else base
 
@@ -151,7 +155,7 @@ async def _handle(request: Request, authorization: str | None) -> JSONResponse:
                 "prompts": {"listChanged": False},
             },
             "serverInfo": {"name": config.server_name(), "version": config.SERVER_VERSION},
-            "instructions": _instructions(),
+            "instructions": _instructions(ctx),
         }))
 
     if method == "ping":

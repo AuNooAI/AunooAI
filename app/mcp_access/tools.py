@@ -461,7 +461,8 @@ async def list_capabilities(ctx=None) -> dict[str, Any]:
     }
     from .transport import site_guide
     guide = site_guide()
-    if guide:
+    # The site guide describes every watch on the site, so a vendor account does not get it.
+    if guide and not grants.restricted:
         out["site_guide"] = guide
     if grants.restricted:
         out["access"] = grants.describe()

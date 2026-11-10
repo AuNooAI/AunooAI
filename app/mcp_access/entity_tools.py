@@ -271,7 +271,12 @@ async def get_entity(ctx=None, entity: str | None = None, entity_id: int | None 
                      mention_limit: int = 10) -> dict[str, Any]:
     _require_enabled()
     if not entity and entity_id is None:
-        raise ToolError("get_entity needs an entity name or entity_id; call list_entities")
+        from . import grants as _grants
+        g = _grants.current.get()
+        if g.restricted and g.own_brand_ids:
+            entity_id = min(g.own_brand_ids)   # a vendor account's "the entity" is itself
+        else:
+            raise ToolError("get_entity needs an entity name or entity_id; call list_entities")
     return await asyncio.to_thread(
         _get_sync, entity, entity_id, max(1, min(int(days_back or 180), 730)),
         max(0, min(int(event_limit or 0), 100)), max(0, min(int(mention_limit or 0), 50)))

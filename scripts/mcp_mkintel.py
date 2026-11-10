@@ -3,6 +3,8 @@
 The normal way to make one is cyberfuturists.com/admin, Subscriptions, Grant
 access, plan "Vendor intelligence". This script is for the operator on the
 site itself: the same account and grant, with the one-time password printed.
+A scope change made here reaches the running site within seconds (its grant
+cache); changes from the admin page apply at once.
 
 Usage (from the tenant root, with its venv):
     scripts/mcp_mkintel.py create --email cto@vendor.example --market "AI in the SOC" \\
