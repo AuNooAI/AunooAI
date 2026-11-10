@@ -424,6 +424,11 @@ async def get_vendor_benchmark(ctx=None, vendor: str | None = None,
     conn = _conn()
     try:
         mid = _market_id(conn, market, market_id)
+        if vendor_id is None and not vendor:
+            # An MKIntelUser's "the vendor" is its own brand.
+            g = _grants.current.get()
+            if g.restricted and g.own_brand_ids:
+                vendor_id = min(g.own_brand_ids)
         if vendor_id is None:
             if not vendor:
                 raise ToolError("pass vendor (a name from get_market_vendors) or vendor_id")

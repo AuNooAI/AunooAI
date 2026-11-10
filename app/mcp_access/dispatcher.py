@@ -235,6 +235,14 @@ async def dispatch(
             raise ToolError(f"{tool_name} changes shared data; this account can only read.")
         arguments = apply_grants(spec, arguments, grants)
         args = coerce_arguments(spec, arguments)
+        # get_topic_articles takes the newest N rows and the relevance gate
+        # below then drops the weak ones, so a small N often came back empty
+        # (3 of 3 dropped on the AI SOC topic, 10 Nov 2026). Fetch more and
+        # trim to N after the gate.
+        wanted = None
+        if tool_name == "get_topic_articles":
+            wanted = max(1, int(args.get("limit") or 50))
+            args["limit"] = min(wanted * 5, 500)
         args["ctx"] = ctx
         kwargs = filter_kwargs_to_signature(fn, args)
         try:
@@ -251,6 +259,10 @@ async def dispatch(
             raise ToolError(f"{tool_name} failed: {type(exc).__name__}")
         _raise_if_tool_reported_failure(tool_name, result)
         result = gate_low_relevance(result)
+        if wanted is not None and isinstance(result, dict) and isinstance(result.get("articles"), list):
+            result["articles"] = result["articles"][:wanted]
+            if isinstance(result.get("total_articles"), int):
+                result["total_articles"] = len(result["articles"])
         payload = cap_payload(result, max_bytes=spec.max_bytes)
         response_bytes = len(json.dumps(payload, default=str, ensure_ascii=False).encode("utf-8"))
         return payload

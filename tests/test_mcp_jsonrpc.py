@@ -127,7 +127,9 @@ def test_tools_call_coerces_and_wraps(client):
     assert content[0]["type"] == "text"
     payload = json.loads(content[0]["text"])
     assert payload["truncated"] is False
-    assert payload["data"]["limit"] == 5
+    # "5" was coerced to an int; the dispatcher asks get_topic_articles for
+    # five times that and trims after the relevance gate.
+    assert payload["data"]["limit"] == 25
     assert client.calls[-1]["status"] == "ok" and client.calls[-1]["tool_name"] == "get_topic_articles"
 
 
