@@ -9,7 +9,8 @@ cache); changes from the admin page apply at once.
 Usage (from the tenant root, with its venv):
     scripts/mcp_mkintel.py create --email cto@vendor.example --market "AI in the SOC" \\
         --vendor "7AI" --competitor "Dropzone AI" --competitor "Prophet Security" [--max-competitors 5]
-    scripts/mcp_mkintel.py scope  --email ... --competitor A --competitor B [--max-competitors N]
+    scripts/mcp_mkintel.py scope  --email ... [--market M] --competitor A --competitor B [--max-competitors N]
+    scripts/mcp_mkintel.py scope  --email ... --no-competitors
     scripts/mcp_mkintel.py show   [--email ...]
     scripts/mcp_mkintel.py reissue --email ...        # new password; keys and connected apps revoked
     scripts/mcp_mkintel.py revoke  --email ...        # account deactivated
@@ -54,10 +55,21 @@ def cmd_scope(a):
     if not rows:
         print("no grant for that account", file=sys.stderr)
         return 2
+    # The grant being changed: the one for --market when given, else the newest.
     g0 = rows[0]
+    if a.market:
+        from app.mcp_access import grants as _grants
+        conn = _grants._conn()
+        try:
+            mid, _ = _grants.resolve_market(conn, a.market)
+        finally:
+            conn.close()
+        g0 = next((r for r in rows if int(r["market_id"]) == mid), {"market_id": mid, "own_brand_id": None,
+                                                                   "competitor_ids": [], "max_competitors": None})
+    competitors = [] if a.no_competitors else (a.competitor if a.competitor is not None else g0["competitor_ids"])
     g = mkintel.set_grant(a.email.lower(), market=a.market or g0["market_id"],
                           own_brand=a.vendor or g0["own_brand_id"],
-                          competitors=a.competitor if a.competitor is not None else g0["competitor_ids"],
+                          competitors=competitors,
                           max_competitors=a.max_competitors if a.max_competitors is not None else g0["max_competitors"],
                           created_by="cli")
     print(f"Grant: market {g['market_name']}, vendor {g['own_brand_name']}, "
@@ -114,6 +126,7 @@ def main(argv=None):
     c.add_argument("--max-competitors", type=int); c.set_defaults(fn=cmd_create)
     c = sub.add_parser("scope"); c.add_argument("--email", required=True); c.add_argument("--market")
     c.add_argument("--vendor"); c.add_argument("--competitor", action="append")
+    c.add_argument("--no-competitors", action="store_true", help="drop every competitor")
     c.add_argument("--max-competitors", type=int); c.set_defaults(fn=cmd_scope)
     c = sub.add_parser("show"); c.add_argument("--email"); c.set_defaults(fn=cmd_show)
     c = sub.add_parser("reissue"); c.add_argument("--email", required=True); c.set_defaults(fn=cmd_reissue)
