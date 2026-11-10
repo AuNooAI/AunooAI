@@ -7395,6 +7395,26 @@ class DatabaseQueryFacade:
             self.connection.rollback()
             raise
 
+    def update_auspex_message_metadata(self, message_id: int, patch: dict) -> None:
+        """Merge ``patch`` into one message's metadata JSON (source check verdicts)."""
+        try:
+            row = self._fetchall_with_rollback(
+                select(auspex_messages.c.metadata).where(auspex_messages.c.id == message_id), mappings=True)
+            current = {}
+            if row and row[0].get("metadata"):
+                try:
+                    current = json.loads(row[0]["metadata"]) or {}
+                except (TypeError, ValueError):
+                    current = {}
+            current.update(patch or {})
+            self._execute_with_rollback(
+                update(auspex_messages).where(auspex_messages.c.id == message_id).values(metadata=json.dumps(current, default=str)))
+            self.connection.commit()
+        except Exception as e:
+            self.logger.error(f"Error updating auspex message metadata: {e}")
+            self.connection.rollback()
+            raise
+
     def get_auspex_messages(self, chat_id: int):
         """Get all messages for an Auspex chat session."""
         try:

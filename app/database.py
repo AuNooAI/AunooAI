@@ -3481,6 +3481,10 @@ Remember to cite your sources and provide actionable insights where possible."""
         """Get all messages for an Auspex chat."""
         return self.facade.get_auspex_messages(chat_id)
 
+    def update_auspex_message_metadata(self, message_id: int, patch: dict) -> None:
+        """Merge ``patch`` into one message's metadata (source check verdicts)."""
+        return self.facade.update_auspex_message_metadata(message_id, patch)
+
     # Auspex Prompt Management Methods
     def create_auspex_prompt(self, name: str, title: str, content: str,
                            description: str = None, is_default: bool = False,
