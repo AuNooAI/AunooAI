@@ -12,7 +12,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from . import keys, oauth_service, store
+from . import grants as _grants, keys, oauth_service, store
 from .errors import AuthError
 
 
@@ -24,12 +24,18 @@ class McpAuthContext:
     api_key_id: int | None = None
     oauth_client_id: str | None = None
     scope: str = "mcp:workspace"
+    grants: _grants.Grants = _grants.EVERYTHING
 
 
 def _require_active_user(user: dict | None) -> dict:
     if not user or not user.get("is_active", True):
         raise AuthError("user is inactive or unknown")
     return user
+
+
+async def _grants_for(user: dict) -> _grants.Grants:
+    """Everything for admins and users; the stored grant for an MKIntelUser."""
+    return await asyncio.to_thread(_grants.load_for_user, user["username"], user.get("role"))
 
 
 async def _oauth_context(token: str) -> McpAuthContext | None:
@@ -43,6 +49,7 @@ async def _oauth_context(token: str) -> McpAuthContext | None:
         auth_kind="oauth",
         oauth_client_id=str(claims.get("client_id")),
         scope=str(claims.get("scope") or "mcp:workspace"),
+        grants=await _grants_for(user),
     )
 
 
@@ -62,6 +69,7 @@ async def _api_key_context(token: str) -> McpAuthContext:
         role=user.get("role") or "user",
         auth_kind="api_key",
         api_key_id=int(row["id"]),
+        grants=await _grants_for(user),
     )
 
 

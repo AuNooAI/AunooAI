@@ -101,7 +101,9 @@ def _topics_with_horizons(conn) -> list[dict[str, Any]]:
         if r[0] in seen or _payload(r[1]) is None:
             continue
         seen[r[0]] = r[2].isoformat() if r[2] else None
-    return [{"topic": t, "latest_run": at} for t, at in seen.items()]
+    from . import grants as _grants
+    g = _grants.current.get()
+    return [{"topic": t, "latest_run": at} for t, at in seen.items() if g.allows_topic(t)]
 
 
 def _latest(conn, topic: str) -> tuple[str, dict[str, Any], datetime | None] | None:

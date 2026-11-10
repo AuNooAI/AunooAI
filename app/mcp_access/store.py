@@ -270,3 +270,81 @@ def last_call_per_client(username: str) -> dict[str, datetime]:
         .group_by(tc.c.oauth_client_id)
     )
     return {r["oauth_client_id"]: r["last"] for r in _facade()._fetchall_with_rollback(stmt, operation_name="mcp_last_call_per_client", mappings=True)}
+
+
+# ─── MKIntelUser grants ─────────────────────────────────────────────────────
+
+def list_grants(username: str | None = None) -> list[dict[str, Any]]:
+    """Grant rows with the market name and the competitor ids, newest first."""
+    from sqlalchemy import text as _t
+    sql = """
+        SELECT g.id, g.username, g.market_id, m.name AS market_name, g.own_brand_id,
+               ob.display_name AS own_brand_name, g.max_competitors, g.cf_ref, g.created_by, g.created_at,
+               COALESCE((SELECT array_agg(c.brand_id ORDER BY c.brand_id)
+                           FROM mcp_grant_competitors c WHERE c.grant_id = g.id), '{}') AS competitor_ids,
+               COALESCE((SELECT array_agg(b.display_name ORDER BY b.display_name)
+                           FROM mcp_grant_competitors c JOIN bw_brands b ON b.id = c.brand_id
+                          WHERE c.grant_id = g.id), '{}') AS competitor_names
+          FROM mcp_grants g
+          JOIN bw_markets m ON m.id = g.market_id
+          LEFT JOIN bw_brands ob ON ob.id = g.own_brand_id
+         WHERE (:u IS NULL OR g.username = :u)
+         ORDER BY g.created_at DESC"""
+    rows = _facade()._fetchall_with_rollback(_t(sql), {"u": (username or "").lower() or None},
+                                             operation_name="mcp_list_grants", mappings=True)
+    out = []
+    for r in _rows(rows):
+        r["competitor_ids"] = [int(i) for i in (r.get("competitor_ids") or [])]
+        r["competitor_names"] = list(r.get("competitor_names") or [])
+        out.append(r)
+    return out
+
+
+def upsert_grant(*, username: str, market_id: int, own_brand_id: int | None,
+                 competitor_ids: list[int], max_competitors: int, created_by: str | None,
+                 cf_ref: str | None = None) -> dict[str, Any]:
+    """One grant per (user, market); replaces the competitor list. ``cf_ref``
+    is kept when the caller does not give one."""
+    from sqlalchemy import text as _t
+    f = _facade()
+    row = f._fetchone_with_rollback(_t("""
+        INSERT INTO mcp_grants (username, market_id, own_brand_id, max_competitors, cf_ref, created_by)
+        VALUES (:u, :m, :o, :cap, :ref, :by)
+        ON CONFLICT (username, market_id) DO UPDATE
+           SET own_brand_id = EXCLUDED.own_brand_id, max_competitors = EXCLUDED.max_competitors,
+               cf_ref = COALESCE(EXCLUDED.cf_ref, mcp_grants.cf_ref)
+        RETURNING id"""), {"u": username.lower(), "m": int(market_id), "o": own_brand_id,
+                           "cap": int(max_competitors), "ref": cf_ref, "by": created_by},
+        operation_name="mcp_upsert_grant", mappings=True)
+    gid = int(row["id"])
+    f._execute_with_rollback(_t("DELETE FROM mcp_grant_competitors WHERE grant_id = :g"), {"g": gid},
+                             operation_name="mcp_grant_clear_competitors")
+    for bid in sorted(set(int(b) for b in competitor_ids)):
+        f._execute_with_rollback(_t(
+            "INSERT INTO mcp_grant_competitors (grant_id, brand_id) VALUES (:g, :b) ON CONFLICT DO NOTHING"),
+            {"g": gid, "b": bid}, operation_name="mcp_grant_add_competitor")
+    from . import grants as _grants
+    _grants.invalidate(username)
+    return next((g for g in list_grants(username) if g["id"] == gid), {"id": gid})
+
+
+def grant_by_cf_ref(ref: str) -> dict[str, Any] | None:
+    from sqlalchemy import text as _t
+    row = _facade()._fetchone_with_rollback(_t(
+        "SELECT id, username FROM mcp_grants WHERE cf_ref = :r"), {"r": ref},
+        operation_name="mcp_grant_by_ref", mappings=True)
+    if row is None:
+        return None
+    return next((g for g in list_grants(row["username"]) if g["id"] == row["id"]), None)
+
+
+def delete_grant(grant_id: int) -> bool:
+    from sqlalchemy import text as _t
+    row = _facade()._fetchone_with_rollback(_t(
+        "DELETE FROM mcp_grants WHERE id = :g RETURNING username"), {"g": int(grant_id)},
+        operation_name="mcp_delete_grant", mappings=True)
+    if row is None:
+        return False
+    from . import grants as _grants
+    _grants.invalidate(row["username"])
+    return True

@@ -196,13 +196,17 @@ async def consent_page(request: Request, request_id: str = Query(""), session=De
         return _render_consent(request, {"error": "This consent link has expired. Go back to the app that asked to connect and try again."}, 404)
     if pending["username"] != _session_user(request):
         return _render_consent(request, {"error": "This connection request was started by a different user."}, 403)
+    from . import grants as _grants
+    user = await asyncio.to_thread(store.get_user, pending["username"])
+    grants = await asyncio.to_thread(_grants.load_for_user, pending["username"], (user or {}).get("role"))
     return _render_consent(request, {
         "request_id": request_id,
         "client_name": pending["client_name"],
         "redirect_host": urlparse(pending["redirect_uri"]).netloc or pending["redirect_uri"],
         "username": pending["username"],
         "site": config.host_name(),
-        "tools": [t.name for t in tools.available_tools()],
+        "access": grants.describe() if grants.restricted else None,
+        "tools": [t.name for t in tools.available_tools(grants)],
         "access_hours": int(config.ACCESS_TOKEN_TTL.total_seconds() // 3600),
         "refresh_days": config.REFRESH_TOKEN_TTL.days,
     })

@@ -75,10 +75,10 @@ def _tool_text_content(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _tools_for_listing() -> list[dict[str, Any]]:
+def _tools_for_listing(ctx=None) -> list[dict[str, Any]]:
     return [
         {"name": t.name, "description": t.description, "inputSchema": tools.input_schema(t)}
-        for t in tools.available_tools()
+        for t in tools.available_tools(getattr(ctx, "grants", None))
     ]
 
 
@@ -158,7 +158,7 @@ async def _handle(request: Request, authorization: str | None) -> JSONResponse:
         return JSONResponse(_ok(rpc_id, {}))
 
     if method == "tools/list":
-        return JSONResponse(_ok(rpc_id, {"tools": _tools_for_listing()}))
+        return JSONResponse(_ok(rpc_id, {"tools": _tools_for_listing(ctx)}))
 
     if method == "prompts/list":
         return JSONResponse(_ok(rpc_id, {"prompts": recipes.list_recipes()}))

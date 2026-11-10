@@ -100,7 +100,9 @@ def _topics_with_consensus(conn) -> list[dict[str, Any]]:
         SELECT topic, MAX(created_at) FROM analysis_versions
         WHERE version_data LIKE '%"category_name"%' AND topic <> '__all__'
         GROUP BY topic ORDER BY MAX(created_at) DESC""")).fetchall()
-    return [{"topic": r[0], "latest_run": r[1].isoformat() if r[1] else None} for r in rows]
+    from . import grants as _grants
+    g = _grants.current.get()
+    return [{"topic": r[0], "latest_run": r[1].isoformat() if r[1] else None} for r in rows if g.allows_topic(r[0])]
 
 
 def _runs(conn, topic: str, limit: int) -> list[tuple[str, dict[str, Any], datetime | None]]:

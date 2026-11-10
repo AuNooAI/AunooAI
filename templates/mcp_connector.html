@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Connect your assistant - {{ site or 'Aunoo' }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/aunoo-theme.css">
+    <link rel="stylesheet" href="/static/css/login.css">
+    <style>.login-container { max-width: 640px; } code { word-break: break-all; }</style>
+</head>
+<body>
+    <div class="container">
+        <div class="login-container">
+            <h2>Connect your assistant</h2>
+            <p class="text-muted">Signed in as <strong>{{ username }}</strong>. This account reads market data through
+                an AI assistant (Claude, ChatGPT, Cursor or your own agent). It has no pages here.</p>
+
+            <h5 class="mt-4">What you can read</h5>
+            <ul>
+                <li>Market{{ 's' if access.markets|length != 1 }}: {{ access.markets|join(', ') or '-' }}</li>
+                <li>Brands: {{ access.brands|join(', ') or '-' }}</li>
+            </ul>
+
+            <h5 class="mt-4">Claude (claude.ai or the desktop app)</h5>
+            <ol>
+                <li>Settings → Connectors → Add custom connector.</li>
+                <li>Name it <strong>{{ site }}</strong> and paste this URL: <code>{{ mcp_url }}</code></li>
+                <li>Leave the client fields empty. When the browser opens, sign in with this account and click Allow.</li>
+                <li>In a chat, enable the connector and ask: <em>"Call list_capabilities and tell me what you can read."</em></li>
+            </ol>
+
+            <details class="mb-3">
+                <summary class="text-muted">Other clients (a key instead of sign-in)</summary>
+                <p class="mt-2"><small>Claude Code, Cursor and scripts send a bearer key. Make one under
+                    <a href="/api/mcp/me/keys">your keys</a> (JSON API) or ask us for one, then:</small></p>
+                <pre class="small bg-light p-2"><code>claude mcp add --transport http {{ site_short }} {{ mcp_url }} --header "Authorization: Bearer &lt;your key&gt;"</code></pre>
+            </details>
+
+            <p class="text-muted"><small>
+                <a href="/change_password">Change password</a> ·
+                <a href="/logout">Sign out</a>
+            </small></p>
+        </div>
+    </div>
+</body>
+</html>

@@ -139,6 +139,7 @@ async def judge_articles(ctx=None, article_uris: Any = None, question: str | Non
 SPECS: dict[str, ToolSpec] = {
     "typed_judgment": ToolSpec(
         name="typed_judgment",
+        site_wide=True,
         description=(
             "Ask the site's decision model typed questions about a piece of text or a JSON state and get "
             "probabilities back instead of prose: a 'choice' returns a probability per option, a 'score' a "
@@ -156,6 +157,7 @@ SPECS: dict[str, ToolSpec] = {
     ),
     "judge_articles": ToolSpec(
         name="judge_articles",
+        site_wide=True,
         description=(
             "Ask one yes/no question about each of up to 40 of this site's articles (by URI, from any other "
             "tool's results) and get a probability per article from the decision model, sorted highest first. "

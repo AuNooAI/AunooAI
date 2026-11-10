@@ -39,6 +39,7 @@ _cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
 SPECS: dict[str, ToolSpec] = {
     "get_trust_signals": ToolSpec(
         name="get_trust_signals",
+        site_wide=True,
         description=(
             "The five Trust Signals for an article: ① Source (outlet bias, "
             "factual record, credibility) ② Claims ③ Origin (AI-written?) "

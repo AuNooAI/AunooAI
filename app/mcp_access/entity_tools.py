@@ -87,6 +87,11 @@ def _list_sync(market: Optional[str], query: Optional[str], limit: int) -> dict[
         if query:
             params["q"] = f"%{query.strip()}%"
             where.append("(b.display_name ILIKE :q OR b.name ILIKE :q)")
+        from . import grants as _grants
+        g = _grants.current.get()
+        if g.restricted:
+            params["granted"] = sorted(g.brand_ids) or [-1]
+            where.append("b.id = ANY(:granted)")
         rows = conn.execute(text(f"""
             SELECT b.id, b.display_name AS name, b.is_primary,
                    p.industry, p.hq_country, p.employee_count,

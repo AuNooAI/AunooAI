@@ -35,6 +35,10 @@ class ToolSpec:
     needs_saas: bool = False
     # Which Auspex method to call; None means a local handler in this module.
     method: str | None = field(default=None)
+    # Reads outside any topic, brand or market (web search, judging any
+    # article, rating any page), or spends paid quota with no scope to check.
+    # Refused for MKIntelUser accounts and left out of their tool list.
+    site_wide: bool = False
 
 
 _ARTICLE_LIST_BYTES = 64 * 1024
@@ -52,6 +56,7 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "search_news": ToolSpec(
         name="search_news",
+        site_wide=True,
         description="Search for news articles using TheNewsAPI",
         properties={
             "query": {"type": "string", "description": "Search query for news articles"},
@@ -363,6 +368,7 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "google_web_search": ToolSpec(
         name="google_web_search",
+        site_wide=True,
         # The name stays for existing clients. Bright Data answers first and
         # Google is the fallback until its Custom Search API closes on 1 Jan 2027.
         description="Web search (Bright Data, then Google), only when configured on this site",
@@ -386,8 +392,13 @@ def _offered(spec: ToolSpec) -> bool:
     return True
 
 
-def available_tools() -> list[ToolSpec]:
-    return [t for t in TOOLS.values() if _offered(t)]
+def available_tools(grants=None) -> list[ToolSpec]:
+    """The tools this site offers; with ``grants`` of a restricted account,
+    only the ones it may call."""
+    out = [t for t in TOOLS.values() if _offered(t)]
+    if grants is not None and getattr(grants, "restricted", False):
+        out = [t for t in out if not t.site_wide]
+    return out
 
 
 def input_schema(spec: ToolSpec) -> dict[str, Any]:
@@ -416,16 +427,21 @@ async def list_capabilities(ctx=None) -> dict[str, Any]:
     from app.database import get_database_instance
     from . import recipes
 
+    from . import grants as _grants
+    grants = getattr(ctx, "grants", None) or _grants.current.get()
     topics = await asyncio.to_thread(lambda: get_database_instance().get_topics())
+    if grants.restricted:
+        topics = [t for t in (topics or []) if grants.allows_topic(t)]
+    offered = available_tools(grants)
     out = {
         "server": config.server_name(),
         "base_url": config.base_url(),
         "connected_as": getattr(ctx, "username", None),
         "auth_kind": getattr(ctx, "auth_kind", None),
         "topics": list(topics or []),
-        "tools": [t.name for t in available_tools()],
+        "tools": [t.name for t in offered],
         # What each tool is for, in one sentence, so an assistant need not guess from the name.
-        "tool_purposes": {t.name: _first_sentence(t.description) for t in available_tools()},
+        "tool_purposes": {t.name: _first_sentence(t.description) for t in offered},
         "prompts": [r["name"] for r in recipes.list_recipes()],
         "prompt_purposes": {r["name"]: _first_sentence(r["description"]) for r in recipes.list_recipes()},
         "notes": (
@@ -447,6 +463,15 @@ async def list_capabilities(ctx=None) -> dict[str, Any]:
     guide = site_guide()
     if guide:
         out["site_guide"] = guide
+    if grants.restricted:
+        out["access"] = grants.describe()
+        out["notes"] = (
+            "This account reads one market and the brands named under access. Topic tools "
+            f"default to {grants.default_topic!r}; the other listed topics hold the brands' own "
+            "posts. Brand, entity and timeline tools answer only for the brands listed under "
+            "access. Market tools (vendors, analysis, horizon, briefings, top voices, benchmark) "
+            "cover the whole market."
+        )
     # The brand and market names, so a model can go straight to the brand
     # tools without a list_brands round trip. Absent when the module is off.
     try:
@@ -454,14 +479,21 @@ async def list_capabilities(ctx=None) -> dict[str, Any]:
         from app.core.modules import is_module_enabled
         conn = get_database_instance()._temp_get_connection()
         try:
-            if is_module_enabled("brand_watcher"):
+            if is_module_enabled("brand_watcher") and not grants.restricted:
                 out["brands"] = [
                     {"name": r[0], "primary": bool(r[1])} for r in conn.execute(_t(
                         "SELECT display_name, is_primary FROM bw_brands WHERE enabled = true "
                         "ORDER BY is_primary DESC, display_name")).fetchall()]
+            elif is_module_enabled("brand_watcher"):
+                # The granted brands only; "primary" is the account's own brand.
+                out["brands"] = [
+                    {"name": r[0], "primary": int(r[1]) in grants.own_brand_ids} for r in conn.execute(_t(
+                        "SELECT display_name, id FROM bw_brands WHERE id = ANY(:ids) ORDER BY display_name"),
+                        {"ids": sorted(grants.brand_ids)}).fetchall()]
             if is_module_enabled("market_monitor"):
                 out["markets"] = [r[0] for r in conn.execute(_t(
-                    "SELECT name FROM bw_markets WHERE enabled = true ORDER BY name")).fetchall()]
+                    "SELECT name, id FROM bw_markets WHERE enabled = true ORDER BY name")).fetchall()
+                    if grants.allows_market(r[1])]
         finally:
             conn.close()
     except Exception:  # noqa: BLE001 - the capability list stands without the names
@@ -515,6 +547,8 @@ def _social_posts_sync(brand: str | None, topic: str | None, days_back: int, min
                 ), {"n": brand}).fetchone()
                 if row:
                     brand_ids = [int(row[0])]
+                    from . import grants as _g
+                    _g.require_brand(brand_ids[0])
             if not brand_ids and topics_csv:
                 brand_ids = esr.brands_for_topics(conn, topics_csv)
             if brand_ids:
@@ -670,3 +704,9 @@ from . import prose_tools as _prose_tools  # noqa: E402
 
 TOOLS.update(_prose_tools.SPECS)
 _LOCAL_HANDLERS.update(_prose_tools.HANDLERS)
+
+# ── Source checks: does the cited page say what the sentence says (text matching, no model) ─
+from . import sourcecheck_tools as _sourcecheck_tools  # noqa: E402
+
+TOOLS.update(_sourcecheck_tools.SPECS)
+_LOCAL_HANDLERS.update(_sourcecheck_tools.HANDLERS)

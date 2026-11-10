@@ -2462,7 +2462,8 @@ Remember to cite your sources and provide actionable insights where possible."""
                 t_users.c.username,
                 t_users.c.password_hash,
                 t_users.c.force_password_change,
-                t_users.c.completed_onboarding
+                t_users.c.completed_onboarding,
+                t_users.c.role,
             ).where(t_users.c.username == username)
 
             result = conn.execute(stmt).mappings()  # CRITICAL: .mappings() for PostgreSQL
@@ -2474,7 +2475,8 @@ Remember to cite your sources and provide actionable insights where possible."""
                     'username': row['username'],
                     'password': row['password_hash'],  # Keep the key as 'password' for compatibility
                     'force_password_change': bool(row['force_password_change']),
-                    'completed_onboarding': bool(row['completed_onboarding'])
+                    'completed_onboarding': bool(row['completed_onboarding']),
+                    'role': row['role'] or 'user',
                 }
 
             conn.commit()  # CRITICAL: Commit to close transaction

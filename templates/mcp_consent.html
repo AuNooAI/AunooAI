@@ -21,11 +21,19 @@
                 signed in as <strong>{{ username }}</strong>.
             </p>
             <p>It will be able to:</p>
+            {% if access %}
+            <ul>
+                <li>Read the market{{ 's' if access.markets|length != 1 }} {{ access.markets|join(', ') }}: vendors, analysis, briefings, top voices</li>
+                <li>Read news, posts and timelines for {{ access.brands|join(', ') or 'no brands' }}</li>
+                <li>Use the named playbooks (prompts) this site publishes</li>
+            </ul>
+            {% else %}
             <ul>
                 <li>Read the topics this site tracks and their articles</li>
                 <li>Run searches, sentiment and category analysis over those articles</li>
                 <li>Use the named playbooks (prompts) this site publishes</li>
             </ul>
+            {% endif %}
             <details class="mb-3">
                 <summary class="text-muted">Tools it can call ({{ tools|length }})</summary>
                 <small class="text-muted">{{ tools|join(', ') }}</small>

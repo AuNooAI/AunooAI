@@ -10,7 +10,7 @@ import logging
 import time
 from typing import Any, Awaitable, Callable
 
-from . import config, store, tools
+from . import config, grants as _grants, store, tools
 from .auth import McpAuthContext
 from .errors import McpError, TimeoutToolError, ToolError
 from app.middleware.non_admin_read_only import read_only_enabled
@@ -23,6 +23,37 @@ WRITE_TOOLS = frozenset({"add_dalet_battlecard_note"})
 
 def is_write_tool(spec: Any) -> bool:
     return bool(getattr(spec, "writes", False)) or getattr(spec, "name", "") in WRITE_TOOLS
+
+
+# Arguments that name a scope of their own. When one is given, the call is
+# checked where that scope is resolved (brand_tools._brand_row and friends),
+# and no default topic is filled in.
+_SCOPE_ARGS = ("brand", "brand_id", "market", "market_id", "vendor", "vendor_id", "entity", "entity_id")
+
+
+def apply_grants(spec: Any, arguments: dict[str, Any], grants: _grants.Grants) -> dict[str, Any]:
+    """Refuse site-wide tools for a restricted account, check a given topic
+    against its grant, and fill in the grant's default topic where the tool
+    would otherwise read every topic."""
+    if not grants.restricted:
+        return arguments
+    if getattr(spec, "site_wide", False):
+        raise ToolError(f"{spec.name} is not available to this account; it reads outside the "
+                        "markets and brands the account is granted.")
+    out = dict(arguments)
+    if "topic" in spec.properties:
+        given = out.get("topic")
+        if given not in (None, ""):
+            if not grants.allows_topic(str(given)):
+                raise ToolError(f"topic {given!r} is not available to this account; its topics are "
+                                f"{', '.join(grants.topics) or '-'}. Call list_capabilities for the names.")
+            out["topic"] = grants.topic_spelling(str(given))
+        elif not any(out.get(k) not in (None, "") for k in _SCOPE_ARGS):
+            if grants.default_topic:
+                out["topic"] = grants.default_topic
+            else:
+                raise ToolError("this account has no topic to read; ask the site administrator")
+    return out
 
 logger = logging.getLogger(__name__)
 
@@ -193,11 +224,16 @@ async def dispatch(
     status = "ok"
     error_code: str | None = None
     response_bytes: int | None = None
+    grants = getattr(ctx, "grants", None) or _grants.EVERYTHING
+    token = _grants.current.set(grants)
     try:
         spec, fn = tools.resolve(tool_name)
         if is_write_tool(spec) and read_only_enabled() and (ctx.role or "user") != "admin":
             raise ToolError(f"{tool_name} changes shared data, and this account can only read. "
                             "Ask an administrator to make the change.")
+        if grants.restricted and is_write_tool(spec):
+            raise ToolError(f"{tool_name} changes shared data; this account can only read.")
+        arguments = apply_grants(spec, arguments, grants)
         args = coerce_arguments(spec, arguments)
         args["ctx"] = ctx
         kwargs = filter_kwargs_to_signature(fn, args)
@@ -223,6 +259,7 @@ async def dispatch(
         error_code = type(exc).__name__
         raise
     finally:
+        _grants.current.reset(token)
         await record_tool_call(
             ctx,
             tool_name=tool_name[:64],

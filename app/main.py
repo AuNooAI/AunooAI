@@ -215,6 +215,10 @@ class DiaAPIConfig(BaseModel):
 if os.getenv('ENVIRONMENT') == 'production':
     app.add_middleware(HTTPSRedirectMiddleware)
 
+# Old page addresses -> the rebuilt ui-next pages, when AUNOO_UI_NEXT=1 (see the module)
+from app.middleware.ui_next_redirect import UiNextRedirectMiddleware
+app.add_middleware(UiNextRedirectMiddleware)
+
 # Include the prompt router
 app.include_router(prompt_router)
 logger.info("Prompt routes included")
@@ -374,6 +378,8 @@ async def login(
         from app.core.modules import is_dedicated_bw
         if user.get('force_password_change'):
             return RedirectResponse(url="/change_password", status_code=status.HTTP_302_FOUND)
+        elif user.get('role') == "MKIntelUser":
+            return RedirectResponse(url="/connector", status_code=status.HTTP_302_FOUND)
         elif not user.get('completed_onboarding') and not is_dedicated_bw():
             # Dedicated Brand Watcher tenants skip the topic wizard
             return RedirectResponse(url="/onboarding", status_code=status.HTTP_302_FOUND)

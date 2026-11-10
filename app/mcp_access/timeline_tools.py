@@ -110,6 +110,8 @@ def _resolve_scope(conn, brand: Optional[str], brand_id: Optional[int],
     if topic:
         from app.services.timeline_rollup import resolve_scope_for_topic
         from app.services.timeline_events import scope_label
+        from . import grants as _grants
+        topic = _grants.require_topic(topic) or topic
         st, sid = resolve_scope_for_topic(conn, topic.strip())
         if st == "topic":
             exists = conn.execute(text(
@@ -206,6 +208,12 @@ async def list_timelines(ctx=None) -> dict[str, Any]:
                 FROM timeline_events GROUP BY scope_type, scope_id""")).fetchall()}
             docs = {(r[0], r[1]): _iso(r[2]) for r in conn.execute(text(
                 "SELECT scope_type, scope_id, generated_at FROM timeline_state_docs")).fetchall()}
+            from . import grants as _grants
+            g = _grants.current.get()
+            if g.restricted:
+                scopes = [s for s in scopes if (
+                    (s["scope_type"] == "brand" and str(s["scope_id"]).isdigit() and g.allows_brand(int(s["scope_id"])))
+                    or (s["scope_type"] != "brand" and g.allows_topic(str(s["scope_id"]))))]
             out = []
             for s in scopes:
                 key = (s["scope_type"], s["scope_id"])

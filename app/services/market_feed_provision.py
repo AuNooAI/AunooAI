@@ -164,7 +164,124 @@ def info(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
                      for r in rows]}
 
 
-ACTIONS = {"activate": activate, "reissue": reissue, "set_status": set_status, "info": info}
+# ---------------------------------------------------------------------------
+# Vendor intelligence accounts (MKIntelUser): an MCP-only account for one
+# vendor on this market, with named competitors. app/mcp_access/mkintel.py.
+# ---------------------------------------------------------------------------
+
+def _mk():
+    from app.mcp_access import mkintel
+    return mkintel
+
+
+def _mk_grant_or_404(ref: str) -> Dict[str, Any]:
+    from app.mcp_access import store as mcp_store
+    g = mcp_store.grant_by_cf_ref(ref)
+    if not g:
+        raise ProvisionError(404, "no such vendor account")
+    return g
+
+
+def _mk_result(grant: Dict[str, Any], password: Optional[str] = None) -> Dict[str, Any]:
+    out = {**_mk().connect_info(grant["username"]), "row_id": grant["id"],
+           "market": grant.get("market_name"), "vendor": grant.get("own_brand_name"),
+           "competitors": grant.get("competitor_names") or [], "max_competitors": grant.get("max_competitors")}
+    if password:
+        out["password"] = password
+    return out
+
+
+def vendors(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+    """The market's vendor list, for choosing a vendor and its competitors."""
+    from app.mcp_access import grants as mcp_grants
+    found = mcp_grants.market_vendor_ids(c, market["id"])
+    return {"market_id": market["id"], "market_name": market["name"],
+            "vendors": [{"id": i, "name": n} for i, n in sorted(found.items(), key=lambda kv: kv[1].lower())]}
+
+
+def mkintel_activate(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+    ref = _clean_ref(body.get("ref"))
+    email = (body.get("email") or "").strip().lower()
+    if not msub.EMAIL_RE.match(email):
+        raise ProvisionError(400, "email is not valid")
+    from app.mcp_access import store as mcp_store
+    if mcp_store.grant_by_cf_ref(ref):
+        raise ProvisionError(409, "exists")
+    mk = _mk()
+    try:
+        user, password = mk.ensure_account(email, name=body.get("name"))
+        g = mk.set_grant(user["username"], market=market["id"], own_brand=body.get("vendor"),
+                         competitors=list(body.get("competitors") or []),
+                         max_competitors=body.get("max_competitors"), created_by="cyberfuturists", cf_ref=ref)
+    except mk.MKIntelError as e:
+        raise ProvisionError(400, str(e))
+    grant = _mk_grant_or_404(ref)
+    logger.info("feed provision: vendor account %s activated for Cyberfuturists %s", user["username"], ref)
+    return _mk_result(grant, password)
+
+
+def mkintel_reissue(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+    grant = _mk_grant_or_404(_clean_ref(body.get("ref")))
+    try:
+        password = _mk().reissue(grant["username"])
+    except _mk().MKIntelError as e:
+        raise ProvisionError(409, str(e))
+    return _mk_result(grant, password)
+
+
+def mkintel_scope(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+    """Change the vendor, the competitor list or the cap."""
+    ref = _clean_ref(body.get("ref"))
+    grant = _mk_grant_or_404(ref)
+    mk = _mk()
+    try:
+        mk.set_grant(grant["username"], market=grant["market_id"],
+                     own_brand=body.get("vendor", grant.get("own_brand_id")),
+                     competitors=list(body.get("competitors") if body.get("competitors") is not None
+                                      else grant.get("competitor_ids") or []),
+                     max_competitors=body.get("max_competitors", grant.get("max_competitors")),
+                     created_by="cyberfuturists", cf_ref=ref)
+    except mk.MKIntelError as e:
+        raise ProvisionError(400, str(e))
+    return _mk_result(_mk_grant_or_404(ref))
+
+
+def mkintel_set_status(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+    grant = _mk_grant_or_404(_clean_ref(body.get("ref")))
+    status = body.get("status")
+    if status not in STATUSES:
+        raise ProvisionError(400, "status must be active, past_due or cancelled")
+    # past_due keeps access, as for feed keys; cancelled cuts it off.
+    try:
+        _mk().set_active(grant["username"], status != "cancelled")
+    except _mk().MKIntelError as e:
+        raise ProvisionError(409, str(e))
+    return {"row_id": grant["id"], "status": status}
+
+
+def mkintel_info(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+    refs = body.get("refs") or []
+    if not isinstance(refs, list) or len(refs) > 500:
+        raise ProvisionError(400, "refs must be a list of at most 500 ids")
+    refs = [_clean_ref(r) for r in refs]
+    if not refs:
+        return {"rows": []}
+    from app.mcp_access import store as mcp_store
+    grants = [g for g in mcp_store.list_grants() if g.get("cf_ref") in set(refs)]
+    use = _mk().usage([g["username"] for g in grants])
+    rows = []
+    for g in grants:
+        u = use.get(g["username"], {})
+        rows.append({"ref": g["cf_ref"], "row_id": g["id"], "status": "active" if u.get("active") else "cancelled",
+                     "username": g["username"], "vendor": g.get("own_brand_name"),
+                     "competitors": g.get("competitor_names") or [], "max_competitors": g.get("max_competitors"),
+                     "mcp_key_last_used_at": u.get("mcp_last_used_at"), "mcp_calls_30d": u.get("mcp_calls_30d", 0)})
+    return {"rows": rows}
+
+
+ACTIONS = {"activate": activate, "reissue": reissue, "set_status": set_status, "info": info,
+           "vendors": vendors, "mkintel_activate": mkintel_activate, "mkintel_reissue": mkintel_reissue,
+           "mkintel_scope": mkintel_scope, "mkintel_set_status": mkintel_set_status, "mkintel_info": mkintel_info}
 
 
 def _scalar(c, sql: str, params: Dict[str, Any]) -> Any:

@@ -22,6 +22,7 @@ from typing import Any, Optional
 
 from sqlalchemy import text
 
+from . import grants as _grants
 from .errors import ToolError
 
 
@@ -64,11 +65,18 @@ def _brand_row(conn, brand: Optional[str], brand_id: Optional[int]) -> tuple[int
              WHERE LOWER(display_name) = LOWER(:n) OR LOWER(name) = LOWER(:n)
              ORDER BY enabled DESC, is_primary DESC LIMIT 1"""), {"n": name}).fetchone()
     else:
-        row = conn.execute(text("""
-            SELECT id, display_name FROM bw_brands WHERE enabled = true
-             ORDER BY is_primary DESC, display_name LIMIT 1""")).fetchone()
+        g = _grants.current.get()
+        if g.restricted and g.own_brand_ids:
+            # An MKIntelUser's "the brand" is its own vendor, not the site's primary.
+            row = conn.execute(text("SELECT id, display_name FROM bw_brands WHERE id = :b"),
+                               {"b": min(g.own_brand_ids)}).fetchone()
+        else:
+            row = conn.execute(text("""
+                SELECT id, display_name FROM bw_brands WHERE enabled = true
+                 ORDER BY is_primary DESC, display_name LIMIT 1""")).fetchone()
     if not row:
         raise ToolError("brand not found; call list_brands for the names this site tracks")
+    _grants.require_brand(int(row[0]))
     return int(row[0]), row[1]
 
 
@@ -80,9 +88,14 @@ def _market_id(conn, market: Optional[str], market_id: Optional[int]) -> int:
             SELECT id FROM bw_markets WHERE LOWER(name) = LOWER(:n) OR slug = LOWER(:n)
              ORDER BY enabled DESC LIMIT 1"""), {"n": market.strip()}).fetchone()
     else:
-        row = conn.execute(text("SELECT id FROM bw_markets WHERE enabled = true ORDER BY id LIMIT 1")).fetchone()
+        g = _grants.current.get()
+        if g.restricted and g.market_ids:
+            row = (min(g.market_ids),)
+        else:
+            row = conn.execute(text("SELECT id FROM bw_markets WHERE enabled = true ORDER BY id LIMIT 1")).fetchone()
     if not row:
         raise ToolError("market not found; call list_markets for the names this site tracks")
+    _grants.require_market(int(row[0]))
     return int(row[0])
 
 
@@ -105,6 +118,8 @@ async def list_brands(ctx=None) -> dict[str, Any]:
                   FROM bw_brands b
                  ORDER BY b.is_primary DESC, b.enabled DESC, b.display_name
             """)).mappings().all()
+            g = _grants.current.get()
+            rows = [r for r in rows if g.allows_brand(int(r["id"]))]
             return {"brands": [_plain(dict(r)) for r in rows],
                     "note": "Pass display_name as `brand` to the other brand tools. "
                             "The primary brand is the site's own; the rest are competitors."}
@@ -166,6 +181,9 @@ async def get_brand_perception(ctx=None, days_back: int = 90) -> dict[str, Any]:
     from app.routes.brand_watcher_routes import get_perception_dimensions
     res = await get_perception_dimensions(days_back=max(1, min(int(days_back), 730)), session=None)
     out = _plain(res)
+    g = _grants.current.get()
+    if g.restricted and isinstance(out, dict):
+        out["brands"] = [b for b in out.get("brands") or [] if g.allows_brand(int(b.get("brand_id", -1)))]
     out["note"] = ("Per brand, five perception surfaces: media (news sentiment), social, community "
                    "(Reddit), employee (Glassdoor), investor. score = (positive - negative) / n x 100.")
     return out
@@ -215,7 +233,13 @@ async def get_brand_alerts(ctx=None, limit: int = 50, unacked_only: bool = False
     from app.routes.brand_watcher_routes import list_alert_events
     res = await list_alert_events(limit=max(1, min(int(limit), 200)), unacked_only=bool(unacked_only),
                                   session=None)
-    return _plain(res) if isinstance(res, dict) else {"alerts": _plain(res)}
+    out = _plain(res) if isinstance(res, dict) else {"alerts": _plain(res)}
+    g = _grants.current.get()
+    if g.restricted:
+        for key in ("events", "alerts"):
+            if isinstance(out.get(key), list):
+                out[key] = [e for e in out[key] if g.allows_brand(int(e.get("brand_id") or -1))]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -225,8 +249,13 @@ async def get_brand_alerts(ctx=None, limit: int = 50, unacked_only: bool = False
 async def list_markets(ctx=None) -> dict[str, Any]:
     _module_on("market_monitor")
     from app.routes.market_monitor_routes import list_markets as _list
-    res = await _list(session=None)
-    return {"markets": _plain(res),
+    res = _plain(await _list(session=None))
+    g = _grants.current.get()
+    if g.restricted:
+        items = res.get("markets") if isinstance(res, dict) else res
+        kept = [m for m in (items or []) if isinstance(m, dict) and g.allows_market(int(m.get("id", -1)))]
+        res = {**res, "markets": kept} if isinstance(res, dict) else kept
+    return {"markets": res,
             "note": "Pass `name` as `market` (or `id` as `market_id`) to the other market tools."}
 
 
@@ -437,7 +466,8 @@ async def get_app_ratings(ctx=None, brand: str | None = None,
             ids = [(int(r[0]), r[1]) for r in conn.execute(text("""
                 SELECT id, display_name FROM bw_brands
                  WHERE enabled = true AND config ? 'app_store_targets'
-                 ORDER BY is_primary DESC, display_name""")).fetchall()]
+                 ORDER BY is_primary DESC, display_name""")).fetchall()
+                   if _grants.current.get().allows_brand(int(r[0]))]
     finally:
         conn.close()
     brands = []

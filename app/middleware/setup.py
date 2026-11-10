@@ -28,6 +28,11 @@ def setup_middleware(app):
     from app.middleware.non_admin_read_only import NonAdminReadOnlyMiddleware
     app.add_middleware(NonAdminReadOnlyMiddleware)
 
+    # MKIntelUser accounts (MCP-only vendor accounts) see one page, /connector.
+    # Also inside the session middleware.
+    from app.middleware.mkintel_gate import MKIntelGateMiddleware
+    app.add_middleware(MKIntelGateMiddleware)
+
     # Add session middleware first
     app.add_middleware(
         SessionMiddleware,

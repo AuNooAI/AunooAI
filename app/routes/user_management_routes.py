@@ -114,8 +114,8 @@ async def create_user(
         raise HTTPException(status_code=400, detail="Email already registered")
 
     # Validate role
-    if user_data.role not in ['admin', 'user']:
-        raise HTTPException(status_code=400, detail="Invalid role. Must be 'admin' or 'user'")
+    if user_data.role not in ['admin', 'user', 'MKIntelUser']:
+        raise HTTPException(status_code=400, detail="Invalid role. Must be 'admin', 'user' or 'MKIntelUser'")
 
     # Hash password
     password_hash = get_password_hash(user_data.password)
@@ -168,7 +168,7 @@ async def update_user(
     update_dict = updates.dict(exclude_unset=True)
 
     # Validate role if being updated
-    if 'role' in update_dict and update_dict['role'] not in ['admin', 'user']:
+    if 'role' in update_dict and update_dict['role'] not in ['admin', 'user', 'MKIntelUser']:
         raise HTTPException(status_code=400, detail="Invalid role")
 
     try:

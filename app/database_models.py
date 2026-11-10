@@ -746,6 +746,25 @@ t_mcp_api_keys = Table(
     Index('ix_mcp_api_keys_username', 'username'),
 )
 
+t_mcp_grants = Table(
+    'mcp_grants', metadata,
+    Column('id', Integer, primary_key=True),
+    Column('username', Text, ForeignKey('users.username', ondelete='CASCADE'), nullable=False),
+    Column('market_id', Integer, ForeignKey('bw_markets.id', ondelete='CASCADE'), nullable=False),
+    Column('own_brand_id', Integer, ForeignKey('bw_brands.id', ondelete='SET NULL')),
+    Column('max_competitors', Integer, nullable=False, server_default=text('5')),
+    Column('cf_ref', Text, unique=True),
+    Column('created_by', Text),
+    Column('created_at', DateTime(timezone=True), nullable=False, server_default=text('now()')),
+    UniqueConstraint('username', 'market_id', name='uq_mcp_grants_user_market'),
+)
+
+t_mcp_grant_competitors = Table(
+    'mcp_grant_competitors', metadata,
+    Column('grant_id', Integer, ForeignKey('mcp_grants.id', ondelete='CASCADE'), primary_key=True),
+    Column('brand_id', Integer, ForeignKey('bw_brands.id', ondelete='CASCADE'), primary_key=True),
+)
+
 t_oauth_clients = Table(
     'oauth_clients', metadata,
     Column('client_id', String(64), primary_key=True),
