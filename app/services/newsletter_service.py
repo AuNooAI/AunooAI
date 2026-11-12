@@ -369,6 +369,7 @@ class NewsletterService:
 
                 for query in search_queries:
                     try:
+                        from app.vector_store import similarity_from_distance
                         results = self.vector_store(
                             query=query,
                             top_k=50,
@@ -390,7 +391,7 @@ class NewsletterService:
                                         "future_signal": metadata.get("future_signal", ""),
                                         "pub_date": metadata.get("pub_date") or metadata.get("publication_date", ""),
                                         "news_source": metadata.get("news_source", "Unknown"),
-                                        "similarity_score": result.get("score", 0.0)
+                                        "similarity_score": similarity_from_distance(result.get("score"))
                                     })
                     except Exception as e:
                         self.logger.debug(f"Vector search failed: {e}")

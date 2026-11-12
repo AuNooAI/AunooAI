@@ -235,11 +235,16 @@ class Reputation(Check):
 class Origin(Check):
     """Whether the cited page itself reads as AI-written, by the house
     AI-tells rules over the article body: tells per thousand words, by type.
+    Em dashes, lists of three and sentences opening with "But" are ordinary in
+    edited journalism and are not counted. A page under 200 words is unchecked,
+    and "rewrite" needs at least four tells of two kinds.
     About the source, not the sentence; never changes a citation verdict."""
     NAME, LAYER = "origin", "page"
+    VERSION = "2"      # 2: em dashes, lists of three and sentence-opening conjunctions are not counted on a published page;
+                       #    under 200 words is unchecked; "rewrite" needs four tells of two kinds as well as the density
     OUTCOMES = {"clean": "no or almost no tells per thousand words", "acceptable": "a few tells per thousand words",
-                "rewrite": "dense with tells: the page reads as AI-written",
-                "unchecked": "no body text, or the detector is not installed", "not_requested": "the ai_tells method is not enabled"}
+                "rewrite": "dense with tells of more than one kind: the page may be AI-written",
+                "unchecked": "no body text, too short to judge, or the detector is not installed", "not_requested": "the ai_tells method is not enabled"}
 
     def run(self, rec: PageRecord, data: Optional[Dict[str, Any]]) -> Finding:
         if data is None:
@@ -250,8 +255,8 @@ class Origin(Check):
         v = v if v in ("clean", "acceptable", "rewrite") else "unchecked"
         why = {"clean": f"{data.get('tell_count', 0)} AI tells in {data.get('words', 0)} words; reads as human-written.",
                "acceptable": f"{data.get('tell_count', 0)} AI tells in {data.get('words', 0)} words ({data.get('tells_per_1000_words')} per thousand).",
-               "rewrite": f"{data.get('tell_count', 0)} AI tells in {data.get('words', 0)} words ({data.get('tells_per_1000_words')} per thousand); the page reads as AI-written.",
-               "unchecked": "The detector gave no verdict."}[v]
+               "rewrite": f"{data.get('tell_count', 0)} AI tells in {data.get('words', 0)} words ({data.get('tells_per_1000_words')} per thousand); the page may be AI-written.",
+               "unchecked": data.get("why") or "The detector gave no verdict."}[v]
         return self.finding(v, why, tell_count=data.get("tell_count"), words=data.get("words"),
                             tells_per_1000_words=data.get("tells_per_1000_words"), by_type=data.get("by_type"))
 
@@ -307,7 +312,8 @@ class Passage(Check):
     the headline, a link list or outside the body is reported and does not
     ground. Whether a paraphrase is faithful is not this check's question."""
     NAME, LAYER = "passage", "citation"
-    VERSION = "4"      # 2: case is never folded; 3: finders are plug-in methods; 4: looks in every usable text of the page, record first
+    VERSION = "5"      # 2: case is never folded; 3: finders are plug-in methods; 4: looks in every usable text of the page, record first;
+                       # 5: when the precise extraction is thin, the wider text counts as body (extract.effective_body)
     OUTCOMES = {"found": "exact text in the body, case included (match kind recorded: exact, whitespace, markdown, typographic)",
                 "found_outside_body": "in the page but not in the article body",
                 "found_in_title": "the quote is the headline", "found_in_links": "the quote is in a link list",
@@ -363,7 +369,8 @@ class Passage(Check):
             return self.finding("found_in_links", "The quote sits in a list of links (related stories), not the body.", **ev)
         if tm.overlaps(s, e, furn_r):
             return self.finding("found_in_furniture", "The quote sits in page furniture, not the body.", **ev)
-        body = cap.body_text or ""
+        body, basis = ex.effective_body(cap.body_text, cap.full_text, rec.page_title or cap.page_title, cap.extractor)
+        ev["body_basis"] = basis
         if cap.extractor == "trafilatura" and body and tm.find_passage(body, q) is None:
             return self.finding("found_outside_body", "The quote is on the page but outside the article body.", **ev)
         return self.finding("found", f"The quote is in the article body ({hit.match} match).", **ev)
@@ -372,10 +379,16 @@ class Passage(Check):
 class Datapoints(Check):
     """Whether every figure, name and date the sentence asserts is in the
     page's main body. Numbers are normalised on both sides; names may appear
-    as a word form; dates match by day when the sentence gives one."""
+    as a word form; dates match by day when the sentence gives one. When the
+    precise extraction kept under 1,500 characters, or under half of what the
+    wider extraction kept, the wider text counts as body too, without its
+    title, link-only and teaser lines (recorded as ``body_basis``)."""
     NAME, LAYER = "datapoints", "citation"
-    VERSION = "11"     # ... 9: no month inference; 10: validators are plug-in methods (methods.py), regex_patterns added;
-                       # 11: a datapoint missing from the record is looked for in the page's other usable texts
+    VERSION = "13"     # ... 9: no month inference; 10: validators are plug-in methods (methods.py), regex_patterns added;
+                       # 11: a datapoint missing from the record is looked for in the page's other usable texts;
+                       # 12: a bare B after a figure is billion (textmatch; on wileytest since 9 Nov 2026);
+                       # 13: when the precise extraction is thin, the wider text counts as body (extract.effective_body);
+                       #     compound number words ("Fifty-two"); a unit-less range against ends written with their unit
     OUTCOMES = {"all_found": "every datapoint is in the body", "some_found": "some are, some are not",
                 "none_found": "none of them is", "no_datapoints": "the sentence asserts no checkable specific",
                 "unchecked": "no usable page text"}
@@ -388,7 +401,7 @@ class Datapoints(Check):
         cap = rec.capture
         if cap is None or not rec.usable():
             return self.unchecked("No usable page text to look in.")
-        body = cap.body_text or cap.full_text or ""
+        body, basis = ex.effective_body(cap.body_text, cap.full_text, rec.page_title or cap.page_title, cap.extractor)
         full = cap.full_text or body
         fbody = tm.fold(body)
         context = {"printed_title": cit.printed_title, "host": host_of(rec.final_url or rec.canonical_url or cit.url),
@@ -416,7 +429,7 @@ class Datapoints(Check):
             for other in others:
                 if not (missing or outside):
                     break
-                obody = other.body_text or other.full_text or ""
+                obody, _ = ex.effective_body(other.body_text, other.full_text, other.page_title, other.extractor)
                 ofull = other.full_text or obody
                 hits = set()
                 for name in validators:
@@ -437,7 +450,7 @@ class Datapoints(Check):
         # paraphrase to decide a verdict, so they are evidence for the reader and the model, not a rule.
         terms_missing = tm.content_terms_missing(cit.claim_text, fbody)
         ev = {"found": found, "missing": missing, "outside_body": outside, "relative_time": relative,
-              "terms_missing": terms_missing, "capture_id": cap.id, "validators": validators}
+              "terms_missing": terms_missing, "capture_id": cap.id, "validators": validators, "body_basis": basis}
         total = len(found) + len(missing) + len(outside)
         if total == 0:
             return self.finding("no_datapoints", "The sentence asserts no figure, name or date to check.", **ev)

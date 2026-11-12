@@ -98,6 +98,10 @@ _FURNITURE_LINE_RES = [
                r"already a member\??|already a subscriber\??|already have an account\??|log in\s*$|sign in\s*$|"
                r"subscribe (?:now|today)|get the [\w ]{2,30} newsletter|sign up (?:to|for) [\w ]{2,40} newsletter|"
                r"read more:|more about:|most popular|most read|recommended|watch more|listen to this article)\b.*$", re.I),
+    # Teasers for other stories set between an article's paragraphs ("MUST READ: ...", Business Today,
+    # 12 Nov 2026). The colon is part of the pattern here: "read more:" in the line above ends in \b,
+    # which a colon followed by a space never satisfies.
+    re.compile(r"^\s*(?:must read|also read|also see|see also|read also|read more|more about)\s*[:|–—-]\s.*$", re.I),
 ]
 
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -284,6 +288,34 @@ def body_markers(text: str) -> Dict[str, Optional[str]]:
 # the assistant wrote. The AI-tells scan of a page skips them.
 MARKUP_TELLS = frozenset({"markdown_formatting", "excessive_bold", "title_case_heading", "staccato_list",
                           "curly_quotes", "foreign_script_artefact"})
+
+# Tell types that are ordinary in edited journalism: the em dash is house typography at
+# Reuters and Fortune, a list of three is how a reporter names three things, and a sentence
+# opening with "But" is normal news prose. Counting them marked 25 of 40 cited pages as
+# AI-written, Reuters among them (source check run 36, 12 Nov 2026). The scan of a page skips them.
+PAGE_STYLE_TELLS = frozenset({"em_dash_overuse", "rule_of_three", "initial_conjunction"})
+#: below this many words a page is too short to say anything about
+ORIGIN_MIN_WORDS = 200
+#: "rewrite" needs this many tells of at least this many kinds, as well as the density
+ORIGIN_MIN_TELLS = 4
+ORIGIN_MIN_KINDS = 2
+
+
+def effective_body(body: Optional[str], full: Optional[str], title: Optional[str] = None,
+                   extractor: Optional[str] = None) -> Tuple[str, str]:
+    """(text, basis): the text a figure or quote may ground in. Normally the precise
+    extraction. When that pass kept under MIN_CHARS characters, or under half of what the
+    wider pass kept, it has dropped article paragraphs (Business Today: 610 of 3,478
+    characters, 12 Nov 2026), so the wider text counts too, with its title, link-only and
+    furniture lines blanked. ``basis`` is "body" or "body+full_text"."""
+    body, full = body or "", full or ""
+    if extractor != "trafilatura" or not full or full == body:
+        return body or full, "body"
+    if len(body) >= MIN_CHARS and len(body) * 2 >= len(full):
+        return body, "body"
+    wider, _ = body_from_markdown(full, title)
+    return (body + "\n\n" + wider) if body else wider, "body+full_text"
+
 
 _MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")

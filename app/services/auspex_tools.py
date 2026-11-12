@@ -11,7 +11,7 @@ from typing import Dict, List, Optional
 from app.collectors.thenewsapi_collector import TheNewsAPICollector
 from app.database import get_database_instance
 from app.analyze_db import AnalyzeDB
-from app.vector_store import search_articles as vector_search_articles
+from app.vector_store import search_articles as vector_search_articles, similarity_from_distance
 from app.ai_models import get_ai_model, get_available_models
 from app.retrieval.reranker import rerank, overfetch_limit
 
@@ -218,7 +218,7 @@ class AuspexToolsService:
                             "publication_date": result["metadata"].get("publication_date"),
                             "news_source": result["metadata"].get("news_source"),
                             "tags": result["metadata"].get("tags", "").split(",") if result["metadata"].get("tags") else [],
-                            "similarity_score": result.get("score", 0),
+                            "similarity_score": similarity_from_distance(result.get("score")),
                             "_from_vector_db": True,  # Mark as from internal vector database
                             "source_type": "database"  # Explicit source type for routing
                         })
@@ -975,7 +975,7 @@ Analyzing the {len(articles)} most recent articles
                     continue
                 seen.add(uri)
                 row = dict(metadata)
-                row["similarity_score"] = hit.get("score", 0)
+                row["similarity_score"] = similarity_from_distance(hit.get("score"))
                 semantic.append(row)
         except Exception as e:
             logger.warning(f"Vector pass failed for '{query}': {e}")
@@ -1069,7 +1069,7 @@ Analyzing the {len(articles)} most recent articles
             "summary": {
                 "total_articles": len(articles),
                 "date_range": self._get_date_range(articles),
-                "sources": list(set(article.get('source', 'Unknown') for article in articles)),
+                "sources": sorted(set(self._source_of(article) for article in articles)),
                 "categories": list(set(article.get('category', 'Uncategorized') for article in articles))
             },
             "sentiment_breakdown": self._analyze_sentiment_breakdown(articles),
@@ -1083,12 +1083,35 @@ Analyzing the {len(articles)} most recent articles
         
         return analysis
 
+    @staticmethod
+    def _source_of(article: Dict) -> str:
+        """Article rows carry the outlet as ``news_source``; ``source`` is the older key."""
+        return article.get('news_source') or article.get('source') or 'Unknown'
+
+    @staticmethod
+    def _relevance_of(article: Dict) -> float:
+        """How well a row answers the question: the reranker's score when it ran, else the
+        vector similarity. Keyword-only rows have neither and count as 0."""
+        for key in ('rerank_score', 'similarity_score', 'relevance_score'):
+            value = article.get(key)
+            if value is not None:
+                try:
+                    return float(value)
+                except (TypeError, ValueError):
+                    continue
+        return 0.0
+
+    @staticmethod
+    def _date_of(article: Dict) -> str:
+        """Article rows carry the date as ``publication_date``; ``published_date`` is the older key."""
+        return str(article.get('publication_date') or article.get('published_date') or '')
+
     def _get_date_range(self, articles: List[Dict]) -> Dict:
         """Get date range of articles."""
         if not articles:
             return {"start": None, "end": None}
         
-        dates = [article.get('published_date') for article in articles if article.get('published_date')]
+        dates = [self._date_of(article) for article in articles if self._date_of(article)]
         if not dates:
             return {"start": None, "end": None}
         
@@ -1142,7 +1165,7 @@ Analyzing the {len(articles)} most recent articles
         """Analyze temporal distribution of articles."""
         date_counts = {}
         for article in articles:
-            date = article.get('published_date', '')
+            date = self._date_of(article)
             if date:
                 # Group by date (YYYY-MM-DD)
                 date_key = date.split(' ')[0] if ' ' in date else date[:10]
@@ -1156,16 +1179,16 @@ Analyzing the {len(articles)} most recent articles
     def _generate_detailed_insights(self, articles: List[Dict]) -> Dict:
         """Generate detailed insights."""
         return {
-            "source_diversity": len(set(article.get('source', 'Unknown') for article in articles)),
+            "source_diversity": len(set(self._source_of(article) for article in articles)),
             "category_diversity": len(set(article.get('category', 'Uncategorized') for article in articles)),
-            "avg_relevance_score": sum(article.get('relevance_score', 0) for article in articles) / len(articles) if articles else 0,
-            "high_relevance_articles": len([a for a in articles if a.get('relevance_score', 0) > 0.7])
+            "avg_relevance_score": sum(self._relevance_of(article) for article in articles) / len(articles) if articles else 0,
+            "high_relevance_articles": len([a for a in articles if self._relevance_of(a) > 0.7])
         }
 
     def _identify_trending_topics(self, articles: List[Dict]) -> List[str]:
         """Identify trending topics from recent articles."""
         # Simple implementation - could be enhanced with more sophisticated analysis
-        recent_articles = sorted(articles, key=lambda x: x.get('published_date', ''), reverse=True)[:20]
+        recent_articles = sorted(articles, key=self._date_of, reverse=True)[:20]
         themes = self._extract_key_themes(recent_articles)
         return themes[:5]
 

@@ -142,10 +142,13 @@ class ExactPassage(Finder):
 class Figures(Validator):
     """Every figure in the sentence must be in the body, after normalising
     separators, k / m / bn / trillion, lakh / crore, percents and ratios.
-    Years and small counts are exempt. A figure only in the full page, outside
-    the article body, is reported as such."""
+    Years and small counts are exempt. A number written out counts ("Fifty-two"
+    is 52). A range written without a unit ("0.1 to 0.8") matches a page that
+    gives both ends with theirs. A figure only in the full page, outside the
+    article body, is reported as such."""
     NAME = "figures"
-    VERSION = "1"
+    #: 2: compound number words ("Fifty-two"); a unit-less range against ends written with their unit
+    VERSION = "2"
 
     def validate(self, sentence, body, full, *, context):
         pool_body, pool_full = tm.values_in(body), tm.values_in(full)
@@ -366,7 +369,9 @@ class AiTells(Enricher):
     (the house AI-tells rules: tells per thousand words, by type). Says
     whether the cited page itself reads as AI-written. Rules, not a model."""
     NAME = "ai_tells"
-    VERSION = "1"
+    #: 2: house typography rules are not counted on a published page; short pages are
+    #:    unchecked; "rewrite" needs four tells of two kinds (12 Nov 2026)
+    VERSION = "2"
 
     async def enrich(self, host, rec):
         fn = getattr(host, "ai_tells", None)

@@ -22,7 +22,7 @@ from app.services.chart_service import ChartService
 from app.services.tool_plugin_base import get_tool_registry, init_tool_registry
 from app.services.article_stats import compute_article_stats
 from app.analyze_db import AnalyzeDB
-from app.vector_store import search_articles as vector_search_articles
+from app.vector_store import search_articles as vector_search_articles, similarity_from_distance
 from app.ai_models import get_ai_model, resolve_litellm_call_params
 from app.retrieval.reranker import rerank, overfetch_limit
 
@@ -1364,7 +1364,7 @@ class QueryRouter:
                     'publication_date': metadata.get('publication_date', ''),
                     'news_source': metadata.get('news_source', 'Unknown'),
                     'topic': topic,
-                    'similarity_score': result.get('score', 0.0)
+                    'similarity_score': similarity_from_distance(result.get('score'))
                 })
 
             articles = await rerank(
@@ -1603,7 +1603,7 @@ class QueryRouter:
                     'publication_date': metadata.get('publication_date', ''),
                     'news_source': metadata.get('news_source', 'Unknown'),
                     'topic': topic or metadata.get('topic', 'Unknown'),
-                    'similarity_score': result.get('score', 0.0)
+                    'similarity_score': similarity_from_distance(result.get('score'))
                 })
 
             articles = await rerank(
@@ -3324,7 +3324,7 @@ Extracted search query (respond with ONLY the query, no explanation):"""
                                 "publication_date": metadata.get("publication_date", "Unknown"),
                                 "news_source": metadata.get("news_source", "Unknown"),
                                 "tags": metadata.get("tags", "").split(",") if metadata.get("tags") else [],
-                                "similarity_score": result.get("score", 0.0)
+                                "similarity_score": similarity_from_distance(result.get("score"))
                             })
 
                     logger.debug(f"Vector search found {len(vector_articles)} semantically relevant articles")

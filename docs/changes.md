@@ -1,3 +1,35 @@
+## 2026-11-12 — Citation checker false flags, the AI-written page flag, and search scores (from an MCP research session)
+
+### Goal
+A Claude session wrote a 43-citation report on AI and productivity and checked it with `check_sources` on this site (runs 36 and 37). It listed three faults here: figures the checker missed, 23 of 39 cited pages marked AI-written (Reuters and Fortune among them), and `semantic_search_and_analyze` returning similarity near 0.07 with sources "Unknown". Each was reproduced on the stored runs before any change.
+
+### Fix: figures the checker missed (`app/sourcecheck/textmatch.py`, `checks.py`, `extract.py`)
+- **Compound number words.** "Fifty-two mostly junior engineers" was read as 50 and 2, so a sentence saying 52 failed. `_WORD_NUM_RE` now reads the compound as one value, knows sixty to ninety and the teens, and types "Fifty-two percent" as a percentage.
+- **A range without its unit.** "within a range of 0.1 to 0.8" failed against "between 0.1 percentage points and 0.8 percentage points" because the sentence's range had no unit and the page's ends did. `value_supported` now accepts that when both ends are on the page exactly; one end is not enough.
+- **Thin extractions.** On Business Today the precise extraction kept 610 of 3,478 characters, and on Moneycontrol it dropped the key-point bullets, so figures that are in the article were reported as "outside the article body". `extract.effective_body` adds the wider extraction, minus title, link-only and teaser lines, when the precise one kept under 1,500 characters or under half of the wider one. Datapoints and Passage both use it and record `body_basis`. A new furniture pattern blanks "MUST READ:" and "ALSO READ:" teaser lines; the older "read more:" alternative never matched because it ended in `\b` after a colon.
+- **A bare B is billion** ("$189B"), brought over from wileytest so the three sites share one rule set.
+- Versions: datapoints 13, passage 5, figures 2.
+
+Left alone on purpose: "March and April 2026" against a page that says "in April" still fails. The year is the writer's inference, the page is not one of our articles so we hold no publication date for it, and the rule that a month is not inferred was set on 25 October. The Glean "75%" flag is correct: the CIO page does not carry that figure.
+
+### Fix: the AI-written page flag (`app/sourcecheck_host.py`, `extract.py`, `checks.py`)
+The flag ran the house draft rules over published pages. Em dashes (69 hits), lists of three (55) and sentences opening with "But" made up most of what it counted, and all three are ordinary in edited news. `PAGE_STYLE_TELLS` now skips them. A page under 200 words is `unchecked` (one 77-word capture scored 26 tells per thousand words on two hits). `rewrite` needs at least four tells of two kinds as well as more than three per thousand words, and its wording is "may be AI-written". On the 40 pages of runs 36 and 37 the count of `rewrite` fell from 25 to 3: one press release and two headtopics.com rewrites. Versions: origin 2, ai_tells 2.
+
+### Fix: search scores and summary (`app/vector_store.py`, `app/services/auspex_tools.py`, `auspex_service.py`, `newsletter_service.py`)
+`search_articles` returns cosine distance in `score`, and four callers stored it as `similarity_score` unchanged, so the best matches read 0.07 to 0.10 and the Auspex sorts that order by similarity descending put the closest articles last. `vector_store.similarity_from_distance` converts it (1 minus distance) in all four places. The summary block read `source` and `published_date`, which article rows do not have; it now reads `news_source` and `publication_date`, so sources and the date range are filled. `avg_relevance_score` read a key that never existed and was always 0; it now uses the reranker score, then the similarity.
+
+### Verification
+`pytest tests/sourcecheck tests/test_mcp_sourcecheck_tools.py tests/test_source_check_hook.py tests/test_auspex_service.py`: 254 passed, 1 skipped (6 new tests in `tests/sourcecheck/test_run36_fixes.py`). Replayed all 45 stored citations of runs 36 and 37 through the new checks: four went from flagged to all found (ids 1441, 1456, 1471, 1472), none went the other way. After the restart at 08:47 the same six disputed citations were rechecked through the MCP connector (run 39): four pass, the two left are the April 2026 date and the 75% figure. A live `semantic_search_and_analyze` call returns similarity 0.90 to 0.91, six named sources and a date range.
+
+### Not done
+The faults the report listed on the Rochford workspace connector (keyword search ranked by date, `search_news` timeouts, summary errors, the Anthropic valuation in `get_horizons`, an article stored empty) are in the saas app and were not looked at here. 
+
+### Other sites (same day, 08:57)
+ctem and wileytest carry the same checker and took the same fixes: files identical to this tree's committed versions were copied, `auspex_tools.py` on wileytest took the diff with `patch -F0` (offsets only), and `sourcecheck_host.py` and `auspex_service.py` took exact substitutions because both sites carry local edits there. Each changed file has a `.bak-sourcecheck-fixes-20261112` beside it. Both sites: imports clean, `pytest tests/sourcecheck` 114 passed, restarted when quiet (ctem 08:57, wileytest 08:58), no tracebacks. `wileytest.aunoo.ai.q4` is stopped and was not touched.
+
+### aisecurity, and a fifth call site (same day, 09:02 to 09:06)
+aisecurity (securingainews.com) has no citation checker, so it took the search-score fix only: `vector_store.py`, `auspex_tools.py` and `newsletter_service.py` copied (its files matched this tree's committed versions), `auspex_service.py` by substitution. Checking it turned up a fifth place that stored distance as similarity, the Auspex chat path at `auspex_service.py:3334`; fixed on bugfixing, ctem, wileytest and aisecurity. `pytest tests/test_auspex_service.py`: 130 passed on bugfixing, ctem and aisecurity (wileytest has no such file; imports clean). All four restarted when quiet, no tracebacks. Exposure Management News is the ctem site.
+
 ## 2026-11-10 — Vendor MCP accounts (MKIntelUser): one market, own brand, capped competitors, no web app
 
 ### Goal

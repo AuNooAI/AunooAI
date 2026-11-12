@@ -285,14 +285,14 @@ _DATE_RE = re.compile(
 _YEAR_MIN, _YEAR_MAX = 1900, 2100
 _NUMBER_RE = re.compile(
     r"(?<![\w.])(?:[$€£]\s?)?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*"
-    r"(%|percent|per cent|k\b|thousand|lakhs?|crores?|m\b|mn\b|million|bn\b|billion|tn\b|trillion|x\b)?",
+    r"(%|percent|per cent|k\b|thousand|lakhs?|crores?|m\b|mn\b|million|b\b|bn\b|billion|tn\b|trillion|x\b)?",
     re.IGNORECASE,
 )
 _UNIT = {
     "k": 1_000, "thousand": 1_000, "lakh": 100_000, "lakhs": 100_000,
     "m": 1_000_000, "mn": 1_000_000, "million": 1_000_000,
     "crore": 10_000_000, "crores": 10_000_000,
-    "bn": 1_000_000_000, "billion": 1_000_000_000,
+    "b": 1_000_000_000, "bn": 1_000_000_000, "billion": 1_000_000_000,   # "$189B" (wileytest, 9 Nov 2026)
     "tn": 1_000_000_000_000, "trillion": 1_000_000_000_000,
 }
 _RANGE_RE = re.compile(
@@ -303,7 +303,15 @@ _WORD_NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "se
 _RATIO_RE = re.compile(
     r"\b(one|two|three|four|five|six|seven|eight|nine|ten|\d{1,3})\s+(?:in|out of)\s+"
     r"(two|three|four|five|six|seven|eight|nine|ten|\d{1,4})\b", re.IGNORECASE)
-_WORD_NUM_RE = re.compile(r"\b(" + "|".join(_WORD_NUM) + r")(\s+and\s+a\s+half)?\b", re.IGNORECASE)
+_WORD_NUM.update({"thirteen": 13, "fourteen": 14, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+                  "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90})
+_WORD_TENS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+_WORD_UNITS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+# A number written out, with its compound form read as one value: "Fifty-two" is 52, not 50
+# and 2 (source check run 36, 12 Nov 2026). The compound alternative comes first so it wins.
+_WORD_NUM_RE = re.compile(
+    r"\b(?:(" + "|".join(_WORD_TENS) + r")[\s-](" + "|".join(_WORD_UNITS) + r")|(" + "|".join(_WORD_NUM) + r"))"
+    r"(\s+and\s+a\s+half)?\b(\s*(?:%|percent|per cent))?", re.IGNORECASE)
 _SINCE_YEAR_RE = re.compile(r"\bsince (?:the )?((?:19|20)\d)(\d)(s)?\b", re.IGNORECASE)
 _HORIZON_RE = re.compile(
     r"\b(?:within|in|over|for|by)\s+(?:the\s+)?(?:next\s+|coming\s+)?\d{1,3}(?:\s*[-–]\s*\d{1,3})?\s+"
@@ -347,7 +355,14 @@ def values_in(text: str) -> Set[Tuple[float, str]]:
     if re.search(r"\b(?:half|a half)\b", text or "", re.IGNORECASE):
         vals.add((50.0, "pct"))
     for m in _WORD_NUM_RE.finditer(text or ""):
-        vals.add((float(_WORD_NUM[m.group(1).lower()]) + (0.5 if m.group(2) else 0.0), "n"))
+        if m.group(1):
+            v = float(_WORD_NUM[m.group(1).lower()] + _WORD_NUM[m.group(2).lower()])
+        else:
+            v = float(_WORD_NUM[m.group(3).lower()])
+        v += 0.5 if m.group(4) else 0.0
+        vals.add((v, "n"))
+        if m.group(5):
+            vals.add((v, "pct"))                       # "Fifty-two percent"
     now = date.today().year
     for m in _SINCE_YEAR_RE.finditer(text or ""):
         span = now - int(m.group(1) + m.group(2))
@@ -385,7 +400,13 @@ def value_supported(value: Any, kind: str, pool: Set[Tuple[float, str]]) -> bool
         a, b = value
         if base == "n" and a < 10 and b < 10 and float(a).is_integer() and float(b).is_integer():
             return True
-        return value_supported(a, base, pool) or value_supported(b, base, pool)
+        if value_supported(a, base, pool) or value_supported(b, base, pool):
+            return True
+        # A range written without its unit ("a range of 0.1 to 0.8") takes the unit from the
+        # words before it, and the page writes both ends with theirs ("between 0.1 percentage
+        # points and 0.8 percentage points"). Both ends must be there: one would be too loose.
+        # Exactly, because the one-point tolerance on percentages would pass "0.1 to 0.9".
+        return base == "n" and (round(float(a), 6), "pct") in pool and (round(float(b), 6), "pct") in pool
     for v, k in pool:
         if k != kind:
             continue

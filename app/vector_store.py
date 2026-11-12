@@ -35,6 +35,16 @@ logger.info("Vector store: Using PostgreSQL pgvector implementation")
 
 # Compatibility stubs for removed ChromaDB functions
 # These are kept to prevent import errors in existing routes
+def similarity_from_distance(score) -> float:
+    """Vector search returns cosine *distance* in ``score`` (0 is identical, lower is
+    closer). Anything shown or sorted as a similarity needs 1 - distance: passing the
+    distance through made the best matches read as 0.07 and sort last."""
+    try:
+        return max(0.0, min(1.0, 1.0 - float(score)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def get_chroma_client():
     """Compatibility stub - ChromaDB not available in PostgreSQL-only community edition."""
     raise NotImplementedError(
