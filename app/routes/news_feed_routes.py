@@ -451,11 +451,13 @@ async def get_six_articles_report(
 
         # Generate only six articles report
         news_feed_service = get_news_feed_service(db)
-        articles_data = await news_feed_service._get_articles_for_date_range(
+        # Sampled across the whole date range, not just the newest rows
+        articles_data = await news_feed_service.get_briefing_pool(
             date_range or "24h",
             max_articles,
             topic,
-            target_date
+            target_date,
+            starred_uris
         )
 
         if not articles_data:
@@ -476,17 +478,11 @@ async def get_six_articles_report(
             if filtered_count > 0:
                 logger.info(f"Filtered out {filtered_count} articles matching hidden briefing headlines")
         
-        if force_regenerate:
-            # Generate fresh and update caches implicitly via cached method write path
-            six_articles = await news_feed_service._generate_six_articles_with_political_analysis(articles_data, target_date or datetime.now(), request)
-            # Best-effort: write to cache for subsequent loads
-            try:
-                await news_feed_service._generate_six_articles_report_cached(articles_data, target_date or datetime.now(), request)
-            except Exception as _:
-                pass
-        else:
-            six_articles = await news_feed_service._generate_six_articles_report_cached(articles_data, target_date or datetime.now(), request)
-        
+        # A forced refresh regenerates and overwrites the saved briefing
+        six_articles = await news_feed_service._generate_six_articles_report_cached(
+            articles_data, target_date or datetime.now(), request, force=force_regenerate
+        )
+
         logger.info(f"Generated {len(six_articles)} six articles")
         if six_articles and len(six_articles) > 0:
             logger.info(f"First article has related_articles: {bool(six_articles[0].get('related_articles'))}")

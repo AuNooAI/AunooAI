@@ -134,6 +134,98 @@ class NewsFeedService:
             logger.error(f"Error fetching articles: {e}")
             return []
     
+    # Rows read from the selected date range before the briefing pool is sampled.
+    BRIEFING_CANDIDATE_LIMIT = 5000
+
+    def _uris_in_earlier_briefings(self, today: datetime, days: int = 30) -> set:
+        """URIs and URLs of the stories in briefings saved on earlier days.
+
+        Reads the saved briefings (article_analysis_cache, analysis_type
+        'six_articles'). Today's briefings are left out, so a refresh or a
+        persona switch on the same day can still pick the same story.
+        """
+        from sqlalchemy import select
+        from app.database_models import t_article_analysis_cache as cache
+
+        day_start = today.replace(hour=0, minute=0, second=0, microsecond=0)
+        # generated_at is written with utcnow(); a few hours of slack around
+        # midnight only decides whether last night's briefing counts as earlier.
+        stmt = select(cache.c.content).where(
+            (cache.c.analysis_type == 'six_articles') &
+            (cache.c.generated_at < day_start) &
+            (cache.c.generated_at >= day_start - timedelta(days=days))
+        )
+        shown = set()
+        conn = self.db._temp_get_connection()
+        try:
+            rows = conn.execute(stmt).fetchall()
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.warning(f"Could not read earlier briefings: {e}")
+            return shown
+        for (content,) in rows:
+            try:
+                stories = json.loads(content)
+            except Exception:
+                continue
+            if not isinstance(stories, list):
+                continue
+            for story in stories:
+                if isinstance(story, dict):
+                    for key in ('uri', 'url'):
+                        if story.get(key):
+                            shown.add(story[key])
+        return shown
+
+    async def get_briefing_pool(self, date_range: str, max_articles: int, topic: Optional[str] = None,
+                                custom_date: Optional[datetime] = None,
+                                starred_uris: Optional[List[str]] = None) -> List[Dict]:
+        """The articles the briefing model picks from.
+
+        The newest `max_articles` rows alone cover only the last few hours on a
+        busy site, and they all come from the two or three highest-volume
+        topics. So this reads the whole selected date range, drops stories an
+        earlier day's briefing already used, and (with no topic chosen) takes a
+        topic-balanced sample: every topic gets a share before the rest is
+        filled in proportion to volume. Starred articles in the range are
+        always kept.
+        """
+        from starlette.concurrency import run_in_threadpool
+        from app.services.sampling.base import SamplingContext
+        from app.services.sampling.strategies import TopicBalancedSampling
+
+        candidates = await self._get_articles_for_date_range(
+            date_range, self.BRIEFING_CANDIDATE_LIMIT, topic, custom_date
+        )
+        if not candidates:
+            return []
+
+        starred = set(starred_uris or [])
+        shown = await run_in_threadpool(self._uris_in_earlier_briefings, datetime.now())
+        kept = [a for a in candidates if a.get('uri') in starred]
+        rest = [a for a in candidates if a.get('uri') not in starred and a.get('uri') not in shown]
+        kept = kept[:max_articles]
+        room = max_articles - len(kept)
+
+        if room <= 0:
+            sampled = []
+        elif topic:
+            # One topic: newest first, as before.
+            sampled = rest[:room]
+        else:
+            topic_count = len({a.get('topic') or 'Unknown' for a in rest}) or 1
+            sampler = TopicBalancedSampling(min_per_topic=max(1, room // topic_count))
+            sampled = sampler.sample(rest, room, SamplingContext(topic=None))
+
+        pool = kept + sampled
+        logger.info(
+            f"Briefing pool: {len(pool)} of {len(candidates)} articles in range "
+            f"({len(candidates) - len(kept) - len(rest)} already in an earlier briefing, "
+            f"{len(kept)} starred, {len({a.get('topic') for a in pool})} topics)"
+        )
+        return pool
+
     async def _get_articles_for_date(self, date: datetime, max_articles: int, topic: Optional[str] = None) -> List[Dict]:
         """Backward compatibility wrapper for _get_articles_for_date_range"""
         return await self._get_articles_for_date_range("custom", max_articles, topic, date)
@@ -730,8 +822,12 @@ Return ONLY a JSON array of {shortfall} article(s)."""}
             # Fallback to simple report
             return await self._create_fallback_six_articles(articles_data, date)
     
-    async def _generate_six_articles_report_cached(self, articles_data: List[Dict], date: datetime, request: NewsFeedRequest) -> List[Dict]:
-        """Generate six articles report with caching and enhanced political analysis"""
+    async def _generate_six_articles_report_cached(self, articles_data: List[Dict], date: datetime, request: NewsFeedRequest, force: bool = False) -> List[Dict]:
+        """Generate six articles report with caching and enhanced political analysis.
+
+        force=True skips both cache reads, generates, and overwrites the saved
+        briefing, so a refresh is what the next page load shows.
+        """
 
         # Create cache key including persona, article count, user_id, and starred articles to ensure cache invalidation
         # v6: Added starred_articles hash to cache key - fixes bug where unstarring didn't invalidate cache
@@ -746,12 +842,14 @@ Return ONLY a JSON array of {shortfall} article(s)."""}
             import hashlib
             starred_str = ','.join(sorted(request.starred_articles))
             starred_hash = hashlib.md5(starred_str.encode()).hexdigest()[:8]
-        cache_key = f"six_articles_v6_{date.strftime('%Y-%m-%d')}_{request.topic or 'all'}_{persona}_{article_count}_{user_id}_{starred_hash}"
+        # v7: the date range is part of the key, so 24h and 7d no longer share one saved briefing
+        date_range_key = getattr(request, 'date_range', None) or '24h'
+        cache_key = f"six_articles_v7_{date.strftime('%Y-%m-%d')}_{date_range_key}_{request.topic or 'all'}_{persona}_{article_count}_{user_id}_{starred_hash}"
         
         # Check database cache first (more persistent)
         try:
             db = get_database_instance()
-            cached_result = db.get_article_analysis_cache(
+            cached_result = None if force else db.get_article_analysis_cache(
                 article_uri=f"six_articles_{cache_key}",
                 analysis_type="six_articles",
                 model_used=request.model
@@ -763,7 +861,7 @@ Return ONLY a JSON array of {shortfall} article(s)."""}
             logger.debug(f"Database cache check failed: {e}")
         
         # Try to get from in-memory cache as fallback
-        if hasattr(self, '_six_articles_cache') and cache_key in self._six_articles_cache:
+        if not force and hasattr(self, '_six_articles_cache') and cache_key in self._six_articles_cache:
             cache_entry = self._six_articles_cache[cache_key]
             # Check if cache is less than 1 hour old
             if (datetime.now() - cache_entry['timestamp']).seconds < 3600:
