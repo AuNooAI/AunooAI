@@ -144,6 +144,16 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date
     period-specific evidence rather than duplicating it.
     """
     from app.services import market_publish as mp
+    from app.services import market_scope
+
+    # The market page's own rule for what it shows (market_corpus.articles):
+    # not excluded by an operator, not turned away by the relevance check for
+    # its topic, and for a vendor post, judged to be about the market. The
+    # briefing read the matches without it, so the draft for 2 November 2026
+    # reported Google's Gemini video model and SynthID watermarking as moves
+    # in the AI SOC market. The relevance check had rejected both posts and
+    # the page hid them; 14 of that draft's 80 announcements were like that.
+    in_market = market_scope.shown_sql()
 
     market_id = market["id"]
     bounds = {"m": market_id, "d0": start.isoformat(),
@@ -152,7 +162,7 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date
     # Announcements: vendor posts the review pass judged to state a fact.
     # DISTINCT ON the uri — bw_article_categories is keyed on category, so a
     # post filed under three categories would appear three times.
-    announcements = [dict(r) for r in conn.execute(text("""
+    announcements = [dict(r) for r in conn.execute(text(f"""
         SELECT * FROM (
             SELECT DISTINCT ON (a.uri)
                    a.uri, a.title, a.publication_date, b.display_name AS vendor,
@@ -165,13 +175,14 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date
                                      AND mb.market_id = :m
                                      AND mb.role <> 'excluded'
             WHERE ma.market_id = :m AND ma.review_verdict = 'signal'
+              AND {in_market}
               AND a.publication_date >= :d0 AND a.publication_date <= :d1
             ORDER BY a.uri, a.publication_date DESC NULLS LAST
         ) x ORDER BY x.publication_date DESC NULLS LAST
     """), bounds).mappings().all()]
 
     # Third-party coverage: everything matched that is not a vendor's own post.
-    coverage = [dict(r) for r in conn.execute(text("""
+    coverage = [dict(r) for r in conn.execute(text(f"""
         SELECT DISTINCT ON (a.uri)
                a.uri, a.title, a.news_source, a.publication_date,
                ma.matched_terms
@@ -179,6 +190,7 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date
         JOIN articles a ON a.uri = ma.article_uri
         WHERE ma.market_id = :m
           AND COALESCE(a.bias_source, '') <> 'vendor:linkedin'
+          AND {in_market}
           AND a.publication_date >= :d0 AND a.publication_date <= :d1
         ORDER BY a.uri, a.publication_date DESC NULLS LAST
     """), bounds).mappings().all()]
@@ -483,6 +495,31 @@ _STRAY_BRACKET_RE = re.compile(
     r"\[(?!\s*" + _CITATION_GROUP + r"\s*\])[^\[\]\n]{1,40}\](?!\()")
 
 
+_JOINED_NAME = re.compile(r"\b[A-Z][a-z]+(?:[A-Z][a-z]+)+\b")
+#: Joined-capital words any briefing may use without a fact naming them.
+_EVERYDAY_JOINED = frozenset({"LinkedIn", "GitHub", "YouTube", "OpenAI", "JavaScript", "DevOps", "SecOps"})
+
+
+def unknown_names(content: str, facts: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Lint: joined-capital names in the text that the facts never mention.
+
+    Product and company names are written this way (CrowdStrike, SentinelOne,
+    TENEXSignal), and a briefing may only name what its facts name. The draft
+    for 2 November 2026 said 'SentinelLos Angeles "nine-FTE equivalent"',
+    which is SentinelOne and its customer Los Angeles run together by the
+    model. A name of this shape that is nowhere in the facts is either that
+    kind of slip or a name the model brought from elsewhere, and a reviewer
+    should see it before approving.
+    """
+    hay = json.dumps(facts, default=str, ensure_ascii=False)
+    out: List[Dict[str, Any]] = []
+    for name in dict.fromkeys(_JOINED_NAME.findall(content or "")):
+        if name not in hay and name not in _EVERYDAY_JOINED:
+            out.append({"check": "unknown_name",
+                        "detail": f"'{name}' is not in the facts this briefing was written from"})
+    return out
+
+
 def _citation_garbage(content: str, facts: Dict[str, Any]) -> bool:
     """True when most bracket-shaped tokens in the prose are not real IDs.
 
@@ -667,6 +704,7 @@ async def generate(conn, market: Dict[str, Any], *, start: date, end: date,
     if generation == "generated":
         content, references, citation_lint = resolve_citations(content, facts)
         facts["references"] = references
+        citation_lint = citation_lint + unknown_names(content, facts)
 
     try:
         from app.services.report_lint import lint_outbound

@@ -41,7 +41,12 @@ class ToolSpec:
     site_wide: bool = False
 
 
-_ARTICLE_LIST_BYTES = 64 * 1024
+# 50 articles with their summaries are 45 to 65 KB, 100 social posts about 86 KB.
+_ARTICLE_LIST_BYTES = 96 * 1024
+# A market's whole vendor list, map or voice ranking in one answer: 129 vendors
+# at a line each is about 40 KB. Anything over this loses rows from the end of
+# its longest list (dispatcher.cap_payload) and says so.
+_MARKET_LIST_BYTES = 96 * 1024
 _LLM_TIMEOUT = 90.0
 
 TOOLS: dict[str, ToolSpec] = {
@@ -291,6 +296,7 @@ TOOLS: dict[str, ToolSpec] = {
             "unacked_only": {"type": "boolean", "default": False},
         },
         timeout=30.0,
+        max_bytes=_ARTICLE_LIST_BYTES,
     ),
     # ---- Market Monitor ----
     "list_markets": ToolSpec(
@@ -301,18 +307,21 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "get_market_vendors": ToolSpec(
         name="get_market_vendors",
-        description="The vendors in one market with their profile fields (headcount, funding, founded, identifiers) and collection state. Each vendor carries market_status (active, incumbent, acquired, pivoted) and funding_total_musd; rankings and comparisons cover active vendors only.",
+        description="Every vendor in one market, one line each: market_status (active, incumbent, acquired, pivoted), funding_total_musd, funding_status, last round, employees, founded, HQ country, segment and domain. Rankings and comparisons cover active vendors only. Pass `vendor` with a name for that vendor's full record (watched pages, identifiers, Crunchbase figures).",
         properties={
             "market": {"type": "string", "description": "Market name from list_markets (default: the first enabled market)"},
             "market_id": {"type": "integer"},
             "role": {"type": "string", "description": "vendor, watch or excluded (default: all but excluded)"},
             "collecting_only": {"type": "boolean", "default": False},
+            "vendor": {"type": "string", "description": "One vendor by name: returns its full record"},
+            "detail": {"type": "boolean", "default": False, "description": "Full record for every vendor. Large; the list is shortened to fit when it does not."},
         },
         timeout=60.0,
+        max_bytes=_MARKET_LIST_BYTES,
     ),
     "get_market_analysis": ToolSpec(
         name="get_market_analysis",
-        description="Cross-sectional market analyses: formation (founding years vs announcement volume), signal_noise (who announces vs who just posts), funding (stage mix, momentum, shared investors), hiring (what the market recruits for), share_of_voice. One by name, or all. Every response also carries collection_changes: per month, the vendors and sources we added and vendor posts counted like for like. Read it before calling any rise or fall between periods a trend, because counts go up when we collect more. funding.data_changes lists Crunchbase score jumps that are Crunchbase's data changing, not the company; never report those as growth.",
+        description="Cross-sectional market analyses: formation (founding years vs announcement volume), signal_noise (who announces vs who just posts), funding (stage mix, momentum, shared investors), hiring (what the market recruits for), share_of_voice. One by name comes back in full; all together is a digest with each per-vendor list cut to its first 25 rows. Every response also carries collection_changes: per month, the vendors and sources we added and vendor posts counted like for like. Read it before calling any rise or fall between periods a trend, because counts go up when we collect more. funding.data_changes lists Crunchbase score jumps that are Crunchbase's data changing, not the company; never report those as growth.",
         properties={
             "market": {"type": "string"},
             "market_id": {"type": "integer"},
@@ -320,6 +329,7 @@ TOOLS: dict[str, ToolSpec] = {
             "days": {"type": "integer", "description": "Window for the period-based analyses (1-365)"},
         },
         timeout=90.0,
+        max_bytes=_MARKET_LIST_BYTES,
     ),
     "get_market_top_voices": ToolSpec(
         name="get_market_top_voices",
@@ -331,15 +341,18 @@ TOOLS: dict[str, ToolSpec] = {
             "limit": {"type": "integer", "default": 25},
         },
         timeout=60.0,
+        max_bytes=_MARKET_LIST_BYTES,
     ),
     "get_market_horizon": ToolSpec(
         name="get_market_horizon",
-        description="The Market Maturity Map: each rated vendor's position (momentum vs maturity band), plus which vendors are unrated and why.",
+        description="The Market Maturity Map: each rated vendor's position (momentum vs maturity band), plus which vendors are unrated and why. Pass `vendor` with a name for the measures behind that vendor's scores.",
         properties={
             "market": {"type": "string"},
             "market_id": {"type": "integer"},
+            "vendor": {"type": "string", "description": "One vendor by name: its position with the inputs behind each score"},
         },
         timeout=60.0,
+        max_bytes=_MARKET_LIST_BYTES,
     ),
     "get_vendor_benchmark": ToolSpec(
         name="get_vendor_benchmark",
@@ -356,7 +369,7 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "get_market_briefings": ToolSpec(
         name="get_market_briefings",
-        description="The most recent market briefings for a market: weekly and monthly reports, analyses and notes, as titles, dates and status. Pass briefing_id (from the list) to read one briefing's full text and the facts it was written from. Only status \"approved\" is published; a \"draft\" has not been read or approved and must not be quoted as published.",
+        description="The most recent market briefings for a market: weekly and monthly reports, analyses and notes, as titles, dates and status. Pass briefing_id (from the list) to read one briefing's full text and the facts it was written from. Only approved briefings are returned. An administrator also sees drafts, which nobody has approved and which must not be quoted as published.",
         properties={
             "market": {"type": "string"},
             "market_id": {"type": "integer"},

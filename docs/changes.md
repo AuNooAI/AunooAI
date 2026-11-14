@@ -1,3 +1,89 @@
+## 2026-11-14 — AI SOC connector served wrong data: articles are now asked "is this about the market?" before they enter one, the feed reads the page's event list, and a nightly check watches the output (uncommitted, live on bugfixing)
+
+### Goal
+On 13 Nov a feed reader sent notes on the aisocnews connector: Mave's Series A listed as new three weeks late, the Palo Alto and Clutch talks dated 12 Nov from posts of 7 Nov, Amazon's Ring home drone counted as five new sources for the AI SOC market, Google's Gemini video model in a weekly draft, and `what_changed` refusing the market's own name. Oliver asked for the connector to be tested properly and then for the cause to be fixed in collection, not patched where it shows.
+
+### Incident: what customers were getting (measured on bugfixing before any change)
+- **Four market tools returned unfinished JSON on every call.** `get_market_vendors` produced 313 KB against a 32 KB cap. `dispatcher.cap_payload` cut the text at the cap and returned a string. All 15 calls in the 30 days to 13 Nov came back that way (`mcp_tool_calls.response_bytes`). `get_market_horizon` (339 KB), `get_market_top_voices` (210 KB) and `get_market_analysis` (118 KB) did the same.
+- **Unapproved briefing drafts went to every account.** `get_market_briefings` listed and returned drafts to vendor accounts, with a note not to quote them.
+- **Timeline events carried the day we collected the article.** 1,356 of 2,459 extracted events were dated later than the newest article they cite, 216 of them by more than 30 days. Daylight's Series A sat on 1 Oct 2026 on the strength of three posts from Nov 2025.
+- **Repeats were stored as new events.** The daily job showed the model 14 days of titles and matched only identical wording.
+- **Articles entered a market without being asked whether they are about it.** Three routes:
+  - from another topic on a phrase match, carrying that topic's relevance score: 302 of 508 such articles in the AI SOC market were not about it;
+  - collected for the market's own topic and rejected by ingest, but written to the market anyway: 1,742 rows;
+  - accepted by ingest under a lowered floor: keyword group 16 "SOC Automation - Market Watch" has `min_relevance_threshold` 0.25, and 498 of the 708 articles accepted for the topic in two weeks scored under 0.4 (a Binance hack, the Microsoft 365 outage, each at 0.30). 334 of the 448 unasked ones were refused.
+- **Excluded vendors were listed** (129 returned, 125 not excluded), nine tools refused "AI in the SOC" as a topic, "Brand Monitoring 7ai" did not resolve to brand "7AI", and searching the category "Uncategorized" returned nothing although 84% of the topic's articles have no category.
+
+### Fix: the door to a market (`app/services/market_admission.py`, `app/services/market_corpus.py`, migration `mm_047`)
+**`market_admission.Door`** is called by the three places that write an article to `bw_market_articles`: the phrase scan (`market_corpus.scan`), the vendor-name scan (`attribute_vendors`) and vendors' own-site pages (`attribute_owned_pages`). Before a row is written:
+- an article collected for the market's own topic follows ingest's decision: rejected is refused, accepted at 0.4 or above is admitted, accepted below 0.4 is asked;
+- any other article is asked. The question goes to the Jev decision model with the market's scope text. An article that names a tracked vendor is asked with the vendor in view, and company news (funding, acquisition, hires, customers, a breach of the vendor) counts as on-market;
+- a vendor's own LinkedIn post is not asked here; `market_post_relevance` asks those after the review.
+
+Accepted articles carry the verdict in `review_check.relevance`. Refused ones go to the new table `bw_market_refusals` and nowhere else, so they are asked once. No answer from the model means not admitted and asked again on the next scan (`Door.last == "later"`). `ASK_LIMIT` is 400 per scan. `config.post_relevance = false` switches the door off for a market, the same switch as the vendor-post check.
+
+**`market_post_relevance.py`**: "incident" is no longer in `COMPANY_KINDS`, so a vendor's incident post is assessed like any other. Microsoft's two posts on its 365 outage had led the AI SOC page as an incident.
+
+### Fix: one scope rule (`app/services/market_scope.py`)
+`shown_sql()`, `vendor_post_stated_a_fact_sql()` and `read_and_kept_sql()` hold the rule for what a reader may show. `market_corpus.articles`, `market_briefing.build_facts`, `timeline_events._topic_scope_sql` and `market_assessment._stored_candidates` use them. The briefing had read the matches with no relevance clause; the timeline had counted any phrase match nobody excluded. `tests/test_market_scope.py` pins ten files that still carry their own filter and fails when a new file reads `bw_market_articles` without the rule.
+
+### Fix: timeline events (`app/services/timeline_events.py`, `app/services/timeline_same_event.py`)
+`evidence_date()` dates an extracted event by the publication day of the newest article it cites. `_attach_to_earlier()` compares each new event with the scope's extracted events of the last 180 days (`timeline_same_event.find_earlier`: same leading name, then same funding round, same deal, or same wording) and gives a repeat the first event's hash, so the upsert bumps that row. The upsert now keeps the earlier `event_date`, merges `article_uris`, and writes the run day to `last_seen_date`.
+
+### Fix: the connector (`app/mcp_access/`)
+- **`dispatcher.py`**: `cap_payload` shortens the longest lists from the end until the result fits, keeps it an object, and reports `omitted` per list. `compact_article_rows` drops empty and bookkeeping columns (75 columns a row, about 60 null).
+- **`brand_tools.py`**: `get_market_vendors` returns one summary line per vendor and the full record with `vendor=`; excluded vendors are left out by default. `get_market_horizon` returns positions, with inputs for one vendor by name, and `with_incumbents` lists the incumbents only. `get_market_top_voices` trims the profile block. `get_market_analysis` with no `name` is a digest of 25 rows per list. `get_market_briefings` returns approved briefings only unless the caller is an admin.
+- **`grants.py`**: `canonical_topic()` maps a market's name, slug or short topic name to its stored topic for every tool that takes `topic`.
+- **`timeline_tools.py`**: for a market topic, `what_changed` and `get_timeline` take events from `market_assessment.material_developments`, the list the public page is built from (`source=market_record`), and add timeline events only when `_Record.holds()` says that list lacks them. Events carry `first_recorded`, `independent_sources` and `date_established`.
+- **`timeline_rollup.resolve_scope_for_topic`** matches the brand name without regard to case. **`database_query_facade.search_articles`** finds articles with no category when asked for "Uncategorized".
+
+### Ops: checks that run without us (`scripts/`)
+- **`timeline_invariants.py`**: six rules on stored data (event dated after its articles, event recorded twice, out-of-scope citation, excluded citation, article in a market that never passed the door, refused article still listed). Exit 1 on any.
+- **`mcp_connector_test.py`**: over HTTPS with two one-day keys it runs 206 checks (protocol, every tool as a vendor account with answers compared to the database, 57 grant refusals, admin). `--in-process` runs the tool checks with no keys and no paid calls.
+- **`connector_quality_check.sh`**, deployed to `/home/orochford/bin/`, runs both from root's crontab at 04:30 and sends one email and one Discord message on failure. Log: `/var/log/aunoo-connector-quality.log`.
+
+### Data changes on bugfixing (database `test`)
+- `scripts/timeline_redate_and_merge.py --apply`: 1,356 events re-dated, 22 repeats folded into their first report, 23 new-source and spike events removed and 76 rewritten under the current scope, over four runs.
+- `scripts/market_admission_backfill.py --apply`, three runs, plus the scans: `bw_market_refusals` holds 2,376 articles for market 2 and `bw_market_articles` holds 11,474 (13,827 before). 228 evidence rows citing articles no market admitted were removed. 147 entity events left with no evidence were set to `rejected`, and 35 market events that rested only on refused articles before that.
+- Backups of every removed or changed row: `data/backups/timeline_events_before_repair_2026-11-13.jsonl`, `..._2026-11-14*.jsonl`, `market_articles_refused_2026-11-14*.jsonl`.
+- `mm_047` applied (`bw_market_refusals`).
+- **EV Battery Cells switched off** at Oliver's request: `bw_markets.enabled = false` for id 1830 and `is_active = false` for the three keyword groups of "Market Monitoring EV Battery Cells" and "EV Battery Industry". Nothing deleted.
+- Sixteen one-day MCP keys (#53 to #68) were minted for the tests on `admin` and the Cyberfuturists test vendor account, and all were revoked.
+
+### Verification
+- `pytest` on the connector, timeline, briefing, market page and door tests: 253 passed (33 new: `test_market_admission.py`, `test_market_scope.py`, `test_timeline_same_event.py`, `test_mcp_response_cap.py`).
+- `scripts/mcp_connector_test.py` over `https://bugfixing.aunoo.ai/mcp` after the 22:24 restart: 206 passed, 0 failed.
+- `scripts/timeline_invariants.py --days 400`: all six rules hold.
+- Downstream, market 2: 0 refused articles cited by the page's events (373 evidence links), its article list, the briefing facts (155) or the feed's events (251).
+- Decision model switched off for one scan inside a rolled-back transaction: 4 waiting articles, 0 admitted, 0 refused; with the model back all 4 were asked; a third scan asked none.
+- The scheduled timeline run of the night of 13 Nov, the first under the new code: 43 scopes completed, 23 events created, 6 attached to an earlier event.
+- The page's top events for market 2 are Daylight's Series B, Mave (once, 22 Oct), Embed Security, 7AI with Glow and CrowdStrike buying Dreadnode. The Microsoft outage is not in the list.
+
+**Not verified:** wrong refusals on ctem and aisecurity, where 72% and 85% of the articles asked were refused (22 and 18 refusals read, all right; no labelled sample). An unattended scheduled market run through the door (the scan and the job's `_match_corpus` were run by hand). The rate of wrong refusals: 61 closest calls and nine named cases were read, no labelled sample. The rendered aisocnews.com page after its next rebuild. The alert's send path (dry run only). The OAuth browser sign-in.
+
+### Propagation
+- **bugfixing (canonical):** all of it is in the working tree, uncommitted, on `fix/ingest-pipeline-spec`. Restarted when quiet five times on 13 and 14 Nov, last at 22:24 on 14 Nov. Untracked files to add by name: `app/services/market_admission.py`, `market_scope.py`, `timeline_same_event.py`, `alembic/versions/mm_047_market_refusals.py`, the five scripts above and the four new test files.
+- **ctem (exposuremanagementnews.com):** its twelve changed files were byte-identical to canonical HEAD, so it took the working copies of all of them plus the new modules, scripts and tests. Backups `*.bak-door-20261114`. `mm_047` applied, 60 tests pass there, restarted when quiet at 22:52. Backfill: 3,914 of 5,405 outside articles refused across its two markets (1,827 of 1,899 asked on the European market, 2,087 of 2,798 on the global one), 159 ingest-rejected rows moved out, 407 evidence rows removed, 748 stored events rejected. Timeline repair: 51 re-dated, 2 repeats folded, 13 collection events removed or rewritten. All six stored-data rules hold. The page lists 55 events in 30 days for market 1 and 182 for market 2.
+- **aisecurity (securingainews.com):** pipeline only. `market_briefing.py`, `market_corpus.py`, `market_post_relevance.py`, `timeline_events.py` and `timeline_rollup.py` matched HEAD and were copied; `market_assessment.py` and `database_query_facade.py` took the diff with `patch -p1`, offsets only. New modules, three scripts and three test files copied. `mm_047` applied, 29 tests pass there, restarted when quiet at 22:54. Backfill: 5,296 of 6,221 outside articles refused, 921 ingest-rejected rows moved out, 85 evidence rows removed, 71 stored events rejected. Timeline repair: 49 re-dated, 3 repeats folded, 24 collection events removed or rewritten. All six rules hold. The page lists 101 events in 30 days. **The connector fixes were not deployed there:** its `app/mcp_access/` predates the vendor accounts (no `grants.py`), 6 of the 17 hunks for `dispatcher.py`, `brand_tools.py` and `tools.py` fail, and `mcp_tool_calls` shows no call in 30 days.
+- **Nightly check:** `connector_quality_check.sh` runs the stored-data rules on bugfixing, ctem and aisecurity (`SITES`), and the connector test on bugfixing. Dry run at 23:14 on 14 Nov: all rules hold on the three sites, connector test 172 of 172.
+- **Decision-model cost of the backfills:** about 11,400 questions at $0.042 per million input tokens, roughly 30 cents (estimate from the price in `typesafe_client.py`; not read from a bill).
+- **Other running sites:** not copied. The `cap_payload` and timeline fixes apply to any site with the connector.
+
+### Lessons
+- An article's relevance score belongs to the topic it was collected for. Never read it as a verdict for another topic or market.
+- A lowered relevance floor on one collection group lets in whatever the fallback scorer rates 0.30. Ask before lowering one, and expect the door to carry the load.
+- Do not serve a second derivation of something the page already computes. The feed and the page now read one event list.
+- A connector test that only checks "the call succeeded" passes on unparseable output. Compare answers to the database.
+- A dry run that reports numbers from one step can hide a later step that never ran: a denied shell command also skipped the patch it contained, and the "dry run" then printed the old script's output.
+
+### Not done
+- The four weekly drafts (12 Oct to 8 Nov) were written before the scope fixes and need regenerating before anyone approves one.
+- Weekly rollups and the state summary in `get_timeline` still come from the timeline job.
+- Ten readers of `bw_market_articles` are not on `market_scope` yet (listed in `tests/test_market_scope.py`).
+- Six tests in `tests/test_market_report_v2.py` fail; they assert the page layout from before the 10 Nov redesign and failed before this work.
+- `google_web_search` errored or timed out on 12 of 31 calls in 30 days. Admin-only; left alone and taken out of the test.
+- Group 16's floor is still 0.25.
+
 ## 2026-11-12 — Citation checker false flags, the AI-written page flag, and search scores (from an MCP research session)
 
 ### Goal

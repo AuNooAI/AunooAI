@@ -94,3 +94,4 @@ def test_assess_leaves_a_post_unread_when_no_engine_answers(monkeypatch):
     monkeypatch.setattr(mprel, "store_verdict", lambda *a: (_ for _ in ()).throw(AssertionError("stored")))
     out = mprel.assess(_Conn(), {"id": 2, "config": {"collection": {"topic_name": "Market Monitoring X"}}})
     assert out["unavailable"] == 1 and out["accepted"] == 0 and out["rejected"] == 0
+

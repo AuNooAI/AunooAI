@@ -108,7 +108,43 @@ def _day_bounds(target: date) -> Dict[str, str]:
 _ARTICLE_COLS = ("a.uri, a.title, LEFT(COALESCE(NULLIF(a.summary,''), a.title, ''), 300), "
                  "a.news_source, a.sentiment, COALESCE(a.topic_alignment_score, 0), "
                  "CASE WHEN jsonb_typeof(a.social_meta) = 'object' "
-                 "THEN a.social_meta->>'author' END")
+                 "THEN a.social_meta->>'author' END, a.publication_date")
+
+
+def _published_day(value: Any) -> Optional[date]:
+    """The day an article was published, from whatever shape the column holds."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value or "").strip()[:10])
+    except ValueError:
+        return None
+
+
+def evidence_date(articles: List[Dict[str, Any]], target: date) -> date:
+    """The day an event is dated, from the articles it cites.
+
+    Extraction runs over the articles we collected on ``target``, and every
+    event used to be dated ``target``. But what we collect on a day is not
+    what was published that day: a vendor added to a market brings months of
+    old posts with it, and social search returns week-old posts. Daylight
+    Security's $33M Series A sat on its timeline as an event of 1 October
+    2026 on the strength of three Bluesky posts from 4 and 5 November 2025,
+    and the Palo Alto and Clutch talks went in as news of 12 November from
+    two posts of 7 November.
+
+    An event cannot be newer than the newest article that reports it, so that
+    article's publication day is the date. Newest, not oldest, because one
+    cited background piece must not drag a real event of today into the past.
+    Articles with no readable date, or one after ``target``, say nothing.
+    """
+    days = [a["published"] for a in articles
+            if isinstance(a.get("published"), date) and a["published"] <= target]
+    if not days:
+        return target
+    return max(days)
 
 
 def _collapse_crossposts(arts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -164,7 +200,7 @@ def _topic_scope_sql(conn) -> str:
     (see docs/changes.md 2026-08-24).
     """
     from app.services.article_visibility import decision_sql
-    from app.services.market_post_relevance import PASSES_SQL
+    from app.services import market_scope
     # The relevance decision applies to both branches. Without it the market
     # branch let in whatever the phrase scan matched, including articles the
     # relevance check had rejected for their own topic: the SOC market's week
@@ -173,6 +209,16 @@ def _topic_scope_sql(conn) -> str:
     # filtered_relevance under Geopolitical Hotspots or AI and Machine Learning
     # and matched here on one phrase ("security operations", "SIEM"). The
     # market page has always applied this rule (market_corpus.articles).
+    #
+    # A phrase match counts only once the review pass has read the article
+    # and called it a development or commentary. Until 13 Nov 2026 any match
+    # the review had not excluded counted, read or not. In the two weeks
+    # before, 357 unread matches were in the SOC market's scope that way: 273
+    # the relevance check had scored under 0.4 for this very topic, and 84
+    # from other topics on one phrase. Amazon's Ring home-security drone
+    # ("autonomous security"), a 16nm "AI SoC" chip and TryHackMe study posts
+    # were among them, and the new-source detector reported their sites as
+    # new sources covering the market.
     decided = decision_sql("a")
     if not _market_corpus_available(conn):
         return f"(a.topic = :t AND COALESCE(a.topic_alignment_score, 0) >= 0.4 AND {decided})"
@@ -184,11 +230,9 @@ def _topic_scope_sql(conn) -> str:
             SELECT 1 FROM bw_market_articles ma
             JOIN bw_markets m ON m.id = ma.market_id
             WHERE ma.article_uri = a.uri
-              AND (ma.score >= 12 OR ma.review_verdict = 'signal')
-              AND COALESCE(ma.review_verdict, '') <> 'excluded'
-              AND {PASSES_SQL}
-              AND (COALESCE(a.bias_source, '') <> 'vendor:linkedin'
-                   OR ma.review_verdict = 'signal')
+              AND {market_scope.shown_sql()}
+              AND {market_scope.read_and_kept_sql()}
+              AND {market_scope.vendor_post_stated_a_fact_sql()}
               AND COALESCE(
                   m.config->'collection'->>'topic_name',
                   'Market Monitoring ' || m.name) = :t
@@ -230,7 +274,8 @@ def _fetch_day_articles(conn, scope_type: str, scope_id: str, target: date) -> L
               AND {_topic_scope_sql(conn)}
         """), {**p, "t": scope_id}).fetchall()
     arts = [{"uri": r[0], "title": r[1] or "", "summary": r[2] or "", "source": r[3] or "",
-             "sentiment": r[4] or "", "score": float(r[5] or 0), "author": r[6]} for r in rows]
+             "sentiment": r[4] or "", "score": float(r[5] or 0), "author": r[6],
+             "published": _published_day(r[7])} for r in rows]
     arts.sort(key=lambda a: -a["score"])
     return _collapse_crossposts(arts)
 
@@ -269,14 +314,21 @@ def upsert_event(conn, scope_type: str, scope_id: str, evt: Dict[str, Any],
              significance, event_data, entities, article_uris, article_count,
              content_hash, event_date, last_seen_date, granularity)
         VALUES (:st, :sid, :et, :sub, :title, :descr, :sig, :edata, :ents, :uris,
-                :n, :h, :d, :d, :gran)
+                :n, :h, :happened, :d, :gran)
         ON CONFLICT ON CONSTRAINT uq_timeline_event_hash DO UPDATE
-        SET last_seen_date = EXCLUDED.event_date,
+        SET last_seen_date = EXCLUDED.last_seen_date,
+            event_date = LEAST(timeline_events.event_date, EXCLUDED.event_date),
             occurrence_count = timeline_events.occurrence_count + 1,
             description = COALESCE(NULLIF(EXCLUDED.description, ''), timeline_events.description),
+            article_uris = (
+                SELECT COALESCE(jsonb_agg(u), '[]'::jsonb) FROM (
+                    SELECT DISTINCT u FROM jsonb_array_elements_text(
+                        COALESCE(timeline_events.article_uris::jsonb, '[]'::jsonb)
+                        || COALESCE(EXCLUDED.article_uris::jsonb, '[]'::jsonb)) AS u
+                    LIMIT 50) merged),
             article_count = timeline_events.article_count + EXCLUDED.article_count,
             is_stale = false
-        WHERE timeline_events.last_seen_date < EXCLUDED.event_date
+        WHERE timeline_events.last_seen_date < EXCLUDED.last_seen_date
         RETURNING occurrence_count
     """), {
         "st": scope_type, "sid": scope_id, "et": evt["event_type"],
@@ -287,6 +339,9 @@ def upsert_event(conn, scope_type: str, scope_id: str, evt: Dict[str, Any],
         "ents": json.dumps(evt.get("entities") or []),
         "uris": json.dumps((evt.get("article_uris") or [])[:50]),
         "n": evt.get("article_count", 1), "h": chash, "d": target,
+        # When it happened, where the event knows (see evidence_date); the
+        # run day otherwise. last_seen_date is always the run day.
+        "happened": min(evt.get("event_date") or target, target),
         "gran": evt.get("granularity", "daily"),
     }).fetchone()
     if row is None:
@@ -534,7 +589,7 @@ def _known_recent_titles(conn, scope_type: str, scope_id: str, target: date) -> 
         SELECT title FROM timeline_events
         WHERE scope_type = :st AND scope_id = :sid
           AND event_subtype = 'llm_extracted'
-          AND event_date >= :cutoff
+          AND COALESCE(last_seen_date, event_date) >= :cutoff
         ORDER BY last_seen_date DESC NULLS LAST, event_date DESC
         LIMIT 40
     """), {"st": scope_type, "sid": scope_id,
@@ -543,7 +598,8 @@ def _known_recent_titles(conn, scope_type: str, scope_id: str, target: date) -> 
 
 
 def _llm_extract_events(scope_name: str, day_articles: List[Dict],
-                        known_titles: List[str]) -> List[Dict]:
+                        known_titles: List[str], target: Optional[date] = None) -> List[Dict]:
+    target = target or date.today()
     if len(day_articles) < 3:
         return []
     arts = day_articles[:LLM_MAX_ARTICLES]
@@ -593,6 +649,8 @@ def _llm_extract_events(scope_name: str, day_articles: List[Dict],
                 "entities": [str(e)[:80] for e in (item.get("entities") or [])[:10]],
                 "article_uris": [arts[i]["uri"] for i in idxs][:10],
                 "article_count": max(len(idxs), 1),
+                # Dated by what it cites; an event citing nothing keeps the day.
+                "event_date": evidence_date([arts[i] for i in idxs], target) if idxs else target,
             })
         # Shadow: check each event's title and description against the
         # articles it cites (or the whole day when it cites none) with the
@@ -611,6 +669,41 @@ def _llm_extract_events(scope_name: str, day_articles: List[Dict],
     except Exception as e:  # noqa: BLE001
         logger.warning(f"timeline LLM extraction failed for {scope_name}: {e}")
         return []
+
+
+def _attach_to_earlier(conn, scope_type: str, scope_id: str, events: List[Dict],
+                       target: date) -> int:
+    """Point each extracted event that repeats a held one at that event.
+
+    The repeat takes the held event's hash and title, so the upsert bumps the
+    held row (seen again today, one more occurrence, the new articles added)
+    in place of adding a second row for the same development. Returns how
+    many were attached. See ``timeline_same_event`` for the rule.
+    """
+    if not events:
+        return 0
+    from app.services.timeline_same_event import LOOKBACK_DAYS, find_earlier
+    # "event_date" here is the day the held event was last reported: an event
+    # dated a year back but recorded last week is recent for this purpose.
+    held = [{"title": r[0], "event_date": r[1], "content_hash": r[2]} for r in conn.execute(text("""
+        SELECT title, COALESCE(last_seen_date, event_date), content_hash FROM timeline_events
+        WHERE scope_type = :st AND scope_id = :sid AND event_subtype = 'llm_extracted'
+          AND granularity = 'daily' AND COALESCE(last_seen_date, event_date) >= :cutoff
+        ORDER BY id
+    """), {"st": scope_type, "sid": scope_id,
+           "cutoff": target - timedelta(days=LOOKBACK_DAYS)}).fetchall()]
+    attached = 0
+    for evt in events:
+        hit = find_earlier(evt["title"], target, held)
+        if hit is None:
+            continue
+        row, why = hit
+        if _norm_title(row["title"]) != _norm_title(evt["title"]):
+            logger.info("Timeline: %r is %r again (%s)", evt["title"], row["title"], why)
+        evt["content_hash"] = row["content_hash"]
+        evt["title"] = row["title"]
+        attached += 1
+    return attached
 
 
 # ---------------------------------------------------------------------------
@@ -674,7 +767,9 @@ def extract_daily_events(conn, scope_type: str, scope_id: str, target: date,
 
     if use_llm and day_articles:
         known = _known_recent_titles(conn, scope_type, scope_id, target)
-        undated.extend(_llm_extract_events(label, day_articles, known))
+        extracted = _llm_extract_events(label, day_articles, known, target)
+        _attach_to_earlier(conn, scope_type, scope_id, extracted, target)
+        undated.extend(extracted)
 
     candidates = sorted(dated, key=lambda e: _SIG_ORDER.get(e.get("significance", "medium"), 2)) + \
         sorted(undated, key=lambda e: _SIG_ORDER.get(e.get("significance", "medium"), 2))

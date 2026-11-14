@@ -756,11 +756,19 @@ def write_vendor_link(conn, uri: str, brand_id: int, title: str, summary: str,
     return bool(wrote)
 
 
+def _decided_sql() -> str:
+    """Ingest's relevance decision for the article's own topic, as a column.
+    The door (market_admission) reads it for articles collected for the
+    market."""
+    from app.services.article_visibility import decision_sql
+    return decision_sql("a")
+
+
 def attribute_vendors(conn, market_id: int, *,
                       topic_name: Optional[str] = None,
                       days: Optional[int] = None,
                       limit: int = DEFAULT_LIMIT,
-                      dry_run: bool = False) -> Dict[str, Any]:
+                      dry_run: bool = False, door=None) -> Dict[str, Any]:
     """Link every article that names a vendor to that vendor.
 
     Writes one ``bw_article_categories`` row per (article, vendor), never a
@@ -804,6 +812,7 @@ def attribute_vendors(conn, market_id: int, *,
     rows = conn.execute(text(f"""
         SELECT a.uri, a.title, a.summary, a.topic, a.news_source,
                a.original_title, a.original_summary, a.bias_source,
+               {_decided_sql()} AS decided, a.topic_alignment_score AS alignment,
                (a.social_meta IS NOT NULL AND a.social_meta::text <> 'null') AS is_social,
                COALESCE(a.publication_date, a.submission_date) AS published
           FROM articles a
@@ -890,6 +899,11 @@ def attribute_vendors(conn, market_id: int, *,
         if dry_run:
             continue
         origin = "collected" if (topic and row["topic"] == topic) else "corpus"
+        # Naming a tracked vendor does not make an article the market's: the
+        # Microsoft 365 outage named Microsoft and led the AI SOC page.
+        if door is not None and not door.admits(row, "vendor_name",
+                                                vendor=hits[0][0]["vendor"]):
+            continue
         # A name in the headline is the story's subject, the same weight the
         # phrase scan gives a phrase in the headline.
         score = TITLE_WEIGHT if in_title else BODY_WEIGHT
@@ -903,6 +917,8 @@ def attribute_vendors(conn, market_id: int, *,
                "tt": 1 if in_title else 0, "bt": 0 if in_title else 1,
                "score": score, "method": NAME_MATCH_CORPUS_METHOD,
                "origin": origin}).rowcount
+        if door is not None:
+            door.stamp(row["uri"])
 
     return {
         "vendors": len(vendors),
@@ -975,6 +991,7 @@ def scan(conn, market_id: int, *,
 
     rows = conn.execute(text(f"""
         SELECT a.uri, a.title, a.summary, a.topic, a.news_source, a.bias_source,
+               {_decided_sql()} AS decided, a.topic_alignment_score AS alignment,
                COALESCE(a.publication_date, a.submission_date) AS published
         FROM articles a
         WHERE {' AND '.join(where)}
@@ -984,6 +1001,10 @@ def scan(conn, market_id: int, *,
 
     excludes = exclude_patterns(conn, market_id)
     topic = topic_name or ""
+    # The door: an article that was not collected for this market is asked
+    # whether it is about it before a row is written (market_admission).
+    from app.services import market_admission
+    door = None if dry_run else market_admission.Door(conn, market_id, topic)
     inserted = 0
     updated = 0
     matched = 0
@@ -1022,6 +1043,8 @@ def scan(conn, market_id: int, *,
             })
         if dry_run:
             continue
+        if not door.admits(row, "phrase"):
+            continue
         result = conn.execute(text("""
             INSERT INTO bw_market_articles
                 (market_id, article_uri, matched_terms, title_terms,
@@ -1038,6 +1061,7 @@ def scan(conn, market_id: int, *,
         """), {"m": market_id, "uri": row["uri"], "terms": terms_hit,
                "tt": title_hits, "bt": body_hits, "score": score,
                "origin": origin}).scalar()
+        door.stamp(row["uri"])
         if result:
             inserted += 1
         else:
@@ -1046,9 +1070,9 @@ def scan(conn, market_id: int, *,
     # Same window, same limit, same dry-run: an article that names a vendor is
     # this market's coverage whether or not it used a market phrase.
     names = attribute_vendors(conn, market_id, topic_name=topic_name,
-                              days=days, limit=limit, dry_run=dry_run)
+                              days=days, limit=limit, dry_run=dry_run, door=door)
     owned = attribute_owned_pages(conn, market_id, days=days, limit=limit,
-                                  dry_run=dry_run)
+                                  dry_run=dry_run, door=door)
 
     return {
         "terms": len(terms),
@@ -1058,6 +1082,7 @@ def scan(conn, market_id: int, *,
         "excluded_context": excluded,
         "inserted": inserted,
         "updated": updated,
+        "door": dict(door.counts) if door is not None else None,
         "min_score": min_score,
         "days": days,
         "limit": limit,
@@ -1127,7 +1152,7 @@ def _domain_owner_pairs(conn, market_id: int) -> List[Tuple[str, int]]:
 def attribute_owned_pages(conn, market_id: int, *,
                           days: Optional[int] = None,
                           limit: int = DEFAULT_LIMIT,
-                          dry_run: bool = False) -> Dict[str, Any]:
+                          dry_run: bool = False, door=None) -> Dict[str, Any]:
     """Link every page on a vendor's own domain to that vendor.
 
     The name scan above links a page only when the vendor's name is in its
@@ -1170,7 +1195,8 @@ def attribute_owned_pages(conn, market_id: int, *,
         where.append("COALESCE(a.publication_date, a.submission_date) >= :since")
         params["since"] = _iso_days_ago(days)
     rows = conn.execute(text(f"""
-        SELECT a.uri, a.title, a.summary, a.bias_source
+        SELECT a.uri, a.title, a.summary, a.bias_source, a.topic,
+               {_decided_sql()} AS decided, a.topic_alignment_score AS alignment
           FROM articles a
          WHERE {' AND '.join(where)}
          ORDER BY COALESCE(a.publication_date, a.submission_date) DESC
@@ -1187,6 +1213,12 @@ def attribute_owned_pages(conn, market_id: int, *,
         if not domain or dry_run:
             continue
         brand_id = domains[domain]
+        # Asked before the page is linked to its vendor: linking marks the
+        # page as handled, and a page still waiting for its answer has to come
+        # round again on the next scan.
+        admitted = door is None or door.admits(row, "owned_page", vendor=domain)
+        if door is not None and door.last == "later":
+            continue
         if not row["bias_source"]:
             conn.execute(text("""
                 UPDATE articles SET bias_source = :tag
@@ -1208,6 +1240,10 @@ def attribute_owned_pages(conn, market_id: int, *,
                "method": OWNED_DOMAIN_METHOD}).rowcount
         attributed += 1 if wrote else 0
         _link_entity(conn, row["uri"], brand_id, domain, method="domain")
+        # A page on a vendor's site is the vendor's, and is in the market only
+        # when it is about the market: Elastic's release notes are not.
+        if not admitted:
+            continue
         corpus_added += conn.execute(text("""
             INSERT INTO bw_market_articles
                 (market_id, article_uri, matched_terms, title_terms,
@@ -1216,6 +1252,8 @@ def attribute_owned_pages(conn, market_id: int, *,
             ON CONFLICT (market_id, article_uri) DO NOTHING
         """), {"m": market_id, "uri": row["uri"], "score": TITLE_WEIGHT,
                "method": OWNED_DOMAIN_METHOD}).rowcount
+        if door is not None:
+            door.stamp(row["uri"])
     return {"scanned": len(rows), "attributed": attributed,
             "corpus_added": corpus_added,
             "truncated": len(rows) >= int(limit), "dry_run": dry_run}
@@ -1547,11 +1585,8 @@ def articles(conn, market_id: int, *, limit: int = 50, offset: int = 0,
     # filtered_relevance, and still led its product launches (12 Oct 2026).
     # Vendor LinkedIn posts are assessed separately, on the market row
     # (market_post_relevance), because ingest never sees them.
-    from app.services.article_visibility import decision_sql
-    from app.services.market_post_relevance import PASSES_SQL
-    where = ["ma.market_id = :m", "ma.score >= :ms",
-             "COALESCE(ma.review_verdict, '') <> 'excluded'",
-             decision_sql("a"), PASSES_SQL]
+    from app.services import market_scope
+    where = ["ma.market_id = :m", "ma.score >= :ms", market_scope.shown_sql()]
     params: Dict[str, Any] = {"m": market_id, "ms": min_score,
                               "lim": fetch, "off": offset}
     if days:
@@ -1573,8 +1608,7 @@ def articles(conn, market_id: int, *, limit: int = 50, offset: int = 0,
         # it is left out with the ones judged noise. Practitioner posts are not
         # covered by this: nobody is marketing in them, so the relevance floor
         # at collection is the gate that matters.
-        where.append("(COALESCE(a.bias_source, '') <> 'vendor:linkedin'"
-                     " OR ma.review_verdict = 'signal')")
+        where.append(market_scope.vendor_post_stated_a_fact_sql())
 
     rows = conn.execute(text(f"""
         SELECT a.uri, a.title, a.summary, a.news_source, a.topic,

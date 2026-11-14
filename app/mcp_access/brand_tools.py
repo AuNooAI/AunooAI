@@ -256,11 +256,43 @@ async def list_markets(ctx=None) -> dict[str, Any]:
         kept = [m for m in (items or []) if isinstance(m, dict) and g.allows_market(int(m.get("id", -1)))]
         res = {**res, "markets": kept} if isinstance(res, dict) else kept
     return {"markets": res,
-            "note": "Pass `name` as `market` (or `id` as `market_id`) to the other market tools."}
+            "note": ("Pass `name` as `market` (or `id` as `market_id`) to the other market tools. "
+                     "The same name works as `topic` in the tools that take a topic "
+                     "(what_changed, get_timeline, get_topic_articles, get_consensus ...).")}
+
+
+_DIGEST_ROWS = 25
+
+
+def _vendor_summary(v: dict[str, Any]) -> dict[str, Any]:
+    """One vendor in a line: who it is, its standing in the market, its size
+    and funding. The full row (web pages we watch, identifiers, the import
+    record) is 2.4 KB a vendor, which made the list of 129 ten times the
+    response cap; ask for one vendor by name to get it."""
+    base = v.get("baseline") or {}
+    metrics = base.get("metrics") or {}
+    cb = base.get("funding_crunchbase") or {}
+    domain = next((i.get("normalized") for i in (v.get("identifiers") or [])
+                   if isinstance(i, dict) and i.get("kind") == "domain"), None)
+    row = {
+        "brand_id": v.get("brand_id"), "vendor": v.get("display_name"),
+        "role": v.get("role"), "market_status": v.get("market_status"),
+        "acquired_by": v.get("acquired_by"),
+        "funding_total_musd": v.get("funding_total_musd"),
+        "funding_status": v.get("funding_status"),
+        "last_round": cb.get("last_round"),
+        "employees": metrics.get("employee_count"),
+        "founded": base.get("founded_year"), "hq_country": base.get("hq_country"),
+        "segment": (base.get("taxonomy") or {}).get("sub_category"),
+        "domain": domain,
+        "collecting": v.get("collection_enabled"),
+    }
+    return {k: val for k, val in row.items() if val not in (None, "", [])}
 
 
 async def get_market_vendors(ctx=None, market: str | None = None, market_id: int | None = None,
-                             role: str | None = None, collecting_only: bool = False) -> dict[str, Any]:
+                             role: str | None = None, collecting_only: bool = False,
+                             vendor: str | None = None, detail: bool = False) -> dict[str, Any]:
     _module_on("market_monitor")
     from app.routes.market_monitor_routes import list_vendors
     conn = _conn()
@@ -282,6 +314,10 @@ async def get_market_vendors(ctx=None, market: str | None = None, market_id: int
             " WHERE market_id = :m"), {"m": mid}).fetchall()}
     finally:
         conn.close()
+    if role is None and isinstance(vendors, list):
+        # "All but excluded" is what the tool says it returns by default. It
+        # returned the excluded vendors too: 4 of 129 on the SOC market.
+        vendors = [v for v in vendors if v.get("role") != "excluded"]
     for v in vendors if isinstance(vendors, list) else []:
         status, acquired_by = controls.get(int(v.get("brand_id") or 0), ("active", None))
         v["market_status"] = status or "active"
@@ -290,9 +326,25 @@ async def get_market_vendors(ctx=None, market: str | None = None, market_id: int
         fb = ((v.get("baseline") or {}).get("funding_baseline") or {})
         v["funding_total_musd"] = fb.get("total_musd")
         v["funding_status"] = fb.get("status")
+    full = bool(detail)
+    if vendor and isinstance(vendors, list):
+        key = vendor.strip().lower()
+        vendors = [v for v in vendors
+                   if key in (str(v.get("display_name") or "").lower(), str(v.get("slug") or "").lower())]
+        if not vendors:
+            raise ToolError(f"vendor {vendor!r} is not on this market's list; call "
+                            "get_market_vendors without `vendor` for the names")
+        full = True
+    total = len(vendors) if isinstance(vendors, list) else 0
+    if not full and isinstance(vendors, list):
+        vendors = [_vendor_summary(v) for v in vendors]
     return {
         "market_id": mid,
+        "vendor_count": total,
         "vendors": vendors,
+        "detail": ("full" if full else
+                   "summary; pass `vendor` with a name for that vendor's full record "
+                   "(watched pages, identifiers, Crunchbase figures)"),
         "note": ("Funding: use `funding_total_musd` and `funding_status` (copied from "
                  "baseline.funding_baseline, kept up to date by hand). "
                  "baseline.metrics.total_funding_musd is the original workbook import "
@@ -335,7 +387,26 @@ async def get_market_analysis(ctx=None, market: str | None = None, market_id: in
                 man.collection_changes, conn, mid)
         except Exception as exc:  # noqa: BLE001
             out["collection_changes"] = {"error": str(exc)}
-        return _plain(out)
+        out = _plain(out)
+        if not name:
+            # All five analyses in full are 118 KB, and the answer used to be
+            # cut a quarter of the way in. Asked for together they are a
+            # digest: each per-vendor list keeps its first rows (they are
+            # ranked) and says how many it left out. One analysis by name
+            # comes back whole.
+            short: dict[str, dict[str, int]] = {}
+            for aname, body in (out.get("analyses") or {}).items():
+                if not isinstance(body, dict):
+                    continue
+                for key, rows in list(body.items()):
+                    if isinstance(rows, list) and len(rows) > _DIGEST_ROWS:
+                        short[f"{aname}.{key}"] = {"returned": _DIGEST_ROWS, "total": len(rows)}
+                        body[key] = rows[:_DIGEST_ROWS]
+            if short:
+                out["shortened"] = short
+                out["note"] = ("All analyses together: lists in `shortened` show their first "
+                               f"{_DIGEST_ROWS} rows. Pass `name` for one analysis in full.")
+        return out
     finally:
         conn.close()
 
@@ -351,6 +422,36 @@ async def get_market_top_voices(ctx=None, market: str | None = None, market_id: 
         conn.close()
     res = await market_voices(market_id=mid, days=days, limit=max(1, min(int(limit), 200)), session=None)
     out = _plain(res)
+    # The profile block was 1.4 KB an account (bio, avatar, topic list, a
+    # paragraph on its relation to the market) and each account can sit in
+    # three lists, so 25 voices were 210 KB. Keep what identifies the account.
+    seen: set[tuple] = set()
+    for key in ("voices", "consistent", "breakout"):
+        rows = out.get(key) if isinstance(out, dict) else None
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            acct = row.get("account")
+            ident = (row.get("platform"), row.get("author"))
+            if isinstance(acct, dict):
+                if ident in seen:
+                    # Already described in an earlier list: keep the counts
+                    # that differ between lists and drop the description.
+                    row["account"] = {"role": acct.get("role"), "org": acct.get("org")}
+                    for dup in ("vendor_tag", "audience", "terms", "vendors", "profile_url"):
+                        row.pop(dup, None)
+                else:
+                    slim = {k: acct.get(k) for k in ("display_name", "followers", "role", "org",
+                                                    "verified", "watchlisted")}
+                    summary = acct.get("summary") or acct.get("bio")
+                    if summary:
+                        slim["summary"] = summary if len(summary) <= 220 else summary[:219].rstrip() + "…"
+                    row["account"] = {k: v for k, v in slim.items() if v not in (None, "", [])}
+            seen.add(ident)
+            for drop in [k for k, v in row.items() if v in (None, "", [], {})]:
+                row.pop(drop)
     out["market_id"] = mid
     out["note"] = ("Accounts ranked by engagement on this market's social posts. `account.role` "
                    "is the profiled market role (vendor, vendor_staff, practitioner, "
@@ -359,7 +460,19 @@ async def get_market_top_voices(ctx=None, market: str | None = None, market_id: 
     return out
 
 
-async def get_market_horizon(ctx=None, market: str | None = None, market_id: int | None = None) -> dict[str, Any]:
+def _horizon_row(row: dict[str, Any], full: bool) -> dict[str, Any]:
+    if full:
+        return row
+    out = {k: v for k, v in row.items()
+           if k not in ("inputs", "innovation_inputs") and v not in (None, "", [], {})}
+    funded = out.get("funded")
+    if isinstance(funded, dict):
+        out["funded"] = {k: funded[k] for k in ("date", "round") if funded.get(k)}
+    return out
+
+
+async def get_market_horizon(ctx=None, market: str | None = None, market_id: int | None = None,
+                             vendor: str | None = None) -> dict[str, Any]:
     _module_on("market_monitor")
     from app.routes.market_monitor_routes import market_horizon
     conn = _conn()
@@ -369,10 +482,41 @@ async def get_market_horizon(ctx=None, market: str | None = None, market_id: int
         conn.close()
     res = await market_horizon(market_id=mid, session=None)
     out = _plain(res)
-    if isinstance(out, dict):
-        out["market_id"] = mid
-        return out
-    return {"market_id": mid, "horizon": out}
+    if not isinstance(out, dict):
+        return {"market_id": mid, "horizon": out}
+    out["market_id"] = mid
+    # The map was 339 KB: every vendor carried the ten inputs behind its two
+    # scores, and `with_incumbents` repeated all 103 rated vendors to add 19
+    # incumbents. The list now gives each vendor's position; the inputs come
+    # with one vendor asked for by name; `with_incumbents` holds the
+    # incumbents only.
+    rated = out.get("rated") if isinstance(out.get("rated"), list) else []
+    wi = out.get("with_incumbents") if isinstance(out.get("with_incumbents"), dict) else None
+    everyone = (wi.get("rated") if wi and isinstance(wi.get("rated"), list) else None) or rated
+    if vendor:
+        key = vendor.strip().lower()
+        hit = [r for r in everyone if str(r.get("vendor") or "").lower() == key]
+        if not hit:
+            raise ToolError(f"vendor {vendor!r} is not rated on this market's map; call "
+                            "get_market_horizon without `vendor` for the names")
+        return {"market_id": mid, "vendor": hit[0],
+                "is_incumbent": not any(r.get("brand_id") == hit[0].get("brand_id") for r in rated),
+                "generated_at": out.get("generated_at"),
+                "note": "`inputs` and `innovation_inputs` are the measures behind the scores, "
+                        "each with its weight and the vendor's percentile in the market."}
+    rated_ids = {r.get("brand_id") for r in rated}
+    out["rated"] = [_horizon_row(r, False) for r in rated]
+    if wi is not None:
+        incumbents = [_horizon_row(r, False) for r in (wi.get("rated") or [])
+                      if r.get("brand_id") not in rated_ids]
+        wi = {k: v for k, v in wi.items() if k != "rated"}
+        wi["incumbents"] = incumbents
+        wi["note"] = ("Counts and tiers here include the incumbents; `incumbents` lists them. "
+                      "The rated vendors are in the top-level `rated` list.")
+        out["with_incumbents"] = wi
+    out["detail"] = ("positions only; pass `vendor` with a name for the inputs behind "
+                     "that vendor's scores")
+    return out
 
 
 async def get_market_briefings(ctx=None, market: str | None = None, market_id: int | None = None,
@@ -384,16 +528,24 @@ async def get_market_briefings(ctx=None, market: str | None = None, market_id: i
         mid = _market_id(conn, market, market_id)
     finally:
         conn.close()
+    # A draft is a model's text that nobody has approved. Only an admin may
+    # read one, to check it before approving. Until 14 Nov 2026 every account
+    # got the drafts, customers' vendor accounts included: the feed listed
+    # four unapproved weekly briefings, one of them reporting Google's video
+    # model as an AI SOC development.
+    may_see_drafts = (getattr(ctx, "role", None) or "") == "admin"
     if briefing_id is not None:
         # One briefing in full: its text and the facts it was written from, so
-        # a reader can check a draft before anyone approves it. The listing
-        # alone gave titles and dates only (4 Nov 2026).
+        # an admin can check a draft before approving it. The listing alone
+        # gave titles and dates only (4 Nov 2026).
         from fastapi import HTTPException
         from app.routes.market_monitor_routes import market_briefing_detail
         try:
             row = _plain(await market_briefing_detail(market_id=mid, briefing_id=int(briefing_id),
                                                       session=None))
         except HTTPException:
+            raise ToolError(f"no briefing {briefing_id} on this market; list them without briefing_id")
+        if isinstance(row, dict) and row.get("status") != "approved" and not may_see_drafts:
             raise ToolError(f"no briefing {briefing_id} on this market; list them without briefing_id")
         if isinstance(row, dict):
             # The facts run to 150-200 KB, past the tool's 64 KB cap. The text
@@ -407,7 +559,11 @@ async def get_market_briefings(ctx=None, market: str | None = None, market_id: i
         return {"market_id": mid, "briefing": row}
     res = await market_briefings(market_id=mid, limit=max(1, min(int(limit), 120)), session=None)
     out = _plain(res)
-    return out if isinstance(out, dict) else {"market_id": mid, "briefings": out}
+    out = out if isinstance(out, dict) else {"market_id": mid, "briefings": out}
+    if not may_see_drafts and isinstance(out.get("briefings"), list):
+        out["briefings"] = [b for b in out["briefings"]
+                            if isinstance(b, dict) and b.get("status") == "approved"]
+    return out
 
 
 async def get_vendor_benchmark(ctx=None, vendor: str | None = None,

@@ -158,12 +158,135 @@ def gate_low_relevance(result: Any) -> Any:
     return result
 
 
+# Columns of an article row that describe our own processing (retry counters,
+# identity keys, policy versions). They are a third of the bytes in a row and
+# say nothing to a reader.
+_INTERNAL_ROW_KEYS = frozenset({
+    "url_key", "identity_method", "record_type", "analyzed", "auto_ingested",
+    "first_seen_at", "last_seen_at", "source_indexed_at", "published_at_raw",
+    "enrichment_block_reason", "enrichment_attempts", "extraction_status",
+    "relevance_threshold_applied", "relevance_accepted_applied",
+    "relevance_decision_engine", "relevance_engine_scores", "relevance_policy_version",
+    "relevance_decision_group_id", "relevance_attempts", "relevance_next_retry_at",
+    "relevance_last_error", "embedding_due_at", "embedding_attempts",
+    "embedding_last_error", "embedding_next_retry_at", "user_preference",
+    "preference_date", "future_date_flag", "quality_issues",
+})
+
+
+def compact_article_rows(result: Any) -> Any:
+    """Drop empty fields and our own bookkeeping columns from article rows.
+
+    get_topic_articles returned 75 columns per article, about 60 of them null,
+    so 50 articles were 148 KB against a 64 KB cap and the answer was cut in
+    the middle (13 Nov 2026). The same 50 articles are about 45 KB without
+    the empty and internal columns.
+    """
+    if not isinstance(result, dict):
+        return result
+    for key in _ARTICLE_LIST_KEYS:
+        rows = result.get(key)
+        if not isinstance(rows, list):
+            continue
+        out = []
+        for row in rows:
+            if isinstance(row, dict):
+                row = {k: v for k, v in row.items()
+                       if k not in _INTERNAL_ROW_KEYS and v not in (None, "", [], {})
+                       and not (k == "canonical_url" and v == row.get("uri"))}
+            out.append(row)
+        result[key] = out
+    return result
+
+
+def _size(obj: Any) -> int:
+    return len(json.dumps(obj, default=str, ensure_ascii=False).encode("utf-8"))
+
+
+def _lists_in(obj: Any, path: tuple = (), depth: int = 0):
+    """Every list of two or more rows in a payload, with the path to it."""
+    if depth > 4:
+        return
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _lists_in(v, path + (k,), depth + 1)
+    elif isinstance(obj, list):
+        if len(obj) >= 2:
+            yield path, obj
+        if obj and all(isinstance(x, dict) for x in obj[:3]) and len(obj) <= 12:
+            for i, x in enumerate(obj):
+                yield from _lists_in(x, path + (i,), depth + 1)
+
+
+def _set_at(obj: Any, path: tuple, value: Any) -> None:
+    for step in path[:-1]:
+        obj = obj[step]
+    obj[path[-1]] = value
+
+
+def trim_rows_to_fit(payload: Any, max_bytes: int) -> tuple[Any, dict[str, dict[str, int]]] | None:
+    """Shorten the payload's longest lists until it fits, keeping it valid.
+
+    Returns the shortened copy and, per list, how many rows were returned of
+    how many. None when there is no list to shorten or shortening is not
+    enough, and the caller falls back to cutting the text.
+    """
+    try:
+        work = json.loads(json.dumps(payload, default=str, ensure_ascii=False))
+    except (TypeError, ValueError):
+        return None
+    omitted: dict[str, dict[str, int]] = {}
+    for _ in range(40):
+        total = _size(work)
+        if total <= max_bytes:
+            return work, omitted
+        lists = [(p, lst, _size(lst)) for p, lst in _lists_in(work)]
+        lists = [x for x in lists if len(x[1]) >= 2]
+        if not lists:
+            return None
+        path, lst, nbytes = max(lists, key=lambda x: x[2])
+        over = total - max_bytes
+        # Keep the share of rows that would bring the payload under the cap,
+        # and always drop at least one so the loop ends.
+        keep = int(len(lst) * max(0.0, (nbytes - over * 1.1)) / nbytes) if nbytes else 0
+        keep = max(1, min(keep, len(lst) - 1))
+        name = ".".join(str(s) for s in path) or "rows"
+        first = omitted.get(name, {}).get("total", len(lst))
+        omitted[name] = {"returned": keep, "total": first}
+        if path:
+            _set_at(work, path, lst[:keep])
+        else:
+            work = lst[:keep]
+    return None
+
+
 def cap_payload(payload: Any, *, max_bytes: int) -> dict[str, Any]:
-    """Cap on a UTF-8 boundary so a cut never yields invalid text."""
+    """Keep a result under the byte cap without breaking it.
+
+    A result over the cap used to be cut at the byte limit and returned as a
+    string of unfinished JSON. Every get_market_vendors call in the month to
+    13 Nov 2026 came back that way: 313 KB against 32 KB, so the client got
+    the first dozen of 129 vendors and no way to parse them. Now the longest
+    lists lose rows from the end until the result fits, the result stays an
+    object, and ``omitted`` says which lists are short and by how much.
+    """
     serialised = json.dumps(payload, default=str, ensure_ascii=False)
     encoded = serialised.encode("utf-8")
     if len(encoded) <= max_bytes:
         return {"truncated": False, "data": payload}
+    note_room = 600
+    trimmed = trim_rows_to_fit(payload, max(0, max_bytes - note_room))
+    if trimmed is not None:
+        data, omitted = trimmed
+        return {
+            "truncated": True,
+            "marker": ("Some lists are shorter than the full result; `omitted` gives rows "
+                       "returned of the total for each. Narrow the query, lower the limit, "
+                       "or ask for one item by name to get the rest."),
+            "omitted": omitted,
+            "data": data,
+            "byte_count": len(encoded),
+        }
     cap = max(0, max_bytes - len(config.TRUNCATION_MARKER.encode("utf-8")) - 64)
     safe = encoded[:cap].decode("utf-8", errors="ignore")
     return {
@@ -233,6 +356,12 @@ async def dispatch(
                             "Ask an administrator to make the change.")
         if grants.restricted and is_write_tool(spec):
             raise ToolError(f"{tool_name} changes shared data; this account can only read.")
+        given_topic = arguments.get("topic") if "topic" in spec.properties else None
+        if isinstance(given_topic, str) and given_topic.strip():
+            # A market's name stands for its topic, for every account.
+            stored = await asyncio.to_thread(_grants.canonical_topic, given_topic)
+            if stored != given_topic:
+                arguments = {**arguments, "topic": stored}
         arguments = apply_grants(spec, arguments, grants)
         args = coerce_arguments(spec, arguments)
         # get_topic_articles takes the newest N rows and the relevance gate
@@ -259,6 +388,7 @@ async def dispatch(
             raise ToolError(f"{tool_name} failed: {type(exc).__name__}")
         _raise_if_tool_reported_failure(tool_name, result)
         result = gate_low_relevance(result)
+        result = compact_article_rows(result)
         if wanted is not None and isinstance(result, dict) and isinstance(result.get("articles"), list):
             result["articles"] = result["articles"][:wanted]
             if isinstance(result.get("total_articles"), int):

@@ -419,10 +419,14 @@ def resolve_scope_for_topic(conn, topic: str):
     'Brand Monitoring <name>' lanes belong to the brand scope (its timeline
     also carries risk/alert/story mementos); everything else is a topic scope.
     """
-    if topic and topic.startswith("Brand Monitoring "):
+    # Case-insensitive: the lane is stored "Brand Monitoring 7ai" and the brand
+    # "7AI", so the exact match missed and the caller got an empty topic
+    # timeline in place of the brand's.
+    if topic and topic.lower().startswith("brand monitoring "):
         name = topic[len("Brand Monitoring "):].strip()
         row = conn.execute(text(
-            "SELECT id FROM bw_brands WHERE display_name = :n AND enabled = true"),
+            "SELECT id FROM bw_brands WHERE LOWER(display_name) = LOWER(:n) AND enabled = true "
+            "ORDER BY id LIMIT 1"),
             {"n": name}).fetchone()
         if row:
             return "brand", str(row[0])

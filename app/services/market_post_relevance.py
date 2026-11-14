@@ -52,7 +52,11 @@ LIMIT = 300
 #: the SOC and the assessment says so, but a hire, a round, a purchase or a
 #: breach at a tracked vendor belongs on its market's page whatever the post
 #: is about, and feeds the map. These are neither assessed nor hidden.
-COMPANY_KINDS = ("funding", "acquisition", "hiring", "incident", "customer")
+COMPANY_KINDS = ("funding", "acquisition", "hiring", "customer")
+# "incident" was in this list until 14 Nov 2026. Microsoft's two posts on its
+# Microsoft 365 outage were filed as incidents and led the AI SOC page. An
+# incident post is now asked like any other; a breach of the vendor itself
+# passes (see the question's criteria).
 # Customer posts are in the list for a different reason: the customer-fit
 # check already asks whether the deal is in the market, and the topic score
 # turned away Nova Intelligence's ZEISS and Fresenius customers on panaya.
@@ -180,7 +184,8 @@ def vendor_post_questions(about: str) -> Dict[str, Dict[str, Any]]:
                 "true": ("The post is about the market's subject as described, or about "
                          "a product, service, release, feature, integration, partnership, "
                          "event, award or finding of `publisher`'s that does what the "
-                         "market description says the market's products do"),
+                         "market description says the market's products do, or about a "
+                         "security breach of `publisher` itself"),
                 "false": ("The post is about a product, feature or line of `publisher`'s "
                           "business that does not do what the market description says, "
                           "even if the same product has other features that do: a new "

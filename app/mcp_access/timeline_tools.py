@@ -49,7 +49,7 @@ _COLLECTION_TYPES = frozenset({"volume_spike", "source_shift"})
 
 _EVENT_COLS = ("id, event_type, event_subtype, title, description, significance, "
                "entities, article_uris, article_count, event_date, last_seen_date, "
-               "occurrence_count, granularity, is_stale, superseded_by_id")
+               "occurrence_count, granularity, is_stale, superseded_by_id, created_at")
 
 
 def _conn():
@@ -90,7 +90,11 @@ def _event(r) -> dict[str, Any]:
         "id": r[0], "event_type": r[1], "event_subtype": r[2], "title": r[3],
         "description": _clip(r[4], desc_chars), "significance": r[5], "entities": _json_list(r[6]),
         "article_uris": _json_list(r[7]), "article_count": r[8],
+        # event_date is when it happened, as far as the cited articles show:
+        # the publication day of the newest article reporting it. first_recorded
+        # is the day it reached this timeline, which can be much later.
         "event_date": _iso(r[9]), "last_seen_date": _iso(r[10]),
+        "first_recorded": _iso(r[15].date() if isinstance(r[15], datetime) else r[15]),
         "occurrence_count": r[11], "granularity": r[12], "is_stale": bool(r[13]),
         "superseded": r[14] is not None,
         # A count spike or a newly seen source describes what we collected,
@@ -125,6 +129,145 @@ def _resolve_scope(conn, brand: Optional[str], brand_id: Optional[int],
                 {"t": sid}).scalar()
         return st, sid, scope_label(conn, st, sid)
     raise ToolError("name a brand or a topic; call list_timelines for what this site keeps a timeline for")
+
+
+# ── a market's events come from the market's own record ─────────────────────
+#
+# Until 14 Nov 2026 a market's `what_changed` read only timeline_events, which
+# a nightly job writes from the day's articles with one model call. The market
+# monitor keeps its own record of the same events for the public page
+# (market_assessment.material_developments): one entry per event however many
+# posts reported it, a date only when one is established, and a count of
+# independent sources. The feed served the cruder copy: Mave's round twice,
+# the Clutch talks twice, both misdated, while the page had each once. 85% of
+# the timeline's events for the SOC market were about a tracked vendor, so
+# they were a second telling of what the record already held.
+#
+# Now the vendor events come from that record, the same list the page shows,
+# and the timeline contributes only what the record does not hold (see _Record).
+
+_MARKET_WINDOW_DAYS = 120
+
+
+def _market_for_topic(conn, topic: str) -> Optional[tuple[int, str]]:
+    if not conn.execute(text("SELECT to_regclass('public.bw_markets')")).scalar():
+        return None
+    row = conn.execute(text("""
+        SELECT id, name FROM bw_markets
+        WHERE COALESCE(config->'collection'->>'topic_name', 'Market Monitoring ' || name) = :t
+        ORDER BY enabled DESC, id LIMIT 1"""), {"t": topic}).fetchone()
+    return (int(row[0]), row[1]) if row else None
+
+
+def _vendor_names(conn, market_id: int) -> list[str]:
+    return [r[0].lower() for r in conn.execute(text("""
+        SELECT b.display_name FROM bw_market_brands mb JOIN bw_brands b ON b.id = mb.brand_id
+        WHERE mb.market_id = :m AND mb.role <> 'excluded' AND length(b.display_name) >= 3"""),
+        {"m": market_id}).fetchall()]
+
+
+def _lead_vendor(title: str, vendors: list[str]) -> Optional[str]:
+    low = (title or "").lower()
+    for v in vendors:
+        if low.startswith(v) and not low[len(v):len(v) + 1].isalnum():
+            return v
+    return None
+
+
+class _Record:
+    """What the market record holds, indexed to answer one question: is this
+    timeline event already in it?
+
+    It is when the two cite an article in common, when their titles are the
+    same event (timeline_same_event), or when the event leads with a tracked
+    vendor and the record has a development of the same kind for that vendor
+    within two weeks. Starting with a vendor's name is not enough on its own:
+    "Palo Alto Networks in talks to acquire Clutch" leads with a tracked
+    vendor, and the record did not hold it.
+    """
+
+    def __init__(self, developments: list[dict[str, Any]], vendors: list[str]):
+        from app.services.timeline_same_event import event_class
+        self.vendors = vendors
+        self.uris: set[str] = set()
+        self.rows: list[tuple[str, Optional[date], set[str], str]] = []
+        for d in developments:
+            for e in d.get("evidence") or []:
+                if e.get("uri"):
+                    self.uris.add(e["uri"])
+            head = d.get("headline") or ""
+            try:
+                day = date.fromisoformat(str(d.get("date"))[:10]) if d.get("date") else None
+            except ValueError:
+                day = None
+            names = {str(v.get("vendor") or "").lower() for v in d.get("vendors") or []}
+            self.rows.append((head, day, names, event_class(head)))
+
+    def holds(self, event: dict[str, Any]) -> bool:
+        from app.services.timeline_same_event import event_class, same_event
+        if any(u in self.uris for u in event.get("article_uris") or []):
+            return True
+        title = event.get("title") or ""
+        try:
+            day = date.fromisoformat(str(event.get("event_date"))[:10])
+        except ValueError:
+            day = None
+        vendor = _lead_vendor(title, self.vendors)
+        kind = event_class(title)
+        for head, d_day, names, d_kind in self.rows:
+            if same_event(title, head, day, d_day):
+                return True
+            if (vendor and vendor in names and kind == d_kind and day and d_day
+                    and abs((day - d_day).days) <= 14):
+                return True
+        return False
+
+
+def _development_event(dev: dict[str, Any]) -> dict[str, Any]:
+    """A development from the market record, in the shape of a timeline event."""
+    evidence = dev.get("evidence") or []
+    days = sorted(str(e.get("published"))[:10] for e in evidence if e.get("published"))
+    day = str(dev.get("date"))[:10] if dev.get("date") else None
+    out = {
+        "id": dev.get("event_id"), "source": "market_record",
+        "event_type": dev.get("event_type"), "title": dev.get("headline"),
+        "description": _clip(dev.get("summary"), DAILY_DESC_CHARS),
+        "significance": dev.get("importance"),
+        "entities": [v.get("vendor") for v in dev.get("vendors") or [] if v.get("vendor")],
+        "article_uris": [e.get("uri") for e in evidence if e.get("uri")][:10],
+        "article_count": dev.get("evidence_count") or len(evidence),
+        "event_date": day,
+        # False: nobody stated when it happened, and the date is our best
+        # reading. Do not quote such a date as the announcement date.
+        "date_established": bool(dev.get("date_established")),
+        "last_seen_date": days[-1] if days else day,
+        "independent_sources": dev.get("independent_source_count"),
+        "provenance": dev.get("provenance_label") or dev.get("provenance"),
+        "why_it_matters": dev.get("why_it_matters"),
+        "about_collection": False,
+    }
+    return {k: v for k, v in out.items() if v not in (None, "", [])}
+
+
+def _market_events(conn, market_id: int, start: date, limit: int
+                   ) -> tuple[list[dict], list[dict], list[dict], "_Record"]:
+    """(new, ongoing, undated, record) from the market record for a window from ``start``."""
+    from app.services import market_assessment as massess
+    span = max(1, (date.today() - start).days)
+    res = massess.material_developments(conn, market_id, min(max(span * 2, 30), _MARKET_WINDOW_DAYS))
+    new, ongoing, undated = [], [], []
+    for dev in sorted((d for d in res.get("developments") or [] if massess.shown_on_page(d)),
+                      key=massess.rank_key):
+        ev = _development_event(dev)
+        day, seen = ev.get("event_date"), ev.get("last_seen_date")
+        if not day:
+            undated.append(ev)
+        elif day >= start.isoformat():
+            new.append(ev)
+        elif seen and seen >= start.isoformat():
+            ongoing.append(ev)
+    everything = list(res.get("developments") or []) + list(res.get("held_out") or [])
+    return new[:limit], ongoing[:limit], undated[:10], _Record(everything, _vendor_names(conn, market_id))
 
 
 def _since(since: Optional[str], days: Optional[int], default_days: int) -> date:
@@ -218,8 +361,11 @@ async def list_timelines(ctx=None) -> dict[str, Any]:
             for s in scopes:
                 key = (s["scope_type"], s["scope_id"])
                 n, latest, seen = counts.get(key, (0, None, None))
+                market = (_grants.market_name_for_topic(s["scope_id"])
+                          if s["scope_type"] != "brand" else None)
                 out.append({
                     "kind": s["scope_type"], "name": s["label"],
+                    **({"market": market} if market else {}),
                     "event_count": n, "latest_event_date": latest, "last_seen_date": seen,
                     "state_doc_generated_at": docs.get(key),
                     "has_timeline": n > 0,
@@ -227,7 +373,8 @@ async def list_timelines(ctx=None) -> dict[str, Any]:
             out.sort(key=lambda x: (not x["has_timeline"], -(x["event_count"])))
             return {"timelines": out,
                     "note": ("Pass a brand name as `brand` or a topic name as `topic` to "
-                             "get_timeline or what_changed.")}
+                             "get_timeline or what_changed. A topic that belongs to a market "
+                             "shows the market's name; either name works as `topic`.")}
         finally:
             conn.close()
     return await asyncio.to_thread(_work)
@@ -260,12 +407,28 @@ async def get_timeline(ctx=None, brand: str | None = None, brand_id: int | None 
                                  exclude_superseded=False),
                 "events": _fetch(conn, st, sid, "daily", since=start, limit=lim),
             }
+            market = _market_for_topic(conn, sid) if st == "topic" else None
+            if market:
+                m_new, _m_ongoing, undated, record = _market_events(conn, market[0], start, lim)
+                other = [dict(e, source="timeline") for e in out["events"]
+                         if not e.get("about_collection") and not record.holds(e)]
+                merged = sorted(m_new + other, key=lambda e: str(e.get("event_date") or ""), reverse=True)
+                out["events"] = merged[:lim]
+                out["market"] = market[1]
+                if undated:
+                    out["undated"] = undated
+                out["sources_of_events"] = (
+                    "source=market_record: the market's own record, as on its public page. "
+                    "source=timeline: market news that record does not hold.")
             out["limit_reached"] = len(out["events"]) >= lim
             if include_articles:
                 out["articles"] = _articles_for(conn, out["events"] + out["weekly"])
             out["note"] = ("Events are ordered newest first, most significant first within a day. "
                            "occurrence_count > 1 means the same story resurfaced; article_uris are "
-                           "the evidence, fetch any with get_article_full. Events with "
+                           "the evidence, fetch any with get_article_full. "
+                           "event_date is the publication day of the newest article an "
+                           "event cites (the latest it can have happened); first_recorded "
+                           "is the day it reached this timeline. Events with "
                            "about_collection true report article counts or newly seen "
                            "sources; they grow when we add vendors and sources, so do not "
                            "read them as a market trend.")
@@ -289,13 +452,45 @@ async def what_changed(ctx=None, brand: str | None = None, brand_id: int | None 
                 raise ToolError("this site does not keep timelines")
             st, sid, label = _resolve_scope(conn, brand, brand_id, topic)
             total, latest = _count(conn, st, sid)
-            # New: first seen in the window. Ongoing: first seen before the
-            # window, but bumped inside it. Both exclude superseded dailies,
-            # because their rollup says the same thing once.
+            # New: dated inside the window. Ongoing: dated before it, but
+            # reported again (or first reaching us) inside it. New leaves out
+            # dailies a rollup has replaced, because the rollup says the same
+            # thing once. Ongoing keeps them: an event from three weeks ago
+            # that is reported again this week has long been rolled up, and
+            # leaving it out made the second report look like nothing at all.
             new = _fetch(conn, st, sid, "daily", since=start, limit=lim)
-            bumped = _fetch(conn, st, sid, "daily", since=start, limit=lim, on="last_seen_date")
+            bumped = _fetch(conn, st, sid, "daily", since=start, limit=lim, on="last_seen_date",
+                            exclude_superseded=False)
             new_ids = {e["id"] for e in new}
-            ongoing = [e for e in bumped if e["id"] not in new_ids]
+            ongoing = [e for e in bumped if e["id"] not in new_ids
+                       and str(e.get("event_date") or "") < start.isoformat()]
+            market = _market_for_topic(conn, sid) if st == "topic" else None
+            undated: list[dict] = []
+            if market:
+                m_new, m_ongoing, undated, record = _market_events(conn, market[0], start, lim)
+                # Events from the market record; from the timeline only what
+                # the record does not hold, and nothing about what we
+                # collected (those are our own counts, not market events).
+                keep = lambda e: not record.holds(e)  # noqa: E731
+                # Dailies a weekly rollup has replaced stay in: the rollups are
+                # not what a market's lists are built from any more, and
+                # leaving them out dropped the Palo Alto and Clutch talks
+                # from the week they were reported in.
+                dated_in = _fetch(conn, st, sid, "daily", since=start, limit=lim,
+                                  exclude_superseded=False)
+                in_ids = {e["id"] for e in dated_in}
+                other_new = [dict(e, source="timeline") for e in dated_in
+                             if keep(e) and not e.get("about_collection")]
+                other_ongoing = [dict(e, source="timeline") for e in bumped
+                                 if e["id"] not in in_ids and keep(e) and not e.get("about_collection")
+                                 and str(e.get("event_date") or "") < start.isoformat()]
+                # The market record fills the list; a quarter of it is kept for
+                # the other news so a busy week of vendor events cannot push
+                # all of it out.
+                room = min(len(other_new), max(1, lim // 4))
+                new = m_new[:lim - room] + other_new[:room]
+                room = min(len(other_ongoing), max(1, lim // 4))
+                ongoing = m_ongoing[:lim - room] + other_ongoing[:room]
             state = _state(conn, st, sid)
             out: dict[str, Any] = {
                 "scope": {"kind": st, "name": label},
@@ -310,8 +505,26 @@ async def what_changed(ctx=None, brand: str | None = None, brand_id: int | None 
                 "counts": {"new": len(new), "ongoing": len(ongoing)},
                 "limit_reached": len(new) >= lim or len(bumped) >= lim,
             }
+            if market:
+                out["market"] = market[1]
+                if undated:
+                    out["undated"] = undated
+                out["sources_of_events"] = (
+                    "Events marked source=market_record are the market's own record, the same "
+                    "list its public page shows: one entry per event, with independent_sources "
+                    "counting outlets other than the vendor. Events marked source=timeline are "
+                    "market news the record does not hold, mostly about companies this market does not "
+                    "track. `undated` holds recorded "
+                    "events with no established date; never give them one.")
             if include_articles:
                 out["articles"] = _articles_for(conn, new + ongoing)
+            out["how_to_read"] = (
+                "`new` holds events dated inside the window. `ongoing` holds events dated "
+                "before it that were reported again inside it; do not present those as new. "
+                "event_date is the publication day of the newest article the event cites, "
+                "so it is the latest the event can have happened, not a confirmed "
+                "announcement date: a late article about an older announcement carries "
+                "the article's date. Check the cited articles before stating a date as fact.")
             if total and not new and not ongoing:
                 out["note"] = "Nothing new in the window. The timeline exists; see latest_event_date."
             elif not total:
@@ -364,11 +577,12 @@ SPECS: dict[str, ToolSpec] = {
     "what_changed": ToolSpec(
         name="what_changed",
         description=(
-            "Catch up on a brand or topic since a date (default the last 7 days): events that "
-            "first appeared in the window ('new') and older events that resurfaced in it "
-            "('ongoing', with how often they have been seen), plus any weekly or monthly "
-            "rollup written in the window and the current trend. Use this for 'anything new "
-            "on X?' and for distinguishing a new development from a story that keeps coming back."
+            "Catch up on a brand or topic since a date (default the last 7 days): events "
+            "dated in the window ('new') and older events reported again in it ('ongoing', "
+            "with how often they have been seen), plus any weekly or monthly rollup written "
+            "in the window and the current trend. Use this for 'anything new on X?' and for "
+            "telling a new development from a story that keeps coming back. A market's name "
+            "from list_markets works as `topic`."
         ),
         properties={
             "brand": _BRAND, "brand_id": _BRAND_ID, "topic": _TOPIC,

@@ -2239,14 +2239,13 @@ def _stored_candidates(conn, market_id: int, days: int
     # What the relevance assessment rejected for this market: articles by
     # their ingest decision, vendor LinkedIn posts by the market verdict
     # (market_corpus.articles applies the same two rules).
-    from app.services.article_visibility import decision_sql
-    from app.services.market_post_relevance import PASSES_SQL
+    from app.services import market_scope
     off_topic: Set[str] = {r[0] for r in conn.execute(text(f"""
         SELECT ma.article_uri
           FROM bw_market_articles ma
           JOIN articles a ON a.uri = ma.article_uri
          WHERE ma.market_id = :m
-           AND NOT ({decision_sql("a")} AND {PASSES_SQL})
+           AND NOT {market_scope.shown_sql()}
     """), {"m": market_id}).fetchall()}
     for r in conn.execute(text("""
         SELECT article_uri, review_verdict, review_kind, review_reason,

@@ -5841,7 +5841,20 @@ class DatabaseQueryFacade:
             ))
 
         if category:
-            conditions.append(articles.c.category.in_(category))
+            # Readers label an article with no category "Uncategorized" (see
+            # below). Asking for that label has to find those articles: on the
+            # SOC market topic 84% of a week's articles have none, the
+            # category tool reported "Uncategorized" as the largest group, and
+            # searching for it returned nothing (13 Nov 2026).
+            wanted = [category] if isinstance(category, str) else list(category)
+            named = [c for c in wanted if c != 'Uncategorized']
+            if len(named) != len(wanted):
+                conditions.append(or_(
+                    articles.c.category.in_(named),
+                    articles.c.category.is_(None),
+                    articles.c.category.in_(['', 'None', 'null'])))
+            else:
+                conditions.append(articles.c.category.in_(named))
 
         if future_signal:
             conditions.append(articles.c.future_signal.in_(future_signal))

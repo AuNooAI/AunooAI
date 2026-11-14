@@ -143,6 +143,67 @@ def _market_topic(conn, market_id: int, market_name: str) -> str:
     return stored or f"Market Monitoring {market_name}"
 
 
+# ── a market's name is also a name for its topic ────────────────────────────
+
+_alias_cache: tuple[dict[str, str], dict[str, str], float] | None = None
+_ALIAS_TTL_SECONDS = 60.0
+
+
+def _load_topic_aliases() -> tuple[dict[str, str], dict[str, str]]:
+    """({alias: topic}, {topic: market name}) for every market on the site."""
+    conn = _conn()
+    try:
+        if not conn.execute(text("SELECT to_regclass('public.bw_markets')")).scalar():
+            return {}, {}
+        real = {r[0].lower() for r in conn.execute(text(
+            "SELECT DISTINCT topic FROM keyword_groups WHERE topic IS NOT NULL")).fetchall()}
+        aliases: dict[str, str] = {}
+        names: dict[str, str] = {}
+        for mid, name, slug, enabled in conn.execute(text(
+                "SELECT id, name, slug, enabled FROM bw_markets ORDER BY enabled, id DESC")).fetchall():
+            topic = _market_topic(conn, int(mid), name or "")
+            names[topic] = name
+            short = topic[len("Market Monitoring "):] if topic.startswith("Market Monitoring ") else None
+            for alias in (name, slug, f"Market Monitoring {name}", short):
+                key = (alias or "").strip().lower()
+                # A topic that really carries this name keeps it.
+                if key and key not in real:
+                    aliases[key] = topic
+        return aliases, names
+    finally:
+        conn.close()
+
+
+def _aliases() -> tuple[dict[str, str], dict[str, str]]:
+    global _alias_cache
+    now = time.monotonic()
+    if _alias_cache is None or now - _alias_cache[2] > _ALIAS_TTL_SECONDS:
+        try:
+            aliases, names = _load_topic_aliases()
+        except Exception:  # noqa: BLE001 - a lookup failure must not fail the call
+            return {}, {}
+        _alias_cache = (aliases, names, now)
+    return _alias_cache[0], _alias_cache[1]
+
+
+def canonical_topic(topic: str | None) -> str | None:
+    """The stored topic for a name a caller may reasonably use.
+
+    list_markets calls the market "AI in the SOC"; its articles and timeline
+    are stored under the topic "Market Monitoring SOC Automation". Nine tools
+    take a topic, and all nine refused the market's own name (13 Nov 2026).
+    A market's name or slug now stands for its topic. Synchronous.
+    """
+    if not topic or not str(topic).strip():
+        return topic
+    return _aliases()[0].get(str(topic).strip().lower(), topic)
+
+
+def market_name_for_topic(topic: str | None) -> str | None:
+    """The market a topic belongs to, as list_markets names it, or None."""
+    return _aliases()[1].get(topic or "")
+
+
 def _brand_topics(conn, display_names: list[str]) -> list[str]:
     """Per-brand topics that exist in keyword_groups, in their stored spelling."""
     if not display_names:
