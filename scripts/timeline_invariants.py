@@ -116,6 +116,20 @@ def main() -> int:
               AND ma.review_check->'relevance'->>'accepted' = 'false'
             GROUP BY 1, 2""")).fetchall():
         found["refused_still_held"].append(f"market {mid} {name}: {n} refused articles still in the market's list")
+    # The same article in the market's list and in its refusals. Until 15 Nov
+    # 2026 this rule skipped rows the vendor-content review wrote
+    # (method 'post_review'), and that review was writing refused vendor
+    # pages back: 491 on the AI SOC market the night after the door went in.
+    # A followed account's post ('watchlist') is the judge's to admit, and a
+    # LinkedIn post is never refused by the door.
+    for mid, name, n in conn.execute(text("""
+            SELECT m.id, m.name, count(*) FROM bw_market_articles ma
+            JOIN bw_market_refusals rf ON rf.market_id = ma.market_id AND rf.article_uri = ma.article_uri
+            JOIN articles a ON a.uri = ma.article_uri JOIN bw_markets m ON m.id = ma.market_id
+            WHERE m.enabled AND COALESCE(a.bias_source, '') <> 'vendor:linkedin'
+              AND ma.method <> 'watchlist'
+            GROUP BY 1, 2""")).fetchall():
+        found["refused_still_held"].append(f"market {mid} {name}: {n} articles both in the market's list and in its refusals")
 
     names = ("dated_after_evidence", "repeated_event", "out_of_scope_evidence", "excluded_cited",
              "unasked_outside", "refused_still_held")

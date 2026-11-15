@@ -305,7 +305,7 @@ good(V, "get_topic_articles", {"topic": "Brand Monitoring 7ai", "limit": "10"}, 
 for b in ("7AI", "Dropzone AI", "Prophet Security"):
     good(V, "get_brand_stats", {"brand": b, "days_back": "30"}, check=lambda d, b=b: None if d.get("brand") == b and d.get("stats") else f"brand is {d.get('brand')}")
     good(V, "get_brand_articles", {"brand": b, "per_page": "10"}, check=lambda d, b=b: None if d.get("brand") == b and "articles" in d else f"brand is {d.get('brand')}")
-    good(V, "get_social_posts", {"brand": b, "days_back": "30"}, check=lambda d, b=b: None if d.get("brand") == b else f"brand is {d.get('brand')}")
+    good(V, "get_social_posts", {"brand": b, "days_back": "30"}, allow_trim=True, check=lambda d, b=b: None if d.get("brand") == b else f"brand is {d.get('brand')}")
 good(V, "get_brand_stats", {}, check=lambda d: None if d.get("brand_id") == 112 else f"default brand is {d.get('brand')}")
 good(V, "get_brand_stats", {"brand_id": "174"}, check=lambda d: None if d.get("brand") == "Prophet Security" else str(d.get("brand")))
 good(V, "get_brand_perception", {"days_back": "30"}, check=lambda d: None if {b.get("brand") or b.get("display_name") or b.get("name") for b in d["brands"]} <= granted_brands else f"brands: {json.dumps(d['brands'])[:200]}")
@@ -318,7 +318,10 @@ def alerts(d):
     if names - granted_brands: return f"alerts for brands outside the grant: {names - granted_brands}"
     if d.get("events") and ids == {None} and not names: return "alert rows name no brand, cannot tell whose they are: keys " + str(list(d["events"][0])[:12])
 good(V, "get_brand_alerts", {}, check=alerts)
-good(V, "get_social_posts", {}, check=lambda d: None if (d.get("topic") or "").lower() in granted_topics else f"topic {d.get('topic')}")
+# Posts carry their full text, and 100 of them for a busy topic is more than
+# the response limit (139 KB against 96 KB on 15 Nov 2026), so this list may
+# come back shortened with the count it left out. That is the tool working.
+good(V, "get_social_posts", {}, allow_trim=True, check=lambda d: None if (d.get("topic") or "").lower() in granted_topics else f"topic {d.get('topic')}")
 good(V, "get_social_posts", {"topic": "AI in the SOC", "platform": "reddit", "limit": "10"}, check=lambda d: None if len(d["posts"]) <= 10 and all(p.get("platform") == "reddit" for p in d["posts"]) else "platform or limit ignored")
 good(V, "get_app_ratings", {"brand": "7AI"}); good(V, "get_app_reviews", {"brand": "7AI"})
 ents = good(V, "list_entities", {}, check=lambda d: None if {e.get("name") for e in d["entities"]} <= granted_brands else f"entities: {[e.get('name') for e in d['entities']]}")

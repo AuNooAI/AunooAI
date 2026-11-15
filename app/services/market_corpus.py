@@ -902,7 +902,7 @@ def attribute_vendors(conn, market_id: int, *,
         # Naming a tracked vendor does not make an article the market's: the
         # Microsoft 365 outage named Microsoft and led the AI SOC page.
         if door is not None and not door.admits(row, "vendor_name",
-                                                vendor=hits[0][0]["vendor"]):
+                                                vendor=int(hits[0][0]["brand_id"])):
             continue
         # A name in the headline is the story's subject, the same weight the
         # phrase scan gives a phrase in the headline.
@@ -1216,7 +1216,7 @@ def attribute_owned_pages(conn, market_id: int, *,
         # Asked before the page is linked to its vendor: linking marks the
         # page as handled, and a page still waiting for its answer has to come
         # round again on the next scan.
-        admitted = door is None or door.admits(row, "owned_page", vendor=domain)
+        admitted = door is None or door.admits(row, "owned_page", vendor=brand_id)
         if door is not None and door.last == "later":
             continue
         if not row["bias_source"]:

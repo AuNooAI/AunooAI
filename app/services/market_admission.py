@@ -80,34 +80,58 @@ def vendor_questions(about: str) -> Dict[str, Dict[str, Any]]:
     by sitting on its site. News about the company itself belongs whatever
     its subject; the first version of the door asked only about the market's
     subject and turned away "Method Security Banks $26 Million Seed and
-    Series A Funding", a round at a tracked vendor (14 Nov 2026)."""
+    Series A Funding", a round at a tracked vendor (14 Nov 2026).
+
+    The model is given ``vendor.about``, the vendor's own description, so it
+    can tell a release of the product the vendor sells in this market from a
+    release of another line. Without it the door refused Sekoia's ENS Alta
+    certification, Sekoia's rebrand, Bricklayer AI's access-control release
+    and Rapid7's SCIM release for its Command Platform, and could not have
+    told the last two from "Elastic Stack 9.5.6 released" (15 Nov 2026,
+    docs/MARKET_ADMISSION_VENDOR_NEWS_SPEC.md)."""
     return {
         "on_market": {
             "type": "noul",
-            "instructions": (f"`article` names `vendor`, a company tracked in {about}. Does "
-                             f"`article` belong on a news page about that market?"),
+            "instructions": (f"`article` names `vendor`, a company tracked in {about}. "
+                             f"`vendor.about` is the company's own description of what it "
+                             f"does. Does `article` belong on a news page about that market?"),
             "criteria": {
-                "true": ("The article is about the market's subject as described, or it "
-                         "reports news about `vendor` as a company: a funding round, an "
+                "true": ("The article is about the market's subject as described; or it "
+                         "reports company news about `vendor` of one of these kinds: a funding round, an "
                          "acquisition or merger, an executive joining or leaving, layoffs "
-                         "or hiring, a named customer, or a security breach of `vendor` "
-                         "itself"),
-                "false": ("The article is about another line of `vendor`'s business or "
-                          "another product of its that does not do what the market "
-                          "description says, an outage or fault of such a product, or it "
-                          "only mentions `vendor` in passing, thanks it as a sponsor, or "
-                          "is about an unrelated subject"),
+                         "or a reported hiring drive, a named customer, a security breach of `vendor` "
+                         "itself, a rebrand, or a certification or compliance attestation "
+                         "that is not only for a product `vendor.about` does not describe "
+                         "as serving this market; or it announces a new feature, capability "
+                         "or integration of the product that `vendor.about` says `vendor` "
+                         "sells for this market, whether or not the article restates what "
+                         "the product does"),
+                "false": ("The article is about another line of `vendor`'s business, or a "
+                          "product that `vendor.about` does not describe as serving this "
+                          "market, or an outage or fault of such a product; or it is a "
+                          "routine version, patch or maintenance release note that names "
+                          "no new feature; or it is a job advertisement, job alert or list of "
+                          "vacancies; or it is threat or malware research, an account "
+                          "of an attack campaign or of `vendor`'s own work against one, or "
+                          "a how-to guide, that is not about the market's products or the "
+                          "work they automate; or it only mentions `vendor` in passing, "
+                          "thanks it as a sponsor, or is about an unrelated subject"),
             },
         },
     }
 
 
-def ask(title: str, summary: str, about: str, vendor: Optional[str] = None) -> Optional[Dict[str, Any]]:
+#: What the model is told about a vendor the market has no description for.
+NO_ABOUT = "not on record"
+
+
+def ask(title: str, summary: str, about: str,
+        vendor: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """The decision model's answer, or None when it is not configured or did
-    not answer. With ``vendor``, the question for an article that names a
-    tracked vendor."""
+    not answer. With ``vendor`` (``{"name", "about"}``), the question for an
+    article that names a tracked vendor or sits on its site."""
     from app.services import typesafe_client
-    from app.services.market_post_relevance import POST_CHARS, verdict_from_answers
+    from app.services.market_post_relevance import ABOUT_CHARS, POST_CHARS, verdict_from_answers
 
     if not typesafe_client.is_configured():
         return None
@@ -116,7 +140,8 @@ def ask(title: str, summary: str, about: str, vendor: Optional[str] = None) -> O
         return None
     state: Dict[str, Any] = {"article": body[:POST_CHARS]}
     if vendor:
-        state["vendor"] = vendor
+        state["vendor"] = {"name": vendor.get("name") or "the company",
+                           "about": (vendor.get("about") or NO_ABOUT)[:ABOUT_CHARS]}
     out = typesafe_client.system_one(state, vendor_questions(about) if vendor else questions(about),
                                      use_case="services.market_admission:ask")
     if not out:
@@ -125,6 +150,22 @@ def ask(title: str, summary: str, about: str, vendor: Optional[str] = None) -> O
     if verdict:
         verdict["engine"] = ENGINE
     return verdict
+
+
+def vendor_profiles(conn, market_id: int) -> Dict[int, Dict[str, str]]:
+    """``{brand_id: {"name", "about"}}`` for the market's vendors: the name
+    the site shows and the vendor's own description (the one the LinkedIn
+    post check reads), or ``NO_ABOUT``."""
+    from app.services.market_post_relevance import vendor_about
+
+    abouts = vendor_about(conn, market_id)
+    rows = conn.execute(text("""
+        SELECT b.id, COALESCE(NULLIF(b.display_name, ''), b.name) AS name
+          FROM bw_market_brands mb JOIN bw_brands b ON b.id = mb.brand_id
+         WHERE mb.market_id = :m
+    """), {"m": int(market_id)}).fetchall()
+    return {int(bid): {"name": name or "the company", "about": abouts.get(int(bid)) or NO_ABOUT}
+            for bid, name in rows}
 
 
 INGEST_ENGINE = "ingest_decision"
@@ -172,6 +213,7 @@ class Door:
         self.ask_limit = int(ask_limit)
         self._ask = asker
         self._about: Optional[str] = None
+        self._vendors: Optional[Dict[int, Dict[str, str]]] = None
         self.counts = {"asked": 0, "admitted": 0, "refused": 0, "unanswered": 0,
                        "waiting": 0, "already_refused": 0}
         cfg = conn.execute(text("SELECT config FROM bw_markets WHERE id = :m"),
@@ -198,6 +240,17 @@ class Door:
         #: handled must not do so on "later", or it is never asked again.
         self.last = "in"
 
+    def vendor(self, brand_id: Any) -> Dict[str, str]:
+        """Name and description of a tracked vendor, for the question. A
+        brand the market does not list is asked about with nothing on record."""
+        if self._vendors is None:
+            self._vendors = vendor_profiles(self.conn, self.market_id)
+        try:
+            found = self._vendors.get(int(brand_id))
+        except (TypeError, ValueError):
+            found = None
+        return found or {"name": "the company", "about": NO_ABOUT}
+
     def about(self) -> str:
         if self._about is None:
             from app.services.market_post_relevance import market_about
@@ -205,9 +258,10 @@ class Door:
         return self._about
 
     def admits(self, row: Mapping[str, Any], entered_by: str,
-               vendor: Optional[str] = None) -> bool:
+               vendor: Optional[int] = None) -> bool:
         """True when the article may be written to the market. ``vendor`` is
-        the tracked vendor the article names or whose site it is on."""
+        the brand id of the tracked vendor the article names or whose site it
+        is on."""
         uri = row["uri"]
         self.last = "in"
         if self.on and ingest_refused(row, self.topic):
@@ -228,8 +282,9 @@ class Door:
             self.last = "later"
             return False
         self.counts["asked"] += 1
-        verdict = (self._ask(row.get("title") or "", row.get("summary") or "", self.about(), vendor)
-                   if vendor else
+        verdict = (self._ask(row.get("title") or "", row.get("summary") or "", self.about(),
+                             self.vendor(vendor))
+                   if vendor is not None else
                    self._ask(row.get("title") or "", row.get("summary") or "", self.about()))
         if verdict is None:
             self.counts["unanswered"] += 1

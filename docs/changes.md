@@ -1,3 +1,55 @@
+## 2026-11-15 — A nightly job was putting refused articles back into markets; vendor certifications, rebrands and in-market releases now get in
+
+### Goal
+A day after the market check went live (entry of 14 Nov), measure what it decided. Two faults came out of that: the check kept some real vendor news off the market, and, found while fixing that, a nightly job was writing refused articles back in on all three sites.
+
+### Incident: the vendor-content review wrote refused articles back into the market
+- **What happened.** `market_post_review.candidates` picks vendor LinkedIn posts, pages on vendors' sites and wire releases linked to a market's vendors, whether or not the market holds them, and `store` inserts a market row for each (`method = 'post_review'`). So a vendor page the check had refused got a row the next time the review ran.
+- **Size.** After the review ran at 03:49 on 15 Nov: 491 refused articles back in the AI SOC market (400 read as signal or commentary, so shown), 999 across ctem's two markets (866 shown), 190 on aisecurity (165 shown). Events had been built on them: 95 on bugfixing, 107 on ctem, 54 on aisecurity.
+- **Why the rules missed it.** `scripts/timeline_invariants.py` rule `refused_still_held` skipped rows with `method = 'post_review'`. The 14 Nov entry's "all six rules hold" was true and blind to this path.
+- **Fix.** `candidates` now reads a vendor page or wire release only when the market already holds it (`a.bias_source = 'vendor:linkedin' OR ma.article_uri IS NOT NULL`). LinkedIn posts are unchanged: they join the market in this review.
+- **Second fault in the same function.** `store` replaced `review_check` whole on re-review, dropping the check's own verdict (`relevance`) from 306 AI SOC rows. It now keeps that key.
+- **Guard.** `refused_still_held` gains a second query: any article both in a market's list and in its refusals, except followed-account posts and LinkedIn posts. It failed with 491 before the clean-up and passes after.
+- **Clean-up.** `scripts/market_admission_backfill.py --refused-held --apply --backup <file>` removes those rows, then deletes evidence that cites an article no market holds and rejects events left with none. The evidence step moved into `clean_evidence()` so both passes use it.
+
+| Site | Articles removed | Evidence rows removed | Events rejected | Events recounted |
+|---|---|---|---|---|
+| bugfixing | 491 | 99 | 74 | 21 |
+| ctem | 999 | 112 | 97 | 10 |
+| aisecurity | 190 | 58 | 44 | 10 |
+
+Backups: `data/backups/refused_held_2026-11-15.jsonl` in each site's tree.
+
+### Fix: the vendor question is told what the vendor sells
+Spec: `docs/MARKET_ADMISSION_VENDOR_NEWS_SPEC.md`. It went through the five-stage goldfish review before any code; the review cut the LinkedIn change, three speculative kinds of news, a nightly counter and a percentage stop out of the plan.
+
+- **Problem.** The check had refused 434 articles on the AI SOC market that sit on a tracked vendor's site or name one. Most were research and how-to pages. Some were company news: Sekoia's ENS Alta certification (0.27), Sekoia's rebrand (0.29), Bricklayer AI's access-control release (0.46), Rapid7's SCIM release for its Command Platform (0.24).
+- **Cause.** `market_admission.vendor_questions` accepted six kinds of company news, had no place for a certification or rebrand, and was not told what the vendor sells, so it could not tell a release of the in-market product from one for another product line.
+- **Change.** `app/services/market_admission.py`: `vendor_questions` carries the new rule; `ask` takes the vendor as `{"name", "about"}`; `Door.admits` takes the vendor's brand id; `Door.vendor()` and `vendor_profiles()` load each vendor's name and its own description (the one `market_post_relevance.vendor_about` gives the LinkedIn check). `app/services/market_corpus.py`: `attribute_vendors` and `attribute_owned_pages` pass the brand id.
+- **Wording, four rounds.** Trialled on four examples that must pass and four articles that must not. Round one passed the examples and wrongly passed "Elastic Stack 9.5.6 released" (0.70) and Sekoia's PlugX research (0.66). Round three had all eight right. The full dry run then showed six job adverts passing as hiring news; round four names job adverts as not belonging. Final scores: examples 0.76 to 0.89, negatives 0.11 to 0.46.
+- **Re-ask.** `scripts/market_admission_backfill.py --reask-vendor` asks the earlier refusals itself, because the scan skips a page it has already linked. On the AI SOC market: 432 asked (2 had no vendor found), 13 admitted, 419 still refused. The 13 include the four examples, Binalyze AIR 5.29, Elastic's ISO 42001 certification, Elastic's CEO change and NHS England as a Palo Alto customer. Three of the 13 are opinion pieces from vendor blogs at 0.53 to 0.63. Backup: `data/backups/reask_vendor_2026-11-15.jsonl`; `--undo-reask <file>` reverses it.
+- **Not changed.** The LinkedIn question, the general question, the pass mark, sources and search terms.
+
+### Fix: connector test accepted a shortened social list as a failure
+`get_social_posts` with no arguments returned 78 of 100 posts for the market topic: 100 posts with full text are 139 KB against the 96 KB limit. The tool reported the count it left out, which is its designed behaviour. `scripts/mcp_connector_test.py` now allows that on the two default social calls. Without this the 04:30 check would have alerted on a healthy tool.
+
+### Verification
+- Unit tests: `tests/test_market_admission.py` (13), `tests/test_market_admission_reask.py` (7), with `test_market_scope`, `test_market_post_relevance`, `test_timeline_same_event`, `test_mcp_response_cap`: 49 passed.
+- AI SOC market after the re-ask: the four examples are in, the four negatives are out.
+- Six data rules hold on all three sites after the clean-up, with the tightened rule.
+- Connector test in process on bugfixing: 172 passed, 0 failed.
+- Not verified: an unattended nightly run with the leak fix (first one is 16 Nov, review at about 03:49, check at 04:30); rendered public pages after the removals.
+
+### Propagation
+- **bugfixing:** everything above, restarted 18:19.
+- **ctem, aisecurity:** the leak fix only (`market_post_review.py`, `timeline_invariants.py`, `market_admission_backfill.py`), restarted 18:21 and 18:22, clean-up run. Old copies kept as `*.bak-vendornews-20261115`.
+- **ctem, aisecurity, still to do:** the vendor question (`market_admission.py`, `market_corpus.py`) and its re-ask, after bugfixing passes one 04:30 check. Until then do not run `--reask-vendor` on those sites: their copy of the script expects the new `market_admission.py`.
+
+### Lessons
+- A rule that skips a path does not show that the path is clean. `refused_still_held` now joins the two tables directly instead of trusting each writer's method label.
+- NEVER let a reader create the row it reads. The review was both: it read vendor pages and inserted market rows for them, which made it a fourth way into the market that nobody had listed.
+- Read the full dry run's titles, not only the trial set. The trial passed while job adverts were getting through.
+
 ## 2026-11-14 — AI SOC connector served wrong data: articles are now asked "is this about the market?" before they enter one, the feed reads the page's event list, and a nightly check watches the output (uncommitted, live on bugfixing)
 
 ### Goal

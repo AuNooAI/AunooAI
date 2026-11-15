@@ -315,7 +315,15 @@ def candidates(conn, market_id: int, *, limit: int = 200,
     wire_sql = (f"(a.bias_source IS NULL AND ({host_sql} = ANY(:wires) "
                 "OR lower(a.news_source) = ANY(:wires)))")
     where = [f"(a.bias_source = 'vendor:linkedin' OR a.bias_source LIKE 'owned:%' OR {wire_sql})",
-             own_voice_sql("a")]
+             own_voice_sql("a"),
+             # A page on the vendor's site or a wire release is read only once
+             # the market holds it. The door (market_admission) decides that,
+             # and this review used to write a row for any such article linked
+             # to a vendor, held or not: the night after the door went in it
+             # put back 491 articles the AI SOC market had refused, 400 of
+             # them as signal or commentary (999 on ctem, 190 on aisecurity).
+             # A LinkedIn post is not the door's: it joins the market here.
+             "(a.bias_source = 'vendor:linkedin' OR ma.article_uri IS NOT NULL)"]
     params: Dict[str, Any] = {"m": market_id, "lim": int(limit),
                               "wires": sorted(wire_sources())}
     if not redo:
@@ -983,7 +991,14 @@ def store(conn, market_id: int, verdicts: List[Dict[str, Any]],
                 review_customer = EXCLUDED.review_customer,
                 review_headline = EXCLUDED.review_headline,
                 review_summary  = EXCLUDED.review_summary,
-                review_check    = EXCLUDED.review_check,
+                -- The door's answer ("relevance") is not this review's to
+                -- drop: it was overwritten on 306 AI SOC rows by 15 Nov 2026.
+                review_check    = CASE
+                    WHEN bw_market_articles.review_check ? 'relevance'
+                    THEN COALESCE(EXCLUDED.review_check, '{}'::jsonb)
+                         || jsonb_build_object('relevance',
+                                               bw_market_articles.review_check->'relevance')
+                    ELSE EXCLUDED.review_check END,
                 review_model    = EXCLUDED.review_model,
                 reviewed_at     = NOW()
         """), {"m": market_id, "uri": v["uri"], "verdict": v["verdict"],

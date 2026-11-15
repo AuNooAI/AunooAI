@@ -10,15 +10,22 @@ class _Result:
     def __init__(self, rows=(), scalar=None): self._rows, self._scalar = list(rows), scalar
     def fetchall(self): return self._rows
     def scalar(self): return self._scalar
+    def mappings(self): return self
+    def all(self): return self._rows
 
 
 class _Conn:
-    def __init__(self, held=(), refused=(), config=None):
+    def __init__(self, held=(), refused=(), config=None, vendors=()):
         self.held, self.refused, self.config = set(held), set(refused), config or {}
+        self.vendors = list(vendors)      # (brand_id, name, description)
         self.writes = []
     def execute(self, stmt, params=None):
         sql = str(stmt)
         if "SELECT config FROM bw_markets" in sql: return _Result(scalar=self.config)
+        if "bw_vendor_snapshots" in sql:   # market_post_relevance.vendor_about
+            return _Result([{"brand_id": i, "brand_desc": d, "linkedin": None, "crunchbase": None}
+                            for i, _, d in self.vendors])
+        if "FROM bw_market_brands mb JOIN bw_brands b" in sql: return _Result([(i, n) for i, n, _ in self.vendors])
         if "FROM bw_market_articles" in sql and sql.strip().startswith("SELECT"): return _Result([(u,) for u in self.held])
         if "FROM bw_market_refusals" in sql: return _Result([(u,) for u in self.refused])
         self.writes.append((sql, params)); return _Result()
@@ -27,7 +34,7 @@ class _Conn:
 def _door(conn, answers, **kw):
     asked = []
     def asker(title, summary, about, vendor=None):
-        asked.append(title if vendor is None else (title, vendor))
+        asked.append(title if vendor is None else (title, dict(vendor)))
         p = answers.get(title)
         if p is None:
             return None
@@ -85,15 +92,43 @@ def test_an_outside_article_is_asked_and_a_no_keeps_it_out():
     assert any("UPDATE bw_market_articles" in sql and p["uri"] == "clone" for sql, p in conn.writes)
 
 
+MS = (7, "Microsoft", "Microsoft sells Windows, Microsoft 365, Azure and the Sentinel SIEM.")
+
+
 def test_naming_a_tracked_vendor_is_not_enough():
-    d, asked = _door(_Conn(), {"Microsoft apologises for global outage": 0.03})
-    assert d.admits(_row("ms", "Microsoft apologises for global outage"), "vendor_name", vendor="Microsoft") is False
-    assert asked == [("Microsoft apologises for global outage", "Microsoft")]   # asked with the vendor in view
+    d, asked = _door(_Conn(vendors=[MS]), {"Microsoft apologises for global outage": 0.03})
+    assert d.admits(_row("ms", "Microsoft apologises for global outage"), "vendor_name", vendor=7) is False
+    # asked with the vendor, and what it says it sells, in view
+    assert asked == [("Microsoft apologises for global outage", {"name": "Microsoft", "about": MS[2]})]
+
+
+def test_a_vendor_with_no_description_is_asked_with_nothing_on_record():
+    d, asked = _door(_Conn(vendors=[(8, "Torq", None)]), {"Torq is ISO 27001 certified": 0.9})
+    assert d.admits(_row("t", "Torq is ISO 27001 certified"), "owned_page", vendor=8) is True
+    assert asked[0][1] == {"name": "Torq", "about": door.NO_ABOUT}
+    assert d.vendor(999) == {"name": "the company", "about": door.NO_ABOUT}   # not one of the market's
 
 
 def test_the_vendor_question_counts_company_news():
     q = door.vendor_questions("the AI in the SOC market")["on_market"]["criteria"]
     assert "funding round" in q["true"] and "outage" in q["false"]
+
+
+def test_ask_sends_the_vendor_and_its_description(monkeypatch):
+    from app.services import typesafe_client
+    sent = {}
+    monkeypatch.setattr(typesafe_client, "is_configured", lambda: True)
+    def system_one(state, questions, **kw):
+        sent.update(state=state, questions=questions)
+        return {"answers": {"on_market": {"noul": 0.9}}, "model": "stub"}
+    monkeypatch.setattr(typesafe_client, "system_one", system_one)
+    v = door.ask("Sekoia is ENS Alta certified", "", "the AI in the SOC market",
+                 {"name": "Sekoia", "about": "x" * 5000})
+    assert v["accepted"] and v["engine"] == door.ENGINE
+    assert sent["state"]["vendor"]["name"] == "Sekoia" and len(sent["state"]["vendor"]["about"]) == 1200
+    assert sent["questions"] == door.vendor_questions("the AI in the SOC market")
+    door.ask("Ring launches a drone", "", "the AI in the SOC market")
+    assert "vendor" not in sent["state"] and sent["questions"] == door.questions("the AI in the SOC market")
 
 
 def test_an_article_is_asked_once_in_its_life():
