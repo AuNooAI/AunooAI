@@ -209,6 +209,201 @@ def clean_evidence(conn, apply, backup, out=print):
         out(f"   removed; {len(emptied)} events left with no evidence set to rejected, {len(events) - len(emptied)} recounted")
 
 
+POLICY = "one-question-2026-11-15"
+#: Rows the one question does not decide: a followed account's post is the
+#: follow review's, and a vendor's LinkedIn post has its own question.
+_NOT_THE_QUESTIONS = "(ma.method = 'watchlist' OR COALESCE(a.bias_source, '') = 'vendor:linkedin')"
+
+
+def one_question(conn, market_id, topic, *, answers=None, apply=False, backup=None,
+                 workers=4, asker=None, save_to=None, out=print):
+    """Put every article in the market's list or its refusals to the one
+    market question and make the two tables say what it answered.
+
+    Until 15 Nov 2026 the collection step's relevance score decided for
+    articles collected for the market's own topic: admitted unasked at 0.4,
+    refused unasked when rejected. This pass asks them all.
+
+    - Refused, and the question says yes: the article joins the list with the
+      verdict on its row, and the refusal is removed.
+    - Refused, and it says no: the refusal now records the question's answer.
+    - In the list, never asked: a yes is stamped on the row; a no moves the
+      article to the refusals.
+    - In the list and already asked: left alone. An article is asked once.
+    - No answer: nothing changes.
+
+    ``answers`` is a list of ``{"uri", "answer"}`` from an earlier dry run; an
+    article in it is not asked again."""
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timezone
+    from app.routes.brand_watcher_routes import _mentions
+    from app.services import market_corpus as mc
+
+    asker = asker or door.ask
+    known = {a["uri"]: a["answer"] for a in (answers or []) if a.get("answer") is not None}
+    rows = [dict(r) for r in conn.execute(text(f"""
+        SELECT a.uri, a.title, a.summary, a.topic, 'held' AS state, ma.method,
+               (ma.review_check->'relevance'->>'engine') AS asked_by
+          FROM bw_market_articles ma JOIN articles a ON a.uri = ma.article_uri
+         WHERE ma.market_id = :m AND NOT {_NOT_THE_QUESTIONS}
+        UNION ALL
+        SELECT a.uri, a.title, a.summary, a.topic, 'refused', rf.entered_by, rf.engine
+          FROM bw_market_refusals rf JOIN articles a ON a.uri = rf.article_uri
+         WHERE rf.market_id = :m AND COALESCE(a.bias_source, '') <> 'vendor:linkedin'
+           AND NOT EXISTS (SELECT 1 FROM bw_market_articles ma WHERE ma.market_id = :m AND ma.article_uri = a.uri)
+    """), {"m": market_id}).mappings().all()]
+    gate = door.Door(conn, market_id, topic)
+    about = gate.about()
+    profiles = door.vendor_profiles(conn, market_id)
+    vendors = mc.vendor_name_terms(conn, market_id)
+    domains = mc._domain_brands(conn, market_id)
+
+    def tie(r):
+        host = mc._host(r["uri"])
+        for d in sorted(domains, key=len, reverse=True):
+            if host and (host == d or host.endswith("." + d)):
+                return int(domains[d]), "owned_page", True
+        hits = mc._vendor_hits(mc._matchable(f"{r['title'] or ''} {r['summary'] or ''}"), vendors)
+        if hits:
+            return int(hits[0][0]["brand_id"]), "vendor_name", _mentions(r["title"] or "", hits[0][1])
+        return None, "phrase", False
+
+    # Held rows the question has already answered are not asked again.
+    todo = [r for r in rows if not (r["state"] == "held" and r["asked_by"] == door.ENGINE)]
+
+    def answer(r):
+        if r["uri"] in known:
+            return known[r["uri"]]
+        bid, _, _ = tie(r)
+        v = asker(r["title"] or "", r["summary"] or "", about, profiles.get(bid) if bid else None)
+        return None if v is None else v["score"]
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        scores = list(ex.map(answer, todo))
+    if save_to:
+        json.dump([{"uri": r["uri"], "answer": s} for r, s in zip(todo, scores)], open(save_to, "w"))
+
+    c = {"in the list or refused": len(rows), "already asked and left alone": len(rows) - len(todo),
+         "asked": len(todo), "unanswered": 0, "refused and now admitted": 0, "refused and still refused": 0,
+         "in the list and confirmed": 0, "in the list and now refused": 0}
+    now = datetime.now(timezone.utc).isoformat()
+    leaving = []
+    for r, s in zip(todo, scores):
+        if s is None:
+            c["unanswered"] += 1
+            continue
+        bid, route, in_title = tie(r)
+        yes = s >= 0.5
+        verdict = {"accepted": yes, "score": round(float(s), 3), "threshold": 0.5, "engine": door.ENGINE,
+                   "policy": POLICY, "topic": topic, "entered_by": route, "read_at": now}
+        key = (("refused and now admitted" if yes else "refused and still refused") if r["state"] == "refused"
+               else ("in the list and confirmed" if yes else "in the list and now refused"))
+        c[key] += 1
+        if not apply:
+            continue
+        if r["state"] == "refused":
+            old = conn.execute(text("SELECT * FROM bw_market_refusals WHERE market_id = :m AND article_uri = :u"),
+                               {"m": market_id, "u": r["uri"]}).mappings().first()
+            if old is None:
+                continue
+            if yes:
+                backup.write(json.dumps({"_table": "bw_market_refusals", "_action": "refusal_removed",
+                                         **{k: old[k] for k in REFUSAL_COLUMNS}}, default=str) + "\n")
+                backup.write(json.dumps({"_table": "bw_market_articles", "_action": "article_admitted",
+                                         "market_id": market_id, "article_uri": r["uri"]}) + "\n")
+                by_name = route == "vendor_name"
+                conn.execute(text("""
+                    INSERT INTO bw_market_articles
+                        (market_id, article_uri, matched_terms, title_terms, body_terms, score, method, origin)
+                    VALUES (:m, :uri, '{}', :tt, :bt, :score, :method, :origin)
+                    ON CONFLICT (market_id, article_uri) DO NOTHING"""),
+                    {"m": market_id, "uri": r["uri"], "tt": 1 if in_title else 0, "bt": 0 if in_title else 1,
+                     "score": mc.TITLE_WEIGHT if (in_title or not by_name) else mc.BODY_WEIGHT,
+                     "method": {"owned_page": mc.OWNED_DOMAIN_METHOD, "vendor_name": mc.NAME_MATCH_CORPUS_METHOD}.get(route, "term_match"),
+                     "origin": "collected" if (topic and r["topic"] == topic) else "corpus"})
+                conn.execute(text("""UPDATE bw_market_articles
+                                        SET review_check = COALESCE(review_check, '{}'::jsonb)
+                                            || jsonb_build_object('relevance', CAST(:v AS JSONB))
+                                      WHERE market_id = :m AND article_uri = :uri"""),
+                             {"m": market_id, "uri": r["uri"], "v": json.dumps(verdict)})
+                conn.execute(text("DELETE FROM bw_market_refusals WHERE market_id = :m AND article_uri = :uri"),
+                             {"m": market_id, "uri": r["uri"]})
+            else:
+                backup.write(json.dumps({"_table": "bw_market_refusals", "_action": "refusal_updated",
+                                         **{k: old[k] for k in REFUSAL_COLUMNS}}, default=str) + "\n")
+                conn.execute(text("""UPDATE bw_market_refusals
+                                        SET score = :s, threshold = 0.5, engine = :e, asked_at = NOW()
+                                      WHERE market_id = :m AND article_uri = :u"""),
+                             {"s": verdict["score"], "e": door.ENGINE, "m": market_id, "u": r["uri"]})
+        elif yes:
+            conn.execute(text("""UPDATE bw_market_articles
+                                    SET review_check = COALESCE(review_check, '{}'::jsonb)
+                                        || jsonb_build_object('relevance', CAST(:v AS JSONB))
+                                  WHERE market_id = :m AND article_uri = :uri"""),
+                         {"m": market_id, "uri": r["uri"], "v": json.dumps(verdict)})
+        else:
+            leaving.append((r, verdict))
+        conn.commit()
+    if apply and leaving:
+        uris = [r["uri"] for r, _ in leaving]
+        for row in conn.execute(text("SELECT * FROM bw_market_articles WHERE market_id = :m AND article_uri = ANY(:u)"),
+                                {"m": market_id, "u": uris}).fetchall():
+            backup.write(json.dumps({"_table": "bw_market_articles", "_action": "article_refused",
+                                     **dict(row._mapping)}, default=str) + "\n")
+        conn.execute(text("DELETE FROM bw_market_articles WHERE market_id = :m AND article_uri = ANY(:u)"),
+                     {"m": market_id, "u": uris})
+        for r, v in leaving:
+            door.refuse(conn, market_id, r["uri"], v, v["entered_by"])
+        conn.commit()
+    return c
+
+
+def restore_events(conn, backup_paths, *, apply=False, out=print):
+    """Put back event evidence a clean-up removed, where its article is in a
+    market's list again, and bring the event back with it."""
+    from app.services import entity_events
+
+    saved = {}
+    for path in backup_paths:
+        for line in open(path):
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if rec.get("_table") == "bw_entity_event_evidence" and rec.get("article_uri"):
+                saved[int(rec["id"])] = rec
+    if not saved:
+        out("events: no backed-up evidence given")
+        return {"evidence": 0, "events": 0}
+    uris = sorted({r["article_uri"] for r in saved.values()})
+    in_a_market = {r[0] for r in conn.execute(text(
+        "SELECT DISTINCT article_uri FROM bw_market_articles WHERE article_uri = ANY(:u)"), {"u": uris}).fetchall()}
+    have = {r[0] for r in conn.execute(text(
+        "SELECT id FROM bw_entity_event_evidence WHERE id = ANY(:i)"), {"i": list(saved)}).fetchall()}
+    back = [r for i, r in saved.items() if r["article_uri"] in in_a_market and i not in have]
+    events = sorted({int(r["event_id"]) for r in back})
+    out(f"events: {len(saved)} backed-up evidence rows; {len(back)} cite an article that is in a market again, on {len(events)} events")
+    if not apply or not back:
+        return {"evidence": len(back), "events": len(events)}
+    cols = [c for c in back[0] if not c.startswith("_")]
+    alive = {r[0] for r in conn.execute(text("SELECT id FROM bw_entity_events WHERE id = ANY(:i)"), {"i": events}).fetchall()}
+    for r in back:
+        if int(r["event_id"]) not in alive:
+            continue
+        conn.execute(text(f"INSERT INTO bw_entity_event_evidence ({', '.join(cols)}) "
+                          f"VALUES ({', '.join(':' + c for c in cols)}) ON CONFLICT DO NOTHING"),
+                     {c: r.get(c) for c in cols})
+    conn.execute(text("""UPDATE bw_entity_events SET status = 'active', updated_at = NOW()
+                          WHERE id = ANY(:i) AND status = 'rejected'"""), {"i": events})
+    for eid in events:
+        if eid in alive:
+            entity_events.recompute_corroboration(conn, eid)
+            entity_events.project_to_markets(conn, eid)
+    conn.commit()
+    out(f"   put back; {len(alive & set(events))} events live again")
+    return {"evidence": len(back), "events": len(events)}
+
+
 def undo_reask(conn, path, out=print):
     """Reverse a ``--reask-vendor --apply`` run from its backup file."""
     removed = restored = 0
@@ -242,10 +437,17 @@ def main() -> int:
                     help="ask the earlier vendor-route refusals again (runs alone; its dry run makes model calls)")
     ap.add_argument("--uri", action="append", help="with --reask-vendor: only these articles")
     ap.add_argument("--undo-reask", metavar="BACKUP", help="reverse a --reask-vendor --apply run")
+    ap.add_argument("--one-question", action="store_true",
+                    help="put every article in a market's list or refusals to the one market question")
+    ap.add_argument("--answers", help="with --one-question: a file of answers from an earlier dry run, used instead of asking again")
+    ap.add_argument("--save-answers", help="with --one-question: write the answers here")
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--restore-from", action="append",
+                    help="with --one-question: backup file(s) holding withdrawn event evidence to put back where its article is in a market again")
     ap.add_argument("--refused-held", action="store_true",
                     help="remove articles that are both in a market's list and in its refusals (runs alone)")
     args = ap.parse_args()
-    if args.apply and not args.backup:
+    if args.apply and not args.backup and not (args.restore_from and not args.one_question):
         ap.error("--apply needs --backup")
     conn = get_database_instance()._temp_get_connection()
     if args.undo_reask:
@@ -255,7 +457,7 @@ def main() -> int:
         SELECT id, name, COALESCE(config->'collection'->>'topic_name', 'Market Monitoring ' || name)
         FROM bw_markets WHERE enabled AND COALESCE(config->>'post_relevance', 'true') <> 'false'
           AND (:m IS NULL OR id = :m) ORDER BY id"""), {"m": args.market}).fetchall()
-    backup = open(args.backup, "a") if args.apply else None
+    backup = open(args.backup, "a") if (args.apply and args.backup) else None
     if args.refused_held:
         for mid, name, topic in markets:
             print(f"market {mid} {name}:")
@@ -275,101 +477,19 @@ def main() -> int:
         if backup:
             backup.close()
         return 0
+    if args.restore_from and not args.one_question:
+        restore_events(conn, args.restore_from, apply=args.apply)
+        return 0
+    if not args.one_question:
+        ap.error("choose a pass: --one-question, --reask-vendor, --refused-held or --undo-reask")
+    answers = json.load(open(args.answers)) if args.answers else None
     for mid, name, topic in markets:
-        rows = [dict(r) for r in conn.execute(text("""
-            SELECT ma.id, a.uri, a.title, a.summary, a.topic, a.bias_source, ma.method,
-                   ma.review_check->'relevance' AS verdict, a.topic_alignment_score AS alignment
-              FROM bw_market_articles ma JOIN articles a ON a.uri = ma.article_uri
-             WHERE ma.market_id = :m AND COALESCE(a.bias_source, '') <> 'vendor:linkedin'
-               AND (COALESCE(a.topic, '') <> :t OR a.topic_alignment_score < :floor)"""),
-            {"m": mid, "t": topic, "floor": door.PLATFORM_FLOOR}).mappings().all()]
-        stay = strip = asked = accepted = unanswered = 0
-        refuse = []
-        about = None
-        for r in rows:
-            v = r["verdict"] if isinstance(r["verdict"], dict) else None
-            if r["method"] in NOT_THE_DOORS:
-                if v and v.get("engine") in ("jev_outside_article", door.ENGINE):
-                    strip += 1
-                    if args.apply:
-                        conn.execute(text("UPDATE bw_market_articles SET review_check = review_check - 'relevance' WHERE id = :i"), {"i": r["id"]})
-                continue
-            if v is None:
-                if asked >= args.ask_limit or not args.apply:
-                    unanswered += 1 if args.apply else 0
-                    asked += 0 if args.apply else 1
-                    continue
-                about = about or door.Door(conn, mid, topic).about()
-                asked += 1
-                v = door.ask(r["title"] or "", r["summary"] or "", about)
-                if v is None:
-                    unanswered += 1
-                    continue
-                v.update({"topic": topic, "entered_by": r["method"]})
-                if v["accepted"]:
-                    conn.execute(text("""UPDATE bw_market_articles SET review_check = COALESCE(review_check, '{}'::jsonb)
-                                         || jsonb_build_object('relevance', CAST(:v AS JSONB)) WHERE id = :i"""),
-                                 {"v": json.dumps(v, default=str), "i": r["id"]})
-            if v.get("accepted"):
-                accepted += 1; stay += 1
-            else:
-                refuse.append((r, v))
-        print(f"market {mid} {name}: {len(rows)} articles from another topic or accepted under a lowered floor; "
-              f"{stay} admitted, {len(refuse)} refused, {strip} watch-list/review rows left alone"
-              + (f", {asked} never asked (asked on --apply)" if not args.apply and asked else "")
-              + (f", {unanswered} unanswered" if unanswered else ""))
-        if not args.apply:
-            continue
-        uris = [r["uri"] for r, _ in refuse]
-        full = conn.execute(text("SELECT * FROM bw_market_articles WHERE market_id = :m AND article_uri = ANY(:u)"),
-                            {"m": mid, "u": uris}).fetchall()
-        for row in full:
-            backup.write(json.dumps(dict(row._mapping), default=str) + "\n")
-        for r, v in refuse:
-            door.refuse(conn, mid, r["uri"], v, r["method"])
-        conn.execute(text("DELETE FROM bw_market_articles WHERE market_id = :m AND article_uri = ANY(:u)"),
-                     {"m": mid, "u": uris})
-        # Stored events that rest only on refused articles.
-        dead = [r[0] for r in conn.execute(text("""
-            SELECT me.id FROM bw_market_events me
-             WHERE me.market_id = :m AND me.status = 'active' AND me.entity_event_id IS NOT NULL
-               AND EXISTS (SELECT 1 FROM bw_entity_event_evidence ev
-                            WHERE ev.event_id = me.entity_event_id AND ev.article_uri IS NOT NULL)
-               AND NOT EXISTS (SELECT 1 FROM bw_entity_event_evidence ev
-                                WHERE ev.event_id = me.entity_event_id
-                                  AND (ev.article_uri IS NULL
-                                       OR NOT EXISTS (SELECT 1 FROM bw_market_refusals rf
-                                                       WHERE rf.market_id = :m AND rf.article_uri = ev.article_uri)))
-        """), {"m": mid}).fetchall()]
-        if dead:
-            conn.execute(text("UPDATE bw_market_events SET status = 'rejected', updated_at = NOW() WHERE id = ANY(:i)"), {"i": dead})
-        conn.commit()
-        print(f"   moved {len(uris)} articles to the refusals; {len(dead)} stored events that rested only on them set to rejected")
-    # Articles collected for a market's own topic that ingest's relevance
-    # check rejected: the door refuses them now, so the ones already written
-    # move out the same way.
-    from app.services.article_visibility import decision_sql
-    from app.services import entity_events
-    for mid, name, topic in markets:
-        rows = conn.execute(text(f"""
-            SELECT ma.article_uri FROM bw_market_articles ma JOIN articles a ON a.uri = ma.article_uri
-             WHERE ma.market_id = :m AND a.topic = :t AND COALESCE(a.bias_source, '') <> 'vendor:linkedin'
-               AND ma.method NOT IN ('watchlist', 'post_review')
-               AND NOT {decision_sql('a')}"""), {"m": mid, "t": topic}).fetchall()
-        uris = [r[0] for r in rows]
-        print(f"market {mid} {name}: {len(uris)} articles collected for it that ingest had rejected")
-        if not args.apply or not uris:
-            continue
-        for row in conn.execute(text("SELECT * FROM bw_market_articles WHERE market_id = :m AND article_uri = ANY(:u)"),
-                                {"m": mid, "u": uris}).fetchall():
-            backup.write(json.dumps(dict(row._mapping), default=str) + "\n")
-        for u in uris:
-            door.refuse(conn, mid, u, {"engine": door.INGEST_ENGINE}, "own_topic")
-        conn.execute(text("DELETE FROM bw_market_articles WHERE market_id = :m AND article_uri = ANY(:u)"),
-                     {"m": mid, "u": uris})
-        conn.commit()
-
+        print(f"market {mid} {name}:")
+        c = one_question(conn, mid, topic, answers=answers, apply=args.apply, backup=backup,
+                         workers=args.workers, save_to=args.save_answers)
+        print("   " + ", ".join(f"{k} {v}" for k, v in c.items()))
     clean_evidence(conn, args.apply, backup)
+    restore_events(conn, args.restore_from or [], apply=args.apply)
     if backup:
         backup.close()
     return 0

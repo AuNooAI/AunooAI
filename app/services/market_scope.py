@@ -21,14 +21,22 @@ from __future__ import annotations
 def shown_sql() -> str:
     """A matched article may be shown as part of the market.
 
-    Not taken out by an operator; not turned away by the relevance check for
-    its own topic; and, for a vendor's post, judged to be about the market
-    (company news such as a round or a hire always is).
+    Not taken out by an operator, and the market's own question said yes.
+    That question is the decision model's (``market_admission`` for articles,
+    ``market_post_relevance`` for a vendor's LinkedIn posts). The relevance
+    score the collection step gave the article for its own topic decides only
+    for a row the question has not been asked about (a followed account's
+    post, an unread vendor post).
+
+    Until 15 Nov 2026 the collection score could hide a row the question had
+    admitted. It scored "Anvilogic & Databricks Launch AI Detection
+    Partnership" 0.1 on the AI SOC topic.
     """
     from app.services.article_visibility import decision_sql
     from app.services.market_post_relevance import PASSES_SQL
-    return (f"(COALESCE(ma.review_verdict, '') <> 'excluded' AND {decision_sql('a')} "
-            f"AND {PASSES_SQL})")
+    asked_and_yes = "ma.review_check->'relevance'->>'accepted' = 'true'"
+    return (f"(COALESCE(ma.review_verdict, '') <> 'excluded' AND {PASSES_SQL} "
+            f"AND ({asked_and_yes} OR {decision_sql('a')}))")
 
 
 def vendor_post_stated_a_fact_sql() -> str:

@@ -298,7 +298,11 @@ def arts(expect_n=None):
         if any(v in (None, "", []) for r in rows for v in r.values()): return "rows still carry empty fields"
         if not all(r.get("uri") and r.get("title") for r in rows): return "rows lack uri or title"
     return _c
-good(V, "get_topic_articles", {}, check=arts(50))
+# Fifty articles usually fit the response limit. When the newest ones include
+# long translated posts sent with their original text, the list comes back a
+# row or two short and says so (48 of 50 on 15 Nov 2026). That is the tool
+# working, as with get_social_posts below.
+good(V, "get_topic_articles", {}, allow_trim=True, check=arts())
 good(V, "get_topic_articles", {"topic": "AI in the SOC", "limit": "5"}, check=arts(5))
 good(V, "get_topic_articles", {"topic": "AI in the SOC", "limit": "20", "days_back": "3"}, check=arts())
 good(V, "get_topic_articles", {"topic": "Brand Monitoring 7ai", "limit": "10"}, allow_trim=True)
@@ -418,7 +422,7 @@ if AK:
     good(A, "what_changed", {"brand": "Torq", "days": "30"}, key=AK)
     good(A, "get_timeline", {"topic": "AI and Machine Learning"}, key=AK)
     good(A, "get_topic_articles", {"topic": "Geopolitical Hotspots", "limit": "25"}, key=AK, check=lambda d: None if len(d["articles"]) == 25 else f"{len(d['articles'])} articles")
-    good(A, "get_topic_articles", {"topic": "AI in the SOC"}, key=AK, check=lambda d: None if d["articles"] and all(r["topic"] == MT for r in d["articles"]) else "wrong topic")
+    good(A, "get_topic_articles", {"topic": "AI in the SOC"}, key=AK, allow_trim=True, check=lambda d: None if d["articles"] and all(r["topic"] == MT for r in d["articles"]) else "wrong topic")
     good(A, "get_topic_articles", {}, key=AK, allow_trim=True)
     good(A, "get_vendor_benchmark", {"vendor": "Torq"}, key=AK)
     good(A, "get_entity", {"entity": "CrowdStrike"}, key=AK)

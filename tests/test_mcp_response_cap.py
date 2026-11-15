@@ -69,3 +69,14 @@ def test_briefing_lint_flags_a_name_the_facts_never_mention():
                                {"vendor": "CrowdStrike", "title": "CrowdStrike adds agents"}]}
     text = 'CrowdStrike shipped agents. The SentinelLos Angeles "nine-FTE equivalent" is one case. SentinelOne agrees.'
     assert [l["detail"].split("'")[1] for l in unknown_names(text, facts)] == ["SentinelLos"]
+
+
+def test_the_untranslated_copy_is_dropped_when_it_is_the_same_text():
+    from app.mcp_access.dispatcher import compact_article_rows
+    out = compact_article_rows({"articles": [
+        {"uri": "u1", "title": "Torq ships agents", "original_title": "Torq ships agents",
+         "summary": "s", "original_summary": "s"},
+        {"uri": "u2", "title": "Sekoia is certified", "original_title": "Sekoia est certifié",
+         "summary": "s", "original_summary": "résumé"}]})["articles"]
+    assert "original_title" not in out[0] and "original_summary" not in out[0]
+    assert out[1]["original_title"] == "Sekoia est certifié" and out[1]["original_summary"] == "résumé"

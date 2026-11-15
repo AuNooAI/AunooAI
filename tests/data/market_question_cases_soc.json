@@ -1,0 +1,326 @@
+[
+ {
+  "expect": "in",
+  "why": "funding",
+  "uri": "https://nebulock.io/blog/nebulock-raises-25m-series-a-for-hunt-first-always-on-security-operations",
+  "title": "Nebulock Raises $25M Series A for Hunt-First, Always-On Security Operations"
+ },
+ {
+  "expect": "in",
+  "why": "funding",
+  "uri": "https://www.blinkops.com/blog/blinkops-today-announced-the-close-of-its-50-million-series-b-funding-round-led-by-eyal-ofers-o-g-venture-partners",
+  "title": "BlinkOps closes $50 million Series B funding round led by Eyal Ofer’s O.G. Venture Partners."
+ },
+ {
+  "expect": "in",
+  "why": "funding",
+  "uri": "https://www.anvilogic.com/learn/snowflake-investment",
+  "title": "Snowflake Invests in Anvilogic, Redefining Enterprise SIEM"
+ },
+ {
+  "expect": "in",
+  "why": "funding",
+  "uri": "https://vcnewsdaily.com/method-security/venture-capital-funding/rwglryshnl",
+  "title": "Method Security Banks $26 Million Seed and Series A Funding"
+ },
+ {
+  "expect": "in",
+  "why": "acquisition",
+  "uri": "https://www.sentinelone.com/news/sentinelone-to-acquire-ai-protection-startup-prompt-security/",
+  "title": "SentinelOne To Acquire AI Protection Startup Prompt Security"
+ },
+ {
+  "expect": "in",
+  "why": "people",
+  "uri": "https://www.bricklayer.ai/press/bricklayer-ai-appoints-dean-teffer-as-strategic-ai-advisor/",
+  "title": "Bricklayer AI Appoints Dean Teffer as Strategic AI Advisor"
+ },
+ {
+  "expect": "in",
+  "why": "people",
+  "uri": "https://simbian.ai/blog/welcome-anthony-dumont-svp-sales",
+  "title": "Simbian Announces New SVP of Sales for the Americas and EMEA"
+ },
+ {
+  "expect": "in",
+  "why": "people",
+  "uri": "https://nebulock.io/blog/bringing-detection-into-the-hunt-first-security-era",
+  "title": "Alex Hurtado joins Nebulock as Head of Detection Strategy"
+ },
+ {
+  "expect": "in",
+  "why": "people",
+  "uri": "https://www.elastic.co/blog/shay-banon-to-re-assume-the-role-of-cto-ash-kulkarni-promoted-to-ceo",
+  "title": "Shay Banon to (re)assume the role of CTO, Ash Kulkarni promoted to CEO"
+ },
+ {
+  "expect": "in",
+  "why": "certification",
+  "uri": "https://www.sekoia.com/blog/sekoia-is-now-ens-alta-certified-what-it-means-for-security-in-spain",
+  "title": "Sekoia Obtains ENS Alta Certification for the Spanish Market"
+ },
+ {
+  "expect": "in",
+  "why": "certification",
+  "uri": "https://www.conifers.ai/news/conifers-achieves-soc-2-type-ii-compliance/",
+  "title": "Conifers Achieves SOC 2 Type II Compliance"
+ },
+ {
+  "expect": "in",
+  "why": "certification",
+  "uri": "https://www.elastic.co/blog/elastic-achieves-iso-iec-42001-certification",
+  "title": "Elastic achieves ISO/IEC 42001 certification"
+ },
+ {
+  "expect": "in",
+  "why": "rebrand",
+  "uri": "https://www.sekoia.com/blog/sekoias-new-identity-designed-for-clarity",
+  "title": "Sekoia’s New Identity: Designed for Clarity"
+ },
+ {
+  "expect": "in",
+  "why": "release",
+  "uri": "https://www.bricklayer.ai/insights/introducing-custom-rbac-granular-access-control-for-enterprise-security-teams/",
+  "title": "Introducing Custom RBAC: Granular Access Control for Enterprise Security Teams"
+ },
+ {
+  "expect": "in",
+  "why": "release",
+  "uri": "https://www.rapid7.com/blog/post/pt-scim-simplifies-user-access-management-uam-command-platform",
+  "title": "Simplify User Access Management with SCIM on Rapid7 Command Platform"
+ },
+ {
+  "expect": "in",
+  "why": "release",
+  "uri": "https://www.anvilogic.com/learn/blueprintsga",
+  "title": "Anvilogic Announces Blueprints GA, Federated Search"
+ },
+ {
+  "expect": "in",
+  "why": "release",
+  "uri": "https://binalyze.ai/blog/binalyze-air-5-29/",
+  "title": "Binalyze AIR 5.29"
+ },
+ {
+  "expect": "in",
+  "why": "release",
+  "uri": "https://x.com/TheCyphere/status/2105357152647012615",
+  "title": "CrowdStrike Delivers the Next Evolution of the Agentic SOC @crowdstrike"
+ },
+ {
+  "expect": "in",
+  "why": "release",
+  "uri": "https://x.com/helpnetsecurity/status/2120521136106541278",
+  "title": "Embed Security lets analysts teach its AI SOC Platform how to investigate - https://t.co/Y5YjACQYPJ - #EmbedSecurity #SOC #AI #ThreatDetection #AISecurity #Cybersecurity #CybersecurityNews"
+ },
+ {
+  "expect": "in",
+  "why": "partnership",
+  "uri": "https://www.anvilogic.com/learn/bg-anvilogic-databricks-ai",
+  "title": "Anvilogic & Databricks Launch AI Detection Partnership"
+ },
+ {
+  "expect": "in",
+  "why": "partnership",
+  "uri": "https://binalyze.ai/blog/binalyze-threatmon-integration/",
+  "title": "Binalyze and ThreatMon Join Forces to Operationalize Threat Intelligence Inside Investigation Workflows"
+ },
+ {
+  "expect": "in",
+  "why": "customer",
+  "uri": "https://www.blinkops.com/blog/larry-h-miller-company-frees-up-40-hours-a-week-with-blinkops",
+  "title": "Larry H. Miller Company Frees Up 40+ Hours a Week with BlinkOps"
+ },
+ {
+  "expect": "in",
+  "why": "customer",
+  "uri": "https://www.paloaltonetworks.com/blog/2026/10/nhs-england-evolves-its-cybersecurity-strategy-with-palo-alto-networks/",
+  "title": "NHS England evolves its cybersecurity strategy with Palo Alto Networks and IBM"
+ },
+ {
+  "expect": "in",
+  "why": "customer",
+  "uri": "https://www.blinkops.com/blog/coterie-insurance-security-operations-case-study",
+  "title": "Coterie Insurance Cuts SOC MTTR by 50% | BlinkOps"
+ },
+ {
+  "expect": "in",
+  "why": "award",
+  "uri": "https://www.bricklayer.ai/press/bricklayer-named-agentic-ai-security-platform-of-the-year-cybersecurity-breakthrough-awards/",
+  "title": "Bricklayer AI Named “Agentic AI Security Platform of the Year” in 10th Annual CyberSecurity Breakthrough Awards Program"
+ },
+ {
+  "expect": "in",
+  "why": "award",
+  "uri": "https://securitybrief.in/story/airrived-named-leader-in-idc-marketscape-for-ai-soc",
+  "title": "Airrived named leader in IDC MarketScape for AI SOC"
+ },
+ {
+  "expect": "in",
+  "why": "market subject",
+  "uri": "https://hawk-eye.io/2026/10/soar-vs-agentic-soc-where-a-playbook-breaks-on-a-real-alert/?utm_source=rss&utm_medium=rss&utm_campaign=soar-vs-agentic-soc-where-a-playbook-breaks-on-a-real-alert",
+  "title": "SOAR vs Agentic SOC: Where a Playbook Breaks on a Real Alert"
+ },
+ {
+  "expect": "in",
+  "why": "market subject",
+  "uri": "https://www.anvilogic.com/learn/build-or-buy-agentic-ai-evaluation-guide",
+  "title": "Build or Buy: Evaluating Agentic AI for the SOC"
+ },
+ {
+  "expect": "in",
+  "why": "market subject",
+  "uri": "https://www.blinkops.com/blog/agentic-security-operations-platform-asop",
+  "title": "What Is an Agentic Security Operations Platform (ASOP)?"
+ },
+ {
+  "expect": "in",
+  "why": "market subject",
+  "uri": "https://arcticwolf.com/resources/press-releases/arctic-wolf-2026-agentic-security-operations-report-reveals-ai-now-resolves-the-majority-of-security-investigations-in-its-agentic-soc/",
+  "title": "Arctic Wolf 2026 Agentic Security Operations Report Reveals AI Now Resolves the Majority of Security Investigations in Its Agentic SOC"
+ },
+ {
+  "expect": "out",
+  "why": "other line",
+  "uri": "https://www.elastic.co/blog/elastic-stack-9-5-6-released",
+  "title": "Elastic Stack 9.5.6 released"
+ },
+ {
+  "expect": "out",
+  "why": "other line",
+  "uri": "https://www.crowdstrike.com/en-us/blog/crowdstrike-brings-enterprise-browser-security-to-falcon-platform/",
+  "title": "CrowdStrike Brings Enterprise Browser Security to the Falcon Platform"
+ },
+ {
+  "expect": "out",
+  "why": "other line",
+  "uri": "https://research.ibm.com/blog/hrl-laboratories-ibm",
+  "title": "IBM acquires HRL Laboratories"
+ },
+ {
+  "expect": "out",
+  "why": "other line",
+  "uri": "https://www.elastic.co/blog/elastic-and-tencent-cloud",
+  "title": "Elastic and Tencent Cloud deepen strategic partnership to power AI-era search foundation"
+ },
+ {
+  "expect": "out",
+  "why": "outage",
+  "uri": "https://dev.to/mikweb2025design/the-day-after-the-microsoft-365-outage-what-we-learned-and-what-you-can-do-now-2gha",
+  "title": "The day after the Microsoft 365 outage: what we learned and what you can do now"
+ },
+ {
+  "expect": "out",
+  "why": "outage",
+  "uri": "https://www.independent.co.uk/tech/microsoft-outage-outlook-not-working-down-b3084884.html",
+  "title": "Microsoft outage: Outlook issue causes chaos around the world as hospitals, police and airlines go offline"
+ },
+ {
+  "expect": "out",
+  "why": "research",
+  "uri": "https://www.sekoia.com/blog/plugx-worm-disinfection-campaign-feedbacks",
+  "title": "PlugX worm disinfection campaign feedbacks"
+ },
+ {
+  "expect": "out",
+  "why": "research",
+  "uri": "https://www.sekoia.com/blog/fsbs-matryoshka-1-3-gamaredons-gifts-that-keeps-unpacking-gammaphish-and-gammaworm",
+  "title": "FSB’s matryoshka #1/3: Inside Gamaredon Cyber Operations"
+ },
+ {
+  "expect": "out",
+  "why": "how-to",
+  "uri": "https://www.prophetsecurity.ai/blog/email-phishing-investigation-101-best-practices",
+  "title": "Email Phishing Investigation 101: Best Practices | Prophet Security"
+ },
+ {
+  "expect": "out",
+  "why": "how-to",
+  "uri": "https://www.prophetsecurity.ai/blog/session-hijacking-detection",
+  "title": "Session Hijacking: Detection and Investigation | Prophet Security"
+ },
+ {
+  "expect": "out",
+  "why": "jobs",
+  "uri": "https://underdefense.com/sales-and-marketing/marketing-specialist/",
+  "title": "Marketing Specialist"
+ },
+ {
+  "expect": "out",
+  "why": "jobs",
+  "uri": "https://underdefense.com/administrative/finance-operations-lead/",
+  "title": "Finance Operations Lead"
+ },
+ {
+  "expect": "out",
+  "why": "jobs",
+  "uri": "https://bsky.app/profile/remote-work-app.bsky.social/post/3my36v6q4hg2i",
+  "title": "@remote-work-app.bsky.social: 🚀 New Remote Job Alert! 💼 Position: Senior Product Manager, Integrations & Platform 🏢 Company: Dropzone AI 🌍 Location: USA 📁 Category: Project…"
+ },
+ {
+  "expect": "out",
+  "why": "name collision",
+  "uri": "https://reddit.com/r/Handhelds/comments/1x77hdb/asus_ally_z1_extreme_vs_asus_xbox_ally_white_vs/",
+  "title": "Asus ally z1 Extreme vs Asus Xbox Ally (white) vs MSI Claw 7ai+"
+ },
+ {
+  "expect": "out",
+  "why": "name collision",
+  "uri": "https://reddit.com/r/wow/comments/1xhdmql/remove_all_the_classes_from_wow_just_keep_druid/",
+  "title": "Remove all the classes from WoW. Just keep druid. Druidism is the best. Isn't it?"
+ },
+ {
+  "expect": "out",
+  "why": "name collision",
+  "uri": "https://x.com/drjournal/status/2115522127776350673",
+  "title": "Tracebit Launches Artifacts to Customize Deception and Embed Security Detections into File Systems and Software that Have Limited Security Telemetry • @tracebit_com • #DRJ https://t.co/A0axyxLNAF"
+ },
+ {
+  "expect": "out",
+  "why": "name collision",
+  "uri": "https://x.com/7AIBSC/status/2114689068416286978",
+  "title": "7AI is updating fomo and Dex Screener"
+ },
+ {
+  "expect": "out",
+  "why": "unrelated",
+  "uri": "https://www.thestar.com.my/tech/tech-news/2026/11/10/amazon039s-ring-launches-flying-camera-autonomous-security-robot",
+  "title": "Amazon's Ring launches flying camera, autonomous security robot"
+ },
+ {
+  "expect": "out",
+  "why": "unrelated",
+  "uri": "https://carnewschina.com/2026/11/04/byd-denza-n9-ev-filed-with-1194-hp-tri-motor-setup-and-3-2-ton-weight/",
+  "title": "BYD Denza N9 EV filed with 1,194 hp tri-motor setup and 3.2-ton weight"
+ },
+ {
+  "expect": "out",
+  "why": "unrelated",
+  "uri": "https://www.notebookcheck.net/CATL-ESS-battery-lasts-25-years-in-fewer-containers-to-reduce-land-use.1440295.0.html",
+  "title": "CATL ESS battery lasts 25 years in fewer containers to reduce land use"
+ },
+ {
+  "expect": "out",
+  "why": "unrelated",
+  "uri": "https://www.pcworld.com/article/3269126/save-25-on-techcrunch-founder-summit-tickets.html",
+  "title": "Got a big tech idea? Save 25% on TechCrunch Founder Summit tickets"
+ },
+ {
+  "expect": "out",
+  "why": "unrelated",
+  "uri": "https://dev.to/vishalraj/why-enterprise-ctos-wont-deploy-ai-migrated-code-and-how-we-built-3-way-shadow-testing-in-go-ape",
+  "title": "Why Enterprise CTOs Won't Deploy AI-Migrated Code (And How We Built 3-Way Shadow Testing in Go)"
+ },
+ {
+  "expect": "out",
+  "why": "finance noise",
+  "uri": "https://247wallst.com/investing/2026/11/05/palantir-tumbles-10-crowdstrike-sinks-9-as-wall-street-dumps-softwares-ai-winners-okta-drops-10/",
+  "title": "Palantir Tumbles 10%, CrowdStrike Sinks 9% as Wall Street Dumps Software’s AI Winners; Okta Drops 10%"
+ },
+ {
+  "expect": "out",
+  "why": "sample",
+  "uri": "https://tech-bridge.biz/blog-001/?utm_source=rss&utm_medium=rss&utm_campaign=blog-001",
+  "title": "Blog Sample Post"
+ }
+]

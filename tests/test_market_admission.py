@@ -26,6 +26,7 @@ class _Conn:
             return _Result([{"brand_id": i, "brand_desc": d, "linkedin": None, "crunchbase": None}
                             for i, _, d in self.vendors])
         if "FROM bw_market_brands mb JOIN bw_brands b" in sql: return _Result([(i, n) for i, n, _ in self.vendors])
+        if "bw_vendor_identifiers" in sql or "brand_keywords" in sql: return _Result([])
         if "FROM bw_market_articles" in sql and sql.strip().startswith("SELECT"): return _Result([(u,) for u in self.held])
         if "FROM bw_market_refusals" in sql: return _Result([(u,) for u in self.refused])
         self.writes.append((sql, params)); return _Result()
@@ -48,29 +49,33 @@ def _row(uri, title, topic="AI and Machine Learning", bias=None):
     return {"uri": uri, "title": title, "summary": "", "topic": topic, "bias_source": bias}
 
 
-def test_an_article_collected_for_the_market_is_not_asked():
-    d, asked = _door(_Conn(), {})
-    assert d.admits(_row("u1", "Torq ships agents", topic=TOPIC), "phrase") is True
-    assert asked == []
-
-
-def test_an_article_ingest_rejected_for_the_markets_own_topic_is_refused_unasked():
+def test_an_article_collected_for_the_market_is_asked_like_any_other():
+    # Whatever the collection step scored it: a high score does not admit it
+    # and a rejection does not refuse it.
     conn = _Conn()
-    d, asked = _door(conn, {})
-    row = dict(_row("u1", "Massive Microsoft 365 outage", topic=TOPIC), decided=False)
-    assert d.admits(row, "phrase") is False and d.last == "refused"
-    assert asked == []
-    assert any("INSERT INTO bw_market_refusals" in sql and p["engine"] == door.INGEST_ENGINE for sql, p in conn.writes)
-    assert d.admits(dict(_row("u2", "Torq ships agents", topic=TOPIC), decided=True), "phrase") is True
+    d, asked = _door(conn, {"Torq ships agents": 0.9, "Massive Microsoft 365 outage": 0.03,
+                            "Nebulock Raises $25M Series A": 0.97})
+    assert d.admits(dict(_row("u1", "Torq ships agents", topic=TOPIC), decided=True, alignment=0.85), "phrase") is True
+    assert d.admits(dict(_row("u2", "Massive Microsoft 365 outage", topic=TOPIC), decided=True, alignment=0.85), "phrase") is False
+    assert d.admits(dict(_row("u3", "Nebulock Raises $25M Series A", topic=TOPIC), decided=False, alignment=0.1), "phrase") is True
+    assert asked == ["Torq ships agents", "Massive Microsoft 365 outage", "Nebulock Raises $25M Series A"]
+    assert not any(p.get("engine") == door.INGEST_ENGINE for sql, p in conn.writes if p)
 
 
-def test_an_article_accepted_under_a_lowered_floor_is_asked():
-    d, asked = _door(_Conn(), {"Binance hit by cyberattack": 0.04, "SOAR vs AI agents in your SOC": 0.9})
-    low = lambda u, t: dict(_row(u, t, topic=TOPIC), decided=True, alignment=0.30)
-    assert d.admits(low("b", "Binance hit by cyberattack"), "phrase") is False
-    assert d.admits(low("s", "SOAR vs AI agents in your SOC"), "phrase") is True
-    assert d.admits(dict(_row("h", "Scored well", topic=TOPIC), decided=True, alignment=0.85), "phrase") is True
-    assert asked == ["Binance hit by cyberattack", "SOAR vs AI agents in your SOC"]
+def test_an_article_tied_to_a_vendor_gets_the_vendor_question_on_any_route(monkeypatch):
+    from app.services import market_corpus as mc
+    monkeypatch.setattr(mc, "_domain_brands", lambda conn, m: {"nebulock.io": 7})
+    monkeypatch.setattr(mc, "vendor_name_terms", lambda conn, m: [
+        {"brand_id": 8, "vendor": "BlinkOps", "terms": ["BlinkOps"], "excludes": []}])
+    d, asked = _door(_Conn(vendors=[(7, "Nebulock", "Hunt-first security operations."),
+                                    (8, "BlinkOps", "Security automation.")]),
+                     {"We raised our Series A": 0.9, "BlinkOps closes $50 million Series B": 0.9,
+                      "Ring launches a drone": 0.02})
+    assert d.admits(_row("https://www.nebulock.io/blog/series-a", "We raised our Series A", topic=TOPIC), "phrase")
+    assert d.admits(_row("https://news.example/b", "BlinkOps closes $50 million Series B"), "phrase")
+    assert not d.admits(_row("https://news.example/r", "Ring launches a drone"), "phrase")
+    assert asked[0][1]["name"] == "Nebulock" and asked[1][1]["name"] == "BlinkOps"   # the vendor question
+    assert asked[2] == "Ring launches a drone"                                        # the general one
 
 
 def test_a_vendors_own_linkedin_post_is_not_asked_here():

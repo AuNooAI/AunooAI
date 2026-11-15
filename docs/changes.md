@@ -1,3 +1,49 @@
+## 2026-11-15 (evening) — One question now decides market membership; the collection score's veto is gone and the vendor news it kept out is back (AI SOC market only)
+
+### Goal
+Oliver asked for a root cause analysis of why market data stays unreliable, then: "just use Jev for everything and fix it".
+
+### Incident: a rule added on 14 Nov kept real vendor news out, and two clean-ups removed more
+- **Root cause.** Three parts of the app each decided whether an article belongs to a market: the relevance score given at collection, the market question (`market_admission.py`, 14 Nov), and the nightly review of vendors' posts. They disagreed and nothing said which wins.
+- **The veto.** `market_admission.ingest_refused` and the first branch of `Door.admits` refused, without asking, any article collected for the market's own topic that the collection step had "rejected", and `needs_question` admitted, without asking, any such article scored 0.4 or more.
+- **What "rejected" covered** on the AI SOC market (1,774 refusals): 344 scored low, of which 319 were on tracked vendors' own sites; 240 the collection step had accepted but which read back as rejected because no pass mark was recorded on the row; 27 whose analysis had failed and were never judged; 1,163 social posts.
+- **What it kept out.** 823 vendor-tied articles were refused unasked. Asked, 349 belong: Nebulock's $25M Series A, BlinkOps's $50M Series B, Snowflake's investment in Anvilogic, SentinelOne acquiring Prompt Security, Torq's new President and COO, Conifers's SOC 2 Type II.
+- **What the clean-ups removed.** The clean-ups of 14 Nov and of earlier on 15 Nov withdrew 159 events from the AI SOC market. 341 of the 491 articles removed on 15 Nov as "refused articles written back by a nightly job" were vendor pages the collection score had rejected and the vendor-content review had read, 280 of them as signal or commentary.
+- **Statements in earlier entries that were wrong.** "Nothing of yours is being lost" (checked only 30 days of rejected news; the vendor pages were older). "151 events shown in the wrong market" on ctem (stored, but none reaches a page). "Earned mentions are inflated by refused coverage" (true of the count, but most of those refusals came from the veto).
+
+### Fix: Jev's one question decides for every article
+- **`app/services/market_admission.py`.** `Door.admits` asks every article that is not already held or refused, whatever route it came by and whatever the collection step scored it. `ingest_refused`, `needs_question` and `PLATFORM_FLOOR` are removed. New `Door.tied_vendor` finds the tracked vendor an article is tied to (own site, or named in title or summary) when the caller did not pass one, so a phrase match on a vendor's funding round gets the vendor question. Vendor LinkedIn posts keep their own Jev question and followed accounts their own review.
+- **`app/services/market_scope.py`.** `shown_sql` no longer lets the collection score hide a row the question admitted. The score still decides for rows the question has not been asked about.
+- **`scripts/market_admission_backfill.py`.** The two veto-era default passes are removed. New `--one-question` asks every article in a market's list or refusals (or takes `--answers` from a dry run) and makes both tables say what the question answered; rows the question already answered are left alone. New `--restore-from <backup>` puts back withdrawn event evidence where its article is in a market again and brings the event back.
+- **Known cases.** `tests/data/market_question_cases_soc.json` (54 cases) and `tests/data/market_question_cases_ctem2.json` (24), scored by `scripts/market_question_trial.py`. The labels are my reading of each title.
+
+### Result on the AI SOC market (bugfixing)
+- Dry run over 10,100 articles, nothing written: 49 of 50 known cases right (the miss scored 0.49 and was already held).
+- Applied: 5,440 asked; 901 refused articles admitted; 1,478 stay refused; 2,501 in the list confirmed; 560 that were in on the collection score alone moved to the refusals; 131 already asked and left alone. List 11,505 to 11,846 rows. Backup `data/backups/one_question_2026-11-15.jsonl`.
+- Events: 120 backed-up evidence rows restored on 76 events, which are live again, including the BlinkOps Series B, Snowflake and Anvilogic, Anvilogic and Databricks, Binalyze and ThreatMon, the BlinkOps customer win and SentinelOne and Prompt Security. Live events 2,616 to 2,656.
+- After: 54 of 54 known cases right against the database; no article both held and refused; six data rules hold.
+
+### Fix: connector test and duplicate text in article rows
+- `get_topic_articles` returned 48 of 50 rows for the market: the newest rows included long translated posts sent with their original text. `scripts/mcp_connector_test.py` accepts an honestly shortened list there, as for `get_social_posts`.
+- `dispatcher.compact_article_rows` drops `original_title` and `original_summary` when they equal the title and summary.
+
+### Verification
+- `scripts/market_question_trial.py`: AI SOC 54 of 54.
+- Unit tests: 51 passed across `test_market_admission`, `test_market_admission_reask`, `test_market_scope`, `test_market_post_relevance`, `test_market_corpus_excluded`, `test_mcp_response_cap`, `test_timeline_same_event`.
+- `scripts/timeline_invariants.py --days 2`: six `ok`. `scripts/mcp_connector_test.py --in-process`: 172 passed, 0 failed.
+- Not verified: an unattended scheduled run on the new code (first after the 23:08 restart); the rendered public pages; the 83 withdrawn events whose evidence was not in the restored set.
+
+### Propagation
+- **bugfixing:** live, restarted 23:08.
+- **ctem and aisecurity: not deployed.** The same dry run there would move 1,319 held articles out of ctem's global market and 548 out of aisecurity's, and the question scores 17 of 24 on the exposure management cases: it refuses Rapid7's results, a Rapid7 research award and two reports on how fast vulnerabilities are exploited. A wording that adds financial results, awards and on-subject findings scores 20 of 24 there but drops to 52 of 54 on the AI SOC cases, so it is not in use. Both sites still run the 14 Nov veto. I copied the new files there for the dry run and put the earlier files back; neither service was restarted.
+- The vendor-question wording of earlier on 15 Nov is also still not on those two sites.
+
+### Lessons
+- NEVER let a cheaper, earlier classifier veto a better one. If a second judge exists it is because the first is not trusted; ask the second.
+- NEVER verify a clean-up by whether a rule passes. Read what it removed, by vendor.
+- A wording tuned on one market's cases is not proven on another's. Each market needs its own known cases before the question decides there.
+- ALWAYS check the window of a "nothing is lost" claim against when the data was collected.
+
 ## 2026-11-15 — A nightly job was putting refused articles back into markets; vendor certifications, rebrands and in-market releases now get in
 
 ### Goal

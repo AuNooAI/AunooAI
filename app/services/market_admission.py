@@ -21,12 +21,13 @@ row. A refused one is recorded in ``bw_market_refusals`` and goes nowhere
 else. One that could not be asked (the decision model did not answer) is not
 admitted, and the next scan asks again.
 
-An article collected for the market's own topic was asked at ingest, and the
-door goes by that answer: accepted is admitted, rejected is refused. Until
-14 Nov 2026 the rejected ones were written to the market all the same (2,382
-of the AI SOC market's 13,550 rows). The page hid them, but the event
-extraction read them, which is how one Microsoft 365 outage report scored
-0.30 kept an "incident" alive on the page after eleven others were refused.
+One question decides for every article, whatever route it came by: collected
+for the market's own topic, a phrase match, a vendor's name, a page on a
+vendor's site. The relevance score the collection step gives an article for
+its topic plays no part. From 14 to 15 Nov 2026 it did: an own-topic article
+was admitted unasked on a score of 0.4 and refused unasked when the collection
+step had rejected it, which kept 349 real vendor stories out of the AI SOC
+market (see ``Door.admits``).
 
 Not asked: a vendor's own LinkedIn post (``market_post_relevance`` asks those after
 the review, with the vendor's profile in view).
@@ -168,34 +169,15 @@ def vendor_profiles(conn, market_id: int) -> Dict[int, Dict[str, str]]:
             for bid, name in rows}
 
 
+#: The engine name on refusals written before 15 Nov 2026, when an article
+#: the collection step had rejected was refused here without being asked.
 INGEST_ENGINE = "ingest_decision"
 
 
-#: The platform's relevance floor. A collection group can set a lower one,
-#: and the AI SOC market's news group sits at 0.25: in the two weeks to
-#: 14 Nov 2026, 498 of the 708 articles ingest accepted for that topic scored
-#: under 0.4, among them a Binance hack, a bank-fraud opinion piece and the
-#: Microsoft 365 outage, each at 0.30. An article accepted under a lowered
-#: floor is asked the market's own question.
-PLATFORM_FLOOR = 0.4
-
-
-def needs_question(row: Mapping[str, Any], market_topic: str) -> bool:
-    """Whether an article has to be asked before it may join the market."""
-    if (row.get("bias_source") or "") == "vendor:linkedin":
-        return False
-    if market_topic and (row.get("topic") or "") == market_topic:
-        score = row.get("alignment")
-        return isinstance(score, (int, float)) and float(score) < PLATFORM_FLOOR
-    return True
-
-
-def ingest_refused(row: Mapping[str, Any], market_topic: str) -> bool:
-    """Collected for this market and turned away by ingest's relevance check.
-    A row that does not carry the decision is not judged."""
-    return bool(market_topic and (row.get("topic") or "") == market_topic
-                and (row.get("bias_source") or "") != "vendor:linkedin"
-                and row.get("decided") is False)
+def is_vendor_linkedin_post(row: Mapping[str, Any]) -> bool:
+    """A vendor's own LinkedIn post is asked by ``market_post_relevance``,
+    after the vendor-content review, not here."""
+    return (row.get("bias_source") or "") == "vendor:linkedin"
 
 
 class Door:
@@ -214,6 +196,8 @@ class Door:
         self._ask = asker
         self._about: Optional[str] = None
         self._vendors: Optional[Dict[int, Dict[str, str]]] = None
+        self._name_terms: Optional[list] = None
+        self._domains: Optional[Dict[str, int]] = None
         self.counts = {"asked": 0, "admitted": 0, "refused": 0, "unanswered": 0,
                        "waiting": 0, "already_refused": 0}
         cfg = conn.execute(text("SELECT config FROM bw_markets WHERE id = :m"),
@@ -257,21 +241,46 @@ class Door:
             self._about = market_about(self.conn, self.market_id)
         return self._about
 
+    def tied_vendor(self, row: Mapping[str, Any]) -> Optional[int]:
+        """The tracked vendor an article is tied to, found the way the scan
+        finds it: the page is on the vendor's site, or the title or summary
+        names the vendor. ``None`` when it is tied to none."""
+        from app.services import market_corpus as mc
+
+        if self._domains is None:
+            self._domains = mc._domain_brands(self.conn, self.market_id)
+            self._name_terms = mc.vendor_name_terms(self.conn, self.market_id)
+        host = mc._host(row.get("uri") or "")
+        for domain in sorted(self._domains, key=len, reverse=True):
+            if host and (host == domain or host.endswith("." + domain)):
+                return int(self._domains[domain])
+        hits = mc._vendor_hits(
+            mc._matchable(f"{row.get('title') or ''} {row.get('summary') or ''}"), self._name_terms)
+        return int(hits[0][0]["brand_id"]) if hits else None
+
     def admits(self, row: Mapping[str, Any], entered_by: str,
                vendor: Optional[int] = None) -> bool:
         """True when the article may be written to the market. ``vendor`` is
-        the brand id of the tracked vendor the article names or whose site it
-        is on."""
+        the brand id of the tracked vendor the caller matched, if any.
+
+        One question decides, whatever route the article came by and whatever
+        relevance score the collection step gave it. Until 15 Nov 2026 an
+        article collected for the market's own topic was not asked: it was
+        admitted on a collection score of 0.4 or more and refused, unasked,
+        when the collection step had rejected it. That score knows nothing
+        about vendors ("Anvilogic & Databricks Launch AI Detection
+        Partnership" scored 0.1), its "rejected" also covered rows whose
+        analysis had failed or whose pass mark was never recorded, and it
+        refused 823 vendor-tied articles on the AI SOC market, 349 of which
+        this question admits (Nebulock's and BlinkOps's funding rounds,
+        SentinelOne acquiring Prompt Security).
+
+        The question asked is the vendor one whenever the article is tied to
+        a tracked vendor, whether or not the caller's route noticed: a phrase
+        match on a vendor's funding round used to get the general question."""
         uri = row["uri"]
         self.last = "in"
-        if self.on and ingest_refused(row, self.topic):
-            self.last = "refused"
-            if uri not in self._refused:
-                self.counts["ingest_refused"] = self.counts.get("ingest_refused", 0) + 1
-                self._refused.add(uri)
-                refuse(self.conn, self.market_id, uri, {"engine": INGEST_ENGINE}, entered_by)
-            return False
-        if not self.on or not needs_question(row, self.topic) or uri in self._held:
+        if not self.on or is_vendor_linkedin_post(row) or uri in self._held:
             return True
         if uri in self._refused:
             self.counts["already_refused"] += 1
@@ -281,6 +290,8 @@ class Door:
             self.counts["waiting"] += 1
             self.last = "later"
             return False
+        if vendor is None:
+            vendor = self.tied_vendor(row)
         self.counts["asked"] += 1
         verdict = (self._ask(row.get("title") or "", row.get("summary") or "", self.about(),
                              self.vendor(vendor))

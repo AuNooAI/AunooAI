@@ -193,7 +193,13 @@ def compact_article_rows(result: Any) -> Any:
             if isinstance(row, dict):
                 row = {k: v for k, v in row.items()
                        if k not in _INTERNAL_ROW_KEYS and v not in (None, "", [], {})
-                       and not (k == "canonical_url" and v == row.get("uri"))}
+                       and not (k == "canonical_url" and v == row.get("uri"))
+                       # The untranslated text is worth sending only when it
+                       # differs. For an English article it is a second copy
+                       # of the title and summary, and 50 such rows went over
+                       # the limit again on 15 Nov 2026.
+                       and not (k == "original_title" and v == row.get("title"))
+                       and not (k == "original_summary" and v == row.get("summary"))}
             out.append(row)
         result[key] = out
     return result

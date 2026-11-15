@@ -1,0 +1,146 @@
+[
+ {
+  "expect": "in",
+  "why": "results",
+  "uri": "https://www.zacks.com/stock/news/3023627/rapid7-rpd-q3-earnings-and-revenues-top-estimates?cid=CS-ZC-FT-fundamental_analysis|yseop_template_4-3023627",
+  "title": "Rapid7 (RPD) Q3 Earnings and Revenues Top Estimates"
+ },
+ {
+  "expect": "in",
+  "why": "results",
+  "uri": "https://www.beaumontenterprise.com/business/article/rapid7-q3-earnings-snapshot-22512957.php",
+  "title": "Rapid7: Q3 Earnings Snapshot"
+ },
+ {
+  "expect": "in",
+  "why": "launch",
+  "uri": "https://securitybrief.in/story/rapid7-launches-intelligence-platform-to-outpace-hackers",
+  "title": "Rapid7 launches intelligence platform to outpace hackers"
+ },
+ {
+  "expect": "in",
+  "why": "certification",
+  "uri": "https://www.rapid7.com/blog/post/ai-iso-iec-42001-certification-achieved",
+  "title": "Rapid7 Achieves ISO/IEC 42001 Certification for its AI Management System"
+ },
+ {
+  "expect": "in",
+  "why": "award",
+  "uri": "https://www.rapid7.com/blog/post/tr-rapid7-intelligence-wins-2026-peter-szor-award-outstanding-research",
+  "title": "Rapid7 Intelligence Wins the 2026 Péter Szőr Award for Outstanding Research"
+ },
+ {
+  "expect": "in",
+  "why": "research on subject",
+  "uri": "https://www.itsecuritynews.info/high-severity-flaws-exploited-in-three-days-as-ransomware-dominates-q3-rapid7/",
+  "title": "High-Severity Flaws Exploited in Three Days as Ransomware Dominates Q3: Rapid7"
+ },
+ {
+  "expect": "in",
+  "why": "research on subject",
+  "uri": "https://www.helpnetsecurity.com/2026/10/27/rapid7-vulnerability-exploitation-trends-q3-2026-report/",
+  "title": "71% of vulnerability exploitation starts within a week of disclosure"
+ },
+ {
+  "expect": "in",
+  "why": "people",
+  "uri": "https://salestechstar.com/scheduling-appointment-setting/tenable-appoints-industry-veteran-charlie-bell-to-board-of-directors/",
+  "title": "Tenable Appoints Industry Veteran Charlie Bell to Board of Directors"
+ },
+ {
+  "expect": "in",
+  "why": "certification",
+  "uri": "https://headless.nanitor.com/resources/blog/cybersecurity/nanitor-earns-cybersecurity-made-in-europe-label/",
+  "title": "Nanitor earns Cybersecurity Made in Europe label"
+ },
+ {
+  "expect": "in",
+  "why": "release",
+  "uri": "https://attaxion.com/blog/attaxion-launches-domain-brand-monitoring/",
+  "title": "Attaxion Now Has Domain Brand Monitoring Capabilities"
+ },
+ {
+  "expect": "in",
+  "why": "funding",
+  "uri": "https://enginsight.com/de/blog/enginsight-gewinnt-verdane-als-partner-fuer-den-ausbau-seiner-europaeischen-cybersicherheits-loesung/",
+  "title": "Enginsight gewinnt Verdane als Partner für den Ausbau seiner europäischen Cybersicherheits-Lösung"
+ },
+ {
+  "expect": "in",
+  "why": "market subject",
+  "uri": "https://www.intruder.io/blog/what-is-attack-surface-management",
+  "title": "What is attack surface management?"
+ },
+ {
+  "expect": "in",
+  "why": "market subject",
+  "uri": "https://www.cybermindr.com/blog/how-adversarial-exposure-validation-supports-ctem/",
+  "title": "How Adversarial Exposure Validation Supports CTEM"
+ },
+ {
+  "expect": "out",
+  "why": "stock noise",
+  "uri": "https://au.investing.com/news/stock-market-news/form-4-rapid7-inc-scott-m-murphy-chief-accounting-officer-for-15-october-93CH-4699588",
+  "title": "Form 4 Rapid7 Inc: Scott M. Murphy (Chief Accounting Officer) For: 15 October"
+ },
+ {
+  "expect": "out",
+  "why": "stock noise",
+  "uri": "https://www.zacks.com/stock/news/3005909/is-rapid7-rpd-stock-undervalued-right-now?cid=CS-ZC-FT-fundamental_analysis|yseop_template_2-3005909",
+  "title": "Is Rapid7 (RPD) Stock Undervalued Right Now?"
+ },
+ {
+  "expect": "out",
+  "why": "stock noise",
+  "uri": "https://www.manilatimes.net/2026/10/21/tmt-newswire/globenewswire/rapid7-reports-inducement-grants-under-nasdaq-listing-rule-5635c4/2450220",
+  "title": "Rapid7 Reports Inducement Grants under Nasdaq Listing Rule 5635(c)(4)"
+ },
+ {
+  "expect": "out",
+  "why": "stock noise",
+  "uri": "https://siliconangle.com/2026/11/04/datadog-falls-14-on-outlook-tied-to-one-customer-as-rapid7-jumps-and-fastly-slides/",
+  "title": "Cyber ups and downs: Datadog falls 14% on outlook tied to one customer as Rapid7 jumps and Fastly slides"
+ },
+ {
+  "expect": "out",
+  "why": "unrelated",
+  "uri": "https://www.group-ib.com/blog/apt41-world-tour-2021/",
+  "title": "APT41 World Tour 2021 on a tight schedule"
+ },
+ {
+  "expect": "out",
+  "why": "other line",
+  "uri": "https://www.dynatrace.com/news/blog/oneagent-release-notes-version-1-347/",
+  "title": "OneAgent release notes version 1.347"
+ },
+ {
+  "expect": "out",
+  "why": "unrelated",
+  "uri": "https://www.silobreaker.com/blog/intelligence-programs-tradecraft/geopolitical-forecasting-in-the-age-of-ai/",
+  "title": "Geopolitical forecasting in the age of AI: The Old Rules of Seeing Ahead"
+ },
+ {
+  "expect": "out",
+  "why": "jobs",
+  "uri": "https://bsky.app/profile/careerowl.bsky.social/post/3n2bjzb4jhc2q",
+  "title": "@careerowl.bsky.social: now hiring: vulnerability management associate · london careerowl.in/jobs/6af7053252f49aea408fc7d6/vulnerability-management-associate"
+ },
+ {
+  "expect": "out",
+  "why": "unrelated",
+  "uri": "https://bsky.app/profile/pullrepo.bsky.social/post/3mytwfr4czm2t",
+  "title": "@pullrepo.bsky.social: 🚀 Fastest-growing AI projects today: 1"
+ },
+ {
+  "expect": "out",
+  "why": "consumer",
+  "uri": "https://www.techradar.com/pro/netgear-reveals-new-dark-web-monitoring-tool-which-will-tell-you-if-your-personal-data-turns-up-online",
+  "title": "Netgear reveals new dark web monitoring tool which will tell you if your personal data turns up online"
+ },
+ {
+  "expect": "out",
+  "why": "event photos",
+  "uri": "https://www.itnews.com.au/gallery/in-pictures-preemptive-security-rapid7-melbourne-roundtable-629766",
+  "title": "In Pictures: Preemptive Security Rapid7 Melbourne roundtable"
+ }
+]
