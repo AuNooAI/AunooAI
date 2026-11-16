@@ -218,15 +218,13 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date,
     brief = mp.build_brief(conn, market, days=max(
         1, (datetime.now(timezone.utc).date() - start).days))
 
-    hiring = [dict(r) for r in conn.execute(text("""
-        SELECT b.display_name AS vendor, COUNT(DISTINCT s.provider_item_id) AS openings
-        FROM bw_vendor_snapshots s
-        JOIN bw_market_brands mb ON mb.brand_id = s.brand_id
-                                 AND mb.market_id = :m AND mb.role <> 'excluded'
-        JOIN bw_brands b ON b.id = s.brand_id
-        WHERE s.snapshot_type = 'job_posting'
-        GROUP BY 1 ORDER BY 2 DESC
-    """), {"m": market_id}).mappings().all()]
+    # The listings open now, from the count the market page and the weekly
+    # post use (market_analysis.hiring). Until 16 Nov 2026 this counted every
+    # job listing ever collected for a vendor, and the briefing for 9 Nov
+    # gave 7AI 109 "available job listings" in the week the post said 46.
+    from app.services import market_analysis
+    hiring = [{"vendor": v["vendor"], "openings": v["openings"]}
+              for v in (market_analysis.hiring(conn, market_id).get("by_vendor") or [])]
 
     entrants = [dict(r) for r in conn.execute(text("""
         SELECT b.display_name AS vendor,

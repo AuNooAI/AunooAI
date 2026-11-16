@@ -398,11 +398,15 @@ def test_coverage_is_not_listed_twice_and_is_ordered_in_sql(monkeypatch):
             return _R([])
         def rollback(self): pass
 
+    from app.services import market_analysis
+    monkeypatch.setattr(market_analysis, "hiring", lambda *a, **k: {"by_vendor": [{"vendor": "7AI", "openings": 46, "sales": 3}]})
     monkeypatch.setattr(market_publish, "build_brief", lambda *a, **k: {})
     monkeypatch.setattr(market_scope, "shown_sql", lambda: "TRUE")
     monkeypatch.setattr(mb, "_seeding_excluded", lambda *a, **k: 0)
     facts = mb.build_facts(_C(), {"id": 2, "name": "AI in the SOC"}, date(2026, 11, 9), date(2026, 11, 15), cap=None)
     assert [c["uri"] for c in facts["coverage"]] == ["x"] and facts["coverage_total"] == 1
+    # open roles are the count the market page and the weekly post give
+    assert facts["hiring"] == [{"vendor": "7AI", "openings": 46}]
     coverage_sql = next(s for s in seen if "is_social" in s)
     assert "ORDER BY x.is_social, x.publication_date DESC NULLS LAST" in coverage_sql
     assert "COALESCE(ma.review_verdict, '') <> 'noise'" in coverage_sql
