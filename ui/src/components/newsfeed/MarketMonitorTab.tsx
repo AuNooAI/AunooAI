@@ -238,6 +238,21 @@ const VERDICT_TONE: Record<string, string> = {
   noise: 'bg-slate-50 text-slate-400 border-slate-200 dark:bg-gray-700 dark:text-gray-500 dark:border-gray-700',
 };
 
+/** A review task's text with any web address in it made into a link. The
+ *  task for a narrowly refused vendor article carries the article's URL, and
+ *  nobody can judge the article without opening it. */
+function LinkedText({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s"<>]+)/g);
+  return (
+    <>
+      {parts.map((part, i) => /^https?:\/\//.test(part) ? (
+        <a key={i} href={part} target="_blank" rel="noopener noreferrer"
+          className="text-blue-600 hover:underline dark:text-blue-400">{part}</a>
+      ) : <span key={i}>{part}</span>)}
+    </>
+  );
+}
+
 const SEVERITY_TONE: Record<string, string> = {
   high: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800',
   medium: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:border-amber-800',
@@ -3705,7 +3720,9 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
                       {t.severity}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm text-slate-800 dark:text-gray-100">{t.message}</div>
+                      <div className="text-sm text-slate-800 dark:text-gray-100 break-words">
+                        <LinkedText text={t.message} />
+                      </div>
                       <div className="text-xs text-slate-500 mt-1 dark:text-gray-400">
                         {t.brand_id ? (
                           <button onClick={() => openVendorPage(t.brand_id!)}

@@ -98,8 +98,15 @@ In the queue, **Accept** puts the article in the market (`market_review.close_ta
 `market_admission.admit_by_operator`, which writes the row with engine `operator` and removes the
 refusal) and **Dismiss** leaves it out. A dismissed task is not reopened, and
 `market_admission_backfill.py --one-question` no longer asks a person's verdict again. There is no
-UI change: the task's text carries the vendor, the title and the URL, and the two existing buttons
+new screen: the task's text carries the vendor, the title and the URL, and the two existing buttons
 do the work. The Accept button's hover text still describes the older kinds of task.
+
+A web address in a task's text is a link that opens in a new tab (`LinkedText` in
+`ui/src/components/newsfeed/MarketMonitorTab.tsx`). bugfixing and ctem run one UI build, made
+from the bugfixing working tree, and got the new build of it. aisecurity runs a different build:
+its own `ui/src` plus the three Market Monitor files from `7d7bf15e`, which reproduced all 67 of
+its asset files. The link was added on top of that, and aisecurity's `ui/src` now holds those
+files. Old UI copies: `/home/orochford/tenants/<site>-ui-bak-reviewlink-20261116/`.
 
 First fill, from refusals of articles published in the last 30 days
 (`flag_refused_near_misses`): 42 tasks on the AI SOC market, 23 and 48 on the two exposure
