@@ -132,7 +132,7 @@ def apply_fix(conn, market_id: int, task_id: int, *, value: Any,
 
 def close_task(conn, market_id: int, task_id: int, *, outcome: str,
                note: str = "") -> Dict[str, Any]:
-    """Accept or dismiss a task without changing any data.
+    """Accept or dismiss a task. For every kind but one this changes no data.
 
     ``accepted`` is for a question with no answer — a company founded in 2026
     cannot have a year-on-year growth figure, and no correction will make one
@@ -141,6 +141,17 @@ def close_task(conn, market_id: int, task_id: int, *, outcome: str,
     """
     if outcome not in ("accepted", "dismissed"):
         raise ValueError(f"outcome must be accepted or dismissed, got {outcome}")
+    # One kind of task does change data: a vendor article the market question
+    # refused just under its pass mark. Accepting it is the person overruling
+    # the refusal, so the article joins the market.
+    from app.services import market_admission
+    task = conn.execute(text("""SELECT kind, source_ref FROM bw_review_tasks
+                                 WHERE id = :i AND market_id = :m"""),
+                        {"i": task_id, "m": market_id}).mappings().first()
+    if task and task["kind"] == market_admission.NEAR_MISS_KIND and outcome == "accepted":
+        ref = task["source_ref"] if isinstance(task["source_ref"], dict) else json.loads(task["source_ref"] or "{}")
+        if ref.get("article_uri"):
+            market_admission.admit_by_operator(conn, market_id, ref["article_uri"])
     updated = conn.execute(text("""
         UPDATE bw_review_tasks
         SET status = 'resolved', outcome = :o,

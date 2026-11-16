@@ -84,6 +84,32 @@ market 1: 91 asked, 1 admitted. aisecurity: 17 asked, none. bugfixing: 2 asked, 
 ctem are live again, the Dynatrace dashboard launch among them. The six data rules are 0 on ctem
 after it. Backup: `data/backups/reask_acquired_2026-11-16.jsonl` on ctem.
 
+### Narrowly refused vendor news goes to the review queue
+The question's score moves by a few hundredths between runs, so a vendor article refused at 0.47
+is not a firm no. Oliver asked for these to go to a person.
+
+`market_admission.Door.admits` now writes a task to the market's existing review queue (Market
+Monitor > Needs review, table `bw_review_tasks`, kind `market_near_miss`) when it refuses an article
+that is tied to a tracked vendor with a score from 0.40 up to the 0.50 pass mark
+(`NEAR_MISS_MIN`). Articles tied to no vendor are not queued: on the AI security market 645 recent
+refusals sit in that band and 22 of them name a vendor.
+
+In the queue, **Accept** puts the article in the market (`market_review.close_task` calls
+`market_admission.admit_by_operator`, which writes the row with engine `operator` and removes the
+refusal) and **Dismiss** leaves it out. A dismissed task is not reopened, and
+`market_admission_backfill.py --one-question` no longer asks a person's verdict again. There is no
+UI change: the task's text carries the vendor, the title and the URL, and the two existing buttons
+do the work. The Accept button's hover text still describes the older kinds of task.
+
+First fill, from refusals of articles published in the last 30 days
+(`flag_refused_near_misses`): 42 tasks on the AI SOC market, 23 and 48 on the two exposure
+management markets, 22 on Securing AI. The accept path was run against one task on each market
+inside a transaction and rolled back. A first run without the date limit queued 509 tasks; the
+374 for older articles were deleted the same minute.
+
+Not done: accepting a task does not rebuild events from the article; the nightly event extraction
+picks it up like any other new article in the market.
+
 ### Verification
 - Unit tests: 31 pass on ctem, 19 on aisecurity (it has no `test_market_scope.py` or connector cap test).
 - `scripts/timeline_invariants.py`: all six rules 0 on both sites after the apply.

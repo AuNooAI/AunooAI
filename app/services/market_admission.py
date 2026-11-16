@@ -50,6 +50,21 @@ logger = logging.getLogger(__name__)
 
 ENGINE = "jev_market_door"
 
+#: A refusal this close to the pass mark, of an article tied to a tracked
+#: vendor, is put in the market's review queue (Market Monitor > Needs review)
+#: for a person to overrule. The model's score moves by a few hundredths
+#: between runs, so an answer of 0.47 is not a firm no: Dynatrace's "Surface
+#: vulnerabilities in your AI services" scored 0.44 to 0.48 on 16 Nov 2026.
+#: Only vendor news is queued, because that is what the market sells; on the
+#: same day 1,082 of 15,577 answers on the AI security market sat within 0.05
+#: of the pass mark and nearly all were social posts naming no vendor.
+NEAR_MISS_MIN = 0.40
+NEAR_MISS_KIND = "market_near_miss"
+
+#: The engine on a verdict a person gave from the review queue. Nothing asks
+#: such an article again.
+OPERATOR_ENGINE = "operator"
+
 #: Articles asked per scan. A first scan over an old corpus works through its
 #: backlog over a few runs; a normal day has a few dozen new matches.
 ASK_LIMIT = 400
@@ -355,6 +370,9 @@ class Door:
         self.last = "refused"
         self._refused.add(uri)
         refuse(self.conn, self.market_id, uri, verdict, entered_by)
+        if vendor is not None:
+            flag_near_miss(self.conn, self.market_id, uri, row.get("title") or "",
+                           vendor, self.vendor(vendor)["name"], verdict.get("score"))
         return False
 
     def stamp(self, uri: str) -> None:
@@ -378,3 +396,92 @@ def refuse(conn, market_id: int, uri: str, verdict: Mapping[str, Any], entered_b
     """), {"m": market_id, "uri": uri, "score": verdict.get("score"),
            "thr": verdict.get("threshold"), "engine": verdict.get("engine") or ENGINE,
            "model": verdict.get("model"), "by": entered_by})
+
+
+def is_near_miss(score: Any) -> bool:
+    try:
+        return NEAR_MISS_MIN <= float(score) < 0.5
+    except (TypeError, ValueError):
+        return False
+
+
+def flag_near_miss(conn, market_id: int, uri: str, title: str, brand_id: Optional[int],
+                   vendor_name: str, score: Any) -> bool:
+    """Queue a narrowly refused vendor article for a person. True when a task
+    was written. The task's text does not carry the score, so asking the same
+    article again does not queue it twice, and a task a person has dismissed
+    is not reopened."""
+    if brand_id is None or not is_near_miss(score):
+        return False
+    message = (f'Refused just under the pass mark, tied to {vendor_name}: "{" ".join(title.split())[:160]}" '
+               f'{uri} · Accept puts it in the market; Dismiss keeps it out.')
+    done = conn.execute(text("""
+        INSERT INTO bw_review_tasks (market_id, brand_id, kind, severity, message, source_ref)
+        VALUES (:m, :b, :k, 'low', :msg, CAST(:ref AS JSONB))
+        ON CONFLICT DO NOTHING
+    """), {"m": int(market_id), "b": int(brand_id), "k": NEAR_MISS_KIND, "msg": message,
+           "ref": json.dumps({"article_uri": uri, "score": round(float(score), 3)})}).rowcount
+    return bool(done)
+
+
+def flag_refused_near_misses(conn, market_id: int, topic: str, *, days: int = 30) -> Dict[str, int]:
+    """Queue the near misses among the refusals the market already has, for
+    articles published in the last ``days`` days. Without the date limit the
+    first run on 16 Nov 2026 would have queued 509 tasks across four markets,
+    most of them vendor blog posts years old that no news page shows."""
+    gate = Door(conn, market_id, topic)
+    rows = conn.execute(text("""
+        SELECT a.uri, a.title, a.summary, rf.score
+          FROM bw_market_refusals rf JOIN articles a ON a.uri = rf.article_uri
+         WHERE rf.market_id = :m AND rf.engine = :e AND rf.score >= :lo AND rf.score < 0.5
+           AND COALESCE(a.bias_source, '') <> 'vendor:linkedin'
+           AND LEFT(a.publication_date::text, 10) >= TO_CHAR(NOW() - make_interval(days => :days), 'YYYY-MM-DD')
+    """), {"m": int(market_id), "e": ENGINE, "lo": NEAR_MISS_MIN, "days": int(days)}).mappings().all()
+    counts = {"near the pass mark": len(rows), "tied to a vendor": 0, "queued": 0}
+    for r in rows:
+        brand_id = gate.tied_vendor(dict(r))
+        if brand_id is None:
+            continue
+        counts["tied to a vendor"] += 1
+        counts["queued"] += flag_near_miss(conn, market_id, r["uri"], r["title"] or "", brand_id,
+                                           gate.vendor(brand_id)["name"], r["score"])
+    conn.commit()
+    return counts
+
+
+def admit_by_operator(conn, market_id: int, uri: str) -> bool:
+    """A person overruled a refusal from the review queue: the article joins
+    the market's list with their verdict on its row and the refusal goes.
+    False when the market has no such refusal (already admitted, say)."""
+    from app.services import market_corpus as mc
+
+    old = conn.execute(text("""
+        SELECT rf.score, rf.entered_by, a.title, a.summary, a.topic
+          FROM bw_market_refusals rf JOIN articles a ON a.uri = rf.article_uri
+         WHERE rf.market_id = :m AND rf.article_uri = :u"""),
+        {"m": int(market_id), "u": uri}).mappings().first()
+    if old is None:
+        return False
+    topic = conn.execute(text("""SELECT COALESCE(config->'collection'->>'topic_name', 'Market Monitoring ' || name)
+                                   FROM bw_markets WHERE id = :m"""), {"m": int(market_id)}).scalar() or ""
+    by_name = old["entered_by"] == "vendor_name"
+    verdict = {"accepted": True, "score": old["score"], "threshold": 0.5, "engine": OPERATOR_ENGINE,
+               "topic": topic, "entered_by": old["entered_by"],
+               "read_at": datetime.now(timezone.utc).isoformat()}
+    conn.execute(text("""
+        INSERT INTO bw_market_articles
+            (market_id, article_uri, matched_terms, title_terms, body_terms, score, method, origin)
+        VALUES (:m, :uri, '{}', 1, 0, :score, :method, :origin)
+        ON CONFLICT (market_id, article_uri) DO NOTHING"""),
+        {"m": int(market_id), "uri": uri, "score": mc.TITLE_WEIGHT,
+         "method": mc.NAME_MATCH_CORPUS_METHOD if by_name else
+                   (mc.OWNED_DOMAIN_METHOD if old["entered_by"] in ("owned_page", "owned_domain") else "term_match"),
+         "origin": "collected" if (topic and old["topic"] == topic) else "corpus"})
+    conn.execute(text("""UPDATE bw_market_articles
+                            SET review_check = COALESCE(review_check, '{}'::jsonb)
+                                || jsonb_build_object('relevance', CAST(:v AS JSONB))
+                          WHERE market_id = :m AND article_uri = :uri"""),
+                 {"m": int(market_id), "uri": uri, "v": json.dumps(verdict, default=str)})
+    conn.execute(text("DELETE FROM bw_market_refusals WHERE market_id = :m AND article_uri = :uri"),
+                 {"m": int(market_id), "uri": uri})
+    return True

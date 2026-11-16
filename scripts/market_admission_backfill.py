@@ -269,7 +269,7 @@ def one_question(conn, market_id, topic, *, answers=None, apply=False, backup=No
         return None, "phrase", False
 
     # Held rows the question has already answered are not asked again.
-    todo = [r for r in rows if not (r["state"] == "held" and r["asked_by"] == door.ENGINE)]
+    todo = [r for r in rows if not (r["state"] == "held" and r["asked_by"] in (door.ENGINE, door.OPERATOR_ENGINE))]
 
     def answer(r):
         if r["uri"] in known:

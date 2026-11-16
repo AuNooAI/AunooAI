@@ -7,6 +7,7 @@ TOPIC = "Market Monitoring SOC Automation"
 
 
 class _Result:
+    rowcount = 1
     def __init__(self, rows=(), scalar=None): self._rows, self._scalar = list(rows), scalar
     def fetchall(self): return self._rows
     def scalar(self): return self._scalar
@@ -193,3 +194,32 @@ def test_line_and_owner_reach_the_model(monkeypatch):
              {"name": "Runecast", "about": "x", "line": "CAASM", "owner": "Dynatrace"})
     assert seen["state"]["vendor"] == {"name": "Runecast", "about": "x", "line": "CAASM", "owner": "Dynatrace"}
     assert "vendor.owner" in seen["questions"]["on_market"]["instructions"]
+
+
+def _tasks(conn):
+    return [p for sql, p in conn.writes if "INSERT INTO bw_review_tasks" in sql]
+
+
+def test_a_vendor_article_refused_just_under_the_pass_mark_goes_to_the_review_queue():
+    conn = _Conn(vendors=[(46, "Runecast", "CNAPP.", "CAASM", "Dynatrace")])
+    d, _ = _door(conn, {"Surface vulnerabilities in your AI services": 0.46})
+    row = {"uri": "https://x/1", "title": "Surface vulnerabilities in your AI services", "summary": ""}
+    assert not d.admits(row, "owned_page", vendor=46)
+    (task,) = _tasks(conn)
+    assert task["k"] == door.NEAR_MISS_KIND and task["b"] == 46 and task["m"] == 2
+    assert "Runecast" in task["msg"] and "https://x/1" in task["msg"]
+    assert "0.46" not in task["msg"]          # the score would defeat the queue's own duplicate check
+
+
+def test_a_firm_refusal_and_a_refusal_with_no_vendor_are_not_queued():
+    conn = _Conn(vendors=[(46, "Runecast", "CNAPP.", "CAASM", "Dynatrace")])
+    d, _ = _door(conn, {"OneAgent release notes": 0.05, "A post that names nobody": 0.47})
+    assert not d.admits({"uri": "https://x/2", "title": "OneAgent release notes", "summary": ""},
+                        "owned_page", vendor=46)
+    assert not d.admits({"uri": "https://y/3", "title": "A post that names nobody", "summary": ""}, "phrase")
+    assert _tasks(conn) == []
+
+
+def test_near_miss_band():
+    assert door.is_near_miss(0.40) and door.is_near_miss(0.499)
+    assert not door.is_near_miss(0.39) and not door.is_near_miss(0.5) and not door.is_near_miss(None)
