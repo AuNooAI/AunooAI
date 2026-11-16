@@ -416,3 +416,10 @@ def test_coverage_is_not_listed_twice_and_is_ordered_in_sql(monkeypatch):
     # a social post the review has not judged a fact is not briefing coverage
     assert "WHERE (:unread_social OR NOT x.is_social OR x.verdict = 'signal')" in coverage_sql
     assert params_seen[-1]["unread_social"] is True
+
+
+def test_a_post_that_names_no_tracked_vendor_is_not_sent_to_the_writer():
+    vendors = {"COGNNA", "Torq"}
+    assert mwp.names_a_vendor(_item("a", "We launched", "Torq"), {}, vendors)
+    assert mwp.names_a_vendor(_item("x", "Saudi company gets investment"), {"summary": "COGNNA received an investment"}, vendors)
+    assert not mwp.names_a_vendor(_item("y", "Bay raised $37 million to watch AI agents"), {"summary": "An Israeli startup"}, vendors)

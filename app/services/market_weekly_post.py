@@ -261,6 +261,13 @@ def same_development_probability(a: Dict[str, str], b: Dict[str, str]) -> Option
         return None
 
 
+def names_a_vendor(item: Dict[str, Any], extra: Dict[str, Any], vendors: set) -> bool:
+    """A post the weekly post can use: the vendor's own, or one whose title
+    or text names a tracked vendor."""
+    return bool(item.get("vendor")
+                or _named_loosely(f"{item.get('title') or ''} {extra.get('summary') or ''}", vendors))
+
+
 def _event_ids(conn, uris: List[str]) -> Dict[str, int]:
     """Per uri, the live vendor event that cites it: the event layer has
     already decided those posts are one development."""
@@ -1049,6 +1056,12 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     span = mc._span(week_start)
     # The whole week, uncapped: copies are folded into developments first and
     # the bound is applied to developments (MAX_DEVELOPMENTS), not to posts.
+    # Unread social posts are kept here (the briefing leaves them out): some
+    # news reaches us only that way, COGNNA's investment from Wa'ed Ventures
+    # in the week of 9 Nov for one. What is cut instead is every post that
+    # names no tracked vendor, below: a sentence written from one is refused
+    # by _vendor_check anyway, and the Securing AI market had 1,235 posts
+    # that week, most of them such.
     facts = mb.build_facts(conn, market, week_start, end, cap=None, unread_social=True)
     incumbents = _incumbents(conn, market["id"])
     vendors = _vendor_names(conn, market["id"])
@@ -1068,6 +1081,7 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     from app.model_tiers import default_model
     model = POST_MODEL or default_model("standard")
     items = facts["announcements"] + facts["coverage"]
+    items = [it for it in items if names_a_vendor(it, extras.get(it["uri"]) or {}, vendors)]
     event_ids = _event_ids(conn, [it["uri"] for it in items])
     conn.commit()
     bullets: List[Dict[str, Any]] = []
