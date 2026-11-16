@@ -3748,7 +3748,9 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
                         await closeReviewTask(marketId, t.id, 'accepted');
                         reload();
                       }}
-                        title="The question has no answer; stop asking it."
+                        title={t.kind === 'market_near_miss'
+                          ? 'This article belongs in the market. Add it.'
+                          : 'The question has no answer; stop asking it.'}
                         className="text-xs px-2 py-1 border rounded hover:bg-slate-50 dark:hover:bg-gray-700">
                         Accept
                       </button>
@@ -3757,7 +3759,9 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
                         await closeReviewTask(marketId, t.id, 'dismissed');
                         reload();
                       }}
-                        title="The flag was wrong."
+                        title={t.kind === 'market_near_miss'
+                          ? 'The article does not belong in the market. Leave it out.'
+                          : 'The flag was wrong.'}
                         className="text-xs px-2 py-1 border rounded hover:bg-slate-50 dark:hover:bg-gray-700">
                         Dismiss
                       </button>
