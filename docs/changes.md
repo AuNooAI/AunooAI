@@ -1,3 +1,60 @@
+## 2026-11-16 — Weekly LinkedIn post: one item per development, one sentence each, and a review before it is mailed
+
+### Goal
+The post for the week of 9 Nov came out at 586 words, against about 200 a month earlier. It stated
+Daylight Security's $80 million round three times, Bricklayer AI's access-control launch twice and the
+Binalyze and Brandefense partnership twice, and most items carried a second sentence of detail.
+
+### Cause
+- **The writer was asked about each post on its own.** `compose()` sent every vendor post and article
+  to the model separately, 15 to a call, so no call could see that one piece of news had arrived as
+  several posts. Daylight's round was 14 articles that week: the vendor's post, a news article, a
+  second celebration post and social echoes. The event layer had already joined some of them into one
+  event; the post did not read that.
+- **The same article was sent twice.** 13 of the week's 159 items were in both input lists.
+- **The duplicate check could not match a short account with a long one.** It compared the share of
+  all words in two sentences (0.3), which a 9-word and a 35-word account of one fact never reach.
+- **Each item could run to two sentences and a bullet held three items** (commit `9020112a`, 9 Nov).
+- **More copies arrived this week.** The 15 Nov market change let 659 social posts into the SOC
+  market's list that the collection score had hidden, many of them echoes of vendor news.
+
+### Fix: `app/services/market_weekly_post.py`
+The post now follows `docs/AI_DESIGN_PATTERNS.md` 4.4 (remove copies before the model) and 6.9
+(reviewer gate with a bounded repair).
+
+1. **Developments, not posts** (`group_developments`). A post is listed once. Posts the event layer
+   cites for one event are one development. For the rest, code picks pairs that name the same tracked
+   vendor and the decision model (Jev) answers whether they report the same development
+   (`same_development_probability`, pass mark 0.6). Two groups join only when every post in one matches
+   every post in the other, so a recap post cannot chain two launches together. No answer leaves posts
+   apart. The writer gets one block per development, with the other posts listed under it.
+2. **One sentence per development, two per bullet.** The writer is asked for 25 words; code allows 30.
+3. **Code checks** (`assemble`, `_same_development`): two units for one vendor and kind are one
+   development when the shorter one's words are mostly in the longer one, when both give the same
+   funding amount, or when both name the same partner.
+4. **Review** (`review_and_repair`, `preflight`, `judge_findings`): code looks for one vendor's
+   development under two kinds and for over-long sentences; a model reads the post for repeats, padding
+   and unclear sentences and must quote the post word for word, or the finding is dropped. Code removes
+   a repeat. The writer rewrites a flagged sentence once, and the rewrite is used only if it is one
+   sentence, no longer than the old one, starts with the vendor, names no vendor or amount its source
+   does not, and keeps "says" on a vendor's own claim. Two rounds at most. A sentence still over 30
+   words is taken out. A possible repeat the review could not settle is named in the editors' mail.
+
+Settings: `MARKET_WEEKLY_POST_JUDGE_MODEL` (empty: the writer's model).
+
+### Verification
+- `pytest tests/test_market_weekly_post.py`: 27 passed (10 new).
+- Week of 9 Nov on the SOC market, real data: 159 items, 146 distinct, 115 developments; 175 pairs put
+  to the decision model in 5 seconds, 21 joined. Daylight's round is one development of six posts.
+- The post written from it: 338 words, nine developments, each one sentence of 21 to 30 words, none
+  repeated. Stored as post 17; the 586-word version is in
+  `data/backups/weekly_post_17_2026-11-16.json`. Not mailed again.
+- Known weak case: Kai Security's recap post of two launches still groups with one of each. The code
+  check after the writer caught the resulting repeat.
+
+### Propagation
+bugfixing, ctem and aisecurity: file copied and services restarted (see the commit).
+
 ## 2026-11-15 (evening) — One question now decides market membership; the collection score's veto is gone and the vendor news it kept out is back (AI SOC market only)
 
 ### Goal

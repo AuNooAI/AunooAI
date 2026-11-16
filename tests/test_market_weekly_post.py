@@ -1,6 +1,8 @@
 """The weekly LinkedIn post: parsing the model's bullets, and the lines the
 code writes itself."""
 
+import asyncio
+import json
 from datetime import date
 
 from app.services import market_weekly_post as mwp
@@ -181,3 +183,181 @@ def test_parse_drops_a_sentence_naming_no_vendor():
     bullets, _ = mwp.parse(content, index, vendors)
     assert bullets[0]["text"] == "TENEX.AI is partnering with Spire Solutions. Qevlar raised a round."
     assert [s["id"] for s in bullets[0]["sources"]] == ["A39", "A5"]
+
+
+def _assembled(units):
+    vendors = {v for _, v, _, _ in units}
+    kept = [{"sentence": s, "confidence": c, "kind": k,
+             "item": {"vendor": v, "cite_id": f"A{i}", "title": s, "uri": f"u{i}"}}
+            for i, (k, v, c, s) in enumerate(units)]
+    index = {f"A{i}": {"uri": f"u{i}", "title": u[3], "vendor": u[1]} for i, u in enumerate(units)}
+    return mwp.assemble(kept, index, vendors)
+
+
+def test_a_development_is_one_sentence():
+    # 16 Nov 2026: the post ran to 586 words on second sentences like this one.
+    bullets, _ = _assembled([("launch", "7AI", 0.9,
+        "7AI launched PLAID ELITE: Incident Response, a retainer-based team of human responders. "
+        "Any organisation can call it during an incident, whether or not it uses 7AI's platform.")])
+    assert bullets[0]["text"] == ("7AI launched PLAID ELITE: Incident Response, a retainer-based "
+                                  "team of human responders.")
+
+
+def test_a_short_and_a_long_account_of_one_fact_are_one_development():
+    bullets, dropped = _assembled([
+        ("launch", "Bricklayer AI", 0.9, "Bricklayer AI launched custom role-based access control, "
+         "so administrators build roles from exact permissions."),
+        ("launch", "Bricklayer AI", 0.8, "Bricklayer AI launched custom role-based access control on its AI agent platform."),
+        ("funding", "Daylight Security", 0.95, "Daylight Security raised an $80 million Series B led by Goldman Sachs."),
+        ("funding", "Daylight Security", 0.9, "Daylight Security, a managed detection startup, raised $80 million."),
+        ("funding", "Daylight Security", 0.8, "Daylight Security raised an $80M Series B round."),
+        ("partnership", "Binalyze", 0.9, "Binalyze, a forensics vendor, partnered with threat intelligence firm Brandefense."),
+        ("partnership", "Binalyze", 0.8, "Binalyze partnered with Brandefense to feed outside signals into its evidence."),
+    ])
+    text_ = " ".join(b["text"] for b in bullets)
+    assert text_.count("Bricklayer") == 1 and text_.count("Daylight") == 1 and text_.count("Brandefense") == 1
+    assert len(dropped) == 4 and all("same development" in d["reason"] for d in dropped)
+
+
+def test_two_integrations_of_one_vendor_stay_two_developments():
+    bullets, dropped = _assembled([
+        ("partnership", "Wirespeed", 0.9, "Wirespeed integrated Upwind Security, feeding Upwind's cloud detections into its platform."),
+        ("partnership", "Wirespeed", 0.85, "Wirespeed added four integrations that watch the admin consoles of OpenAI, Anthropic and Gemini."),
+    ])
+    assert "Upwind" in bullets[0]["text"] and "OpenAI" in bullets[0]["text"] and not dropped
+
+
+def test_a_bullet_holds_two_developments():
+    bullets, dropped = _assembled([("analyst", v, c, f"{v} says Frost & Sullivan named it in the Frost Radar {n}.")
+                                   for v, c, n in (("Swimlane", 0.9, "one"), ("Sekoia", 0.8, "two"), ("Imperum", 0.7, "three"))])
+    assert "Swimlane" in bullets[0]["text"] and "Sekoia" in bullets[0]["text"] and "Imperum" not in bullets[0]["text"]
+    assert dropped[0]["reason"] == "bullet already has 2 developments"
+
+
+def _item(uri, title, vendor=None):
+    return {"uri": uri, "title": title, "vendor": vendor, "cite_id": uri}
+
+
+def test_posts_on_one_development_reach_the_writer_as_one():
+    items = [_item("li", "Daylight Security: $80M in new funding.", "Daylight Security"),
+             _item("news", "Startup Daylight Security raises $80M on 40-fold revenue growth"),
+             _item("news", "Startup Daylight Security raises $80M on 40-fold revenue growth", "Daylight Security"),
+             _item("x", "Goldman Sachs leads $80 million Series B for Daylight Security"),
+             _item("role", "Daylight Security is hiring a detection engineer", "Daylight Security"),
+             _item("other", "Torq launches Retrospect", "Torq")]
+    extras = {"news": {"summary": "A long account of the round. " * 20}}
+    asked = []
+
+    def judge(a, b):
+        asked.append((a["title"], b["title"]))
+        return 0.1 if "hiring" in a["title"] + b["title"] else 0.9
+    groups, stats = mwp.group_developments(items, extras, {"Daylight Security", "Torq"},
+                                           event_ids={"li": 7, "news": 7}, judge=judge)
+    by_lead = {g["lead"]["uri"]: sorted(o["uri"] for o in g["others"]) for g in groups}
+    # The same article listed twice is one post; the pair the event layer
+    # already joined is not asked about; the fullest account leads; another
+    # development and another vendor stay apart.
+    assert by_lead == {"news": ["li", "x"], "role": [], "other": []}
+    assert stats["listed_once"] == 5 and not any("Torq" in a + b for a, b in asked)
+    assert not any("$80M in new funding" in a + b and "40-fold" in a + b for a, b in asked)
+
+
+def test_a_recap_post_does_not_chain_two_launches_into_one():
+    items = [_item("labs", "Kai: Today we are launching Kai Labs", "Kai Security"),
+             _item("easm", "Kai: the platform now reaches the external attack surface", "Kai Security"),
+             _item("recap", "Kai: two major launches AND golf", "Kai Security")]
+
+    def judge(a, b):
+        return 0.9 if "recap" in (a["text"] + b["text"]) else 0.1
+    extras = {"recap": {"summary": "recap of the week"}, "labs": {"summary": "labs"}, "easm": {"summary": "easm"}}
+    groups, _ = mwp.group_developments(items, extras, {"Kai Security"}, judge=judge)
+    assert sorted(len(g["others"]) for g in groups) == [0, 1]
+
+
+def test_no_answer_from_the_decision_model_leaves_posts_apart():
+    items = [_item("a", "Sekoia launches X", "Sekoia"), _item("b", "Sekoia ships X", "Sekoia")]
+    groups, stats = mwp.group_developments(items, {}, {"Sekoia"}, judge=lambda a, b: None)
+    assert len(groups) == 2 and stats["unanswered"] == 1
+
+
+def test_the_writer_is_shown_the_other_posts_on_a_development():
+    block = mwp._post_block(1, _item("li", "Daylight Security: $80M in new funding.", "Daylight Security"),
+                            {"summary": "We raised."}, set(),
+                            [(_item("x", "Goldman Sachs leads $80 million Series B"), {"summary": "Led by Goldman."})])
+    assert "also reported by 1 other post(s)" in block
+    assert "Goldman Sachs leads $80 million Series B | Led by Goldman." in block
+
+
+def _post(units):
+    return [mwp._bullet(1, [{"text": t, "vendor": v, "confidence": c, "body": t,
+                             "sources": [{"id": "A1", "title": t, "uri": "u"}], "uri": "u"} for v, c, t in units])]
+
+
+def _review(bullets, replies):
+    calls = []
+
+    async def call(system, user, label):
+        calls.append(label)
+        return replies.pop(0) if replies else '{"findings": []}'
+    return asyncio.run(mwp.review_and_repair(bullets, {"7AI", "Torq"}, call)) + (calls,)
+
+
+def test_review_removes_a_repeat_the_reviewer_quotes_and_ignores_one_it_misquotes():
+    a, b = "7AI launched PLAID ELITE, a team of human responders.", "7AI now offers incident response on retainer."
+    bullets, record, removed, _ = _review(
+        _post([("7AI", 0.9, a), ("7AI", 0.7, b), ("Torq", 0.8, "Torq launched Retrospect.")]),
+        [json.dumps({"findings": [
+            {"check": "repeat", "claim_text": b, "other_text": a, "finding": "same launch"},
+            {"check": "repeat", "claim_text": "A sentence the post never had.", "other_text": a, "finding": "invented"}]})])
+    assert bullets[0]["text"] == a + " Torq launched Retrospect."
+    assert [r["sentence"] for r in removed] == [b] and record["status"] == "clean" and record["rounds"] == 1
+
+
+def test_review_rewrites_only_the_quoted_sentence_and_refuses_a_bad_rewrite():
+    pad = "7AI launched PLAID ELITE, a responder team any organisation can call whether or not it uses 7AI."
+    keep = "Torq launched Retrospect."
+    finding = json.dumps({"findings": [{"check": "padding", "claim_text": pad, "finding": "who may call it"}]})
+    good = json.dumps({"replacements": [{"n": 1, "sentence": "7AI launched PLAID ELITE, a team of human responders."}]})
+    bullets, record, _, calls = _review(_post([("7AI", 0.9, pad), ("Torq", 0.8, keep)]), [finding, good])
+    assert bullets[0]["text"] == "7AI launched PLAID ELITE, a team of human responders. " + keep
+    assert calls == ["review 1", "repair 1", "review 2"] and record["status"] == "clean"
+    # A rewrite that does not start with the vendor is not used. The
+    # reviewer's reading of style gets one rewrite; after that the finding
+    # goes to the editors.
+    bad = json.dumps({"replacements": [{"n": 1, "sentence": "A $9 million team of responders launched."}]})
+    bullets, record, _, calls = _review(_post([("7AI", 0.9, pad), ("Torq", 0.8, keep)]),
+                                        [finding, bad, finding, finding])
+    assert bullets[0]["text"] == pad + " " + keep
+    assert record["status"] == "findings left for the editors"
+    assert calls == ["review 1", "repair 1", "review 2", "review 3"]
+
+
+def test_a_rewrite_may_not_grow_the_sentence_or_drop_the_vendors_says():
+    unit = {"text": "Swimlane says Frost & Sullivan named it a Visionary Leader.", "vendor": "Swimlane",
+            "sources": [{"title": "Frost & Sullivan names Swimlane"}], "body": "scored 4.45 on innovation"}
+    ok = mwp._replacement_ok
+    assert ok("Swimlane says Frost & Sullivan named it a Leader.", unit, {"Swimlane"}) is None
+    assert ok("Swimlane scored 4.45 on innovation in a radar.", unit, {"Swimlane"}) == "drops 'says' from the vendor's own claim"
+    assert ok("Swimlane says Frost & Sullivan named it a Visionary Leader in the 2026 radar for AI SOC.",
+              unit, {"Swimlane"}) == "longer than the sentence it replaces"
+
+
+def test_a_sentence_still_over_the_limit_after_review_is_taken_out():
+    long_one = "Torq launched Retrospect, " + " ".join(["which moves old case records"] * 7) + "."
+    bullets, record, removed, _ = _review(_post([("Torq", 0.8, long_one), ("7AI", 0.9, "7AI launched PLAID ELITE.")]),
+                                          ['{"findings": []}'] * 3)
+    assert bullets[0]["text"] == "7AI launched PLAID ELITE." and "still over" in removed[0]["reason"]
+    assert record["status"] == "clean"
+
+
+def test_code_finds_one_vendors_development_under_two_kinds():
+    bullets = [mwp._bullet(1, [{"text": "7AI is partnering with Glow to investigate its incidents.", "vendor": "7AI",
+                                "confidence": 0.9, "sources": []}]),
+               mwp._bullet(3, [{"text": "7AI partnered with Glow, which blocks unsafe agent actions.", "vendor": "7AI",
+                                "confidence": 0.8, "sources": []}])]
+    assert [f["check"] for f in mwp.preflight(bullets)] == ["repeat"]
+
+
+def test_a_reviewer_that_does_not_answer_is_recorded():
+    bullets, record, _, _ = _review(_post([("Torq", 0.8, "Torq launched Retrospect.")]), [None])
+    assert record["status"] == "not reviewed by the model" and bullets[0]["text"] == "Torq launched Retrospect."
