@@ -361,3 +361,10 @@ def test_code_finds_one_vendors_development_under_two_kinds():
 def test_a_reviewer_that_does_not_answer_is_recorded():
     bullets, record, _, _ = _review(_post([("Torq", 0.8, "Torq launched Retrospect.")]), [None])
     assert record["status"] == "not reviewed by the model" and bullets[0]["text"] == "Torq launched Retrospect."
+
+
+def test_two_sentences_joined_by_a_semicolon_are_cut_to_the_first():
+    assert mwp._one_sentence("Singulr AI says CRN named it to the 2026 Stellar Startups list; Singulr tracks "
+                             "AI agent permissions.") == "Singulr AI says CRN named it to the 2026 Stellar Startups list."
+    assert mwp._one_sentence("Torq launched Retrospect. It moves old cases.") == "Torq launched Retrospect."
+    assert mwp._one_sentence("Torq launched Retrospect.") == "Torq launched Retrospect."

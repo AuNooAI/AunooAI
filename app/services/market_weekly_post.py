@@ -443,7 +443,7 @@ For EACH post that reports a development of one of these kinds, return a separat
 
 Kinds: launch = a named product or feature now available or shipped; open_source = code, a framework or a method released openly; partnership = a partnership, channel deal, marketplace listing or integration between named companies; funding = a funding round; analyst = an analyst report or award that names the vendor.
 
-"sentence": written for a CISO who has never heard of the vendor and must understand it on first reading. Start with the vendor's name as the input gives it. One sentence only: the fact, and what it does for a security team. No second sentence of detail, terms or availability. Name the product, partner or report and say in plain words what it does for a security team. Short words, concrete verbs, one subject and one main verb per sentence, no comma lists that mix things with "who", "what" or "which" clauses. Do not reuse the vendor's own abstractions. An analyst mention is the vendor's claim: "X says it is named in <report title>". Funding gives the amount and the investor when the text has them. Never comment on the post itself ("the post names no amount"): state what it says and nothing else. The standard:
+"sentence": written for a CISO who has never heard of the vendor and must understand it on first reading. Start with the vendor's name as the input gives it. One sentence only, with no semicolon: the fact, and what it does for a security team. No second sentence of detail, terms or availability. Name the product, partner or report and say in plain words what it does for a security team. Short words, concrete verbs, one subject and one main verb per sentence, no comma lists that mix things with "who", "what" or "which" clauses. Do not reuse the vendor's own abstractions. An analyst mention is the vendor's claim: "X says it is named in <report title>". Funding gives the amount and the investor when the text has them. Never comment on the post itself ("the post names no amount"): state what it says and nothing else. The standard:
 - "Spectrum Security launched Detection Health, which checks every detection rule against the live environment, then generates and applies fixes with a human in the loop."
 - "Bricklayer AI launched Agentic Approvals, which lets an AI agent sign off routine actions that other agents ask for, so they do not queue for a human."
 Not this: "launched a named feature that keeps the hunt running", "was mentioned in a recent Gartner report", "where separate approver agents evaluate a sensitive action against stated requirements and evidence before it runs, within defined limits".
@@ -571,6 +571,16 @@ def _same_development(a: str, b: str, vendor: str, kind: str) -> bool:
     return kind == "partnership" and bool(_proper(a, vendor) & _proper(b, vendor))
 
 
+def _one_sentence(text_: str) -> str:
+    """The first sentence, and of that the part before a semicolon. Asked for
+    one sentence, the writer joined two with a semicolon ("Singulr AI says
+    CRN named it to the 2026 Stellar Startups list; Singulr tracks AI agent
+    permissions and ...", aisecurity, 16 Nov 2026)."""
+    first = (_sentences(text_) or [text_])[0]
+    head = first.split("; ")[0].rstrip()
+    return head if head == first else head.rstrip(".,:") + "."
+
+
 def assemble(kept: List[Dict[str, Any]], citation_index: Dict[str, Any],
              vendors: set, incumbents: set = frozenset()
              ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -593,7 +603,7 @@ def assemble(kept: List[Dict[str, Any]], citation_index: Dict[str, Any],
 
     for k in kept:
         # One sentence: what follows the first is detail the post does not carry.
-        unit = k["sentence"] = (_sentences(k["sentence"]) or [k["sentence"]])[0]
+        unit = k["sentence"] = _one_sentence(k["sentence"])
         # A sentence a few words over MAX_WORDS is shortened in review, not
         # thrown away: the first run of the 30-word limit dropped Nebulock's
         # coreSigma 2.0 and Vega's VCI-Bench for being 33 words long.
@@ -701,7 +711,7 @@ def preflight(bullets: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     units = [(b["kind"], u) for b in bullets for u in b.get("units") or []]
     out = []
     for i, (kind, u) in enumerate(units):
-        if len(u["text"].split()) > MAX_WORDS or len(_sentences(u["text"])) > 1:
+        if len(u["text"].split()) > MAX_WORDS or _one_sentence(u["text"]) != u["text"]:
             out.append({"source": "code", "check": "padding", "claim_text": u["text"],
                         "finding": f"more than one sentence or over {MAX_WORDS} words"})
         for other_kind, o in units[:i]:
@@ -737,7 +747,7 @@ def judge_findings(content: Optional[str], bullets: List[Dict[str, Any]]) -> Lis
 
 def _replacement_ok(new: str, unit: Dict[str, Any], vendors: set) -> Optional[str]:
     """Why a rewritten sentence cannot be used, or None."""
-    if not new or len(_sentences(new)) > 1 or len(new.split()) > MAX_WORDS:
+    if not new or _one_sentence(new) != new or len(new.split()) > MAX_WORDS:
         return "not one sentence within the word limit"
     # A rewrite takes words out. The first run of the gate (16 Nov 2026)
     # turned "Swimlane says Frost & Sullivan named it a Visionary Leader"
