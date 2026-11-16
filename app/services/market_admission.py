@@ -89,13 +89,31 @@ def vendor_questions(about: str) -> Dict[str, Dict[str, Any]]:
     certification, Sekoia's rebrand, Bricklayer AI's access-control release
     and Rapid7's SCIM release for its Command Platform, and could not have
     told the last two from "Elastic Stack 9.5.6 released" (15 Nov 2026,
-    docs/MARKET_ADMISSION_VENDOR_NEWS_SPEC.md)."""
+    docs/MARKET_ADMISSION_VENDOR_NEWS_SPEC.md).
+
+    ``vendor.line`` and ``vendor.owner`` come from the market's own registry:
+    the product line the vendor is listed under, and the company that bought
+    it. The vendor's own description cannot carry either. Runecast is tracked
+    in the exposure management market with dynatrace.com as its site, since
+    Dynatrace bought it; every Dynatrace page was put to the model as a page
+    of "Runecast", described by Runecast's old LinkedIn text, and it refused
+    Dynatrace's "Vulnerability risk exposure" release with the observability
+    release notes (16 Nov 2026).
+
+    Both are given only for a vendor marked acquired. Giving the line for
+    every vendor was tried the same day and made the model stricter about
+    company news: it refused the ISO 42001 certifications of Rapid7 and
+    Elastic, which it had admitted."""
     return {
         "on_market": {
             "type": "noul",
             "instructions": (f"`article` names `vendor`, a company tracked in {about}. "
                              f"`vendor.about` is the company's own description of what it "
-                             f"does. Does `article` belong on a news page about that market?"),
+                             f"does. `vendor.line`, when given, is the product line the "
+                             f"market lists `vendor` under. `vendor.owner`, when given, is "
+                             f"the company that bought `vendor`; `article` may then be the "
+                             f"owner's own page or news. Does `article` belong on a news "
+                             f"page about that market?"),
             "criteria": {
                 "true": ("The article is about the market's subject as described; or it "
                          "reports company news about `vendor` of one of these kinds: a funding round, an "
@@ -105,15 +123,19 @@ def vendor_questions(about: str) -> Dict[str, Dict[str, Any]]:
                          "itself, a rebrand, an industry award or analyst recognition it has "
                          "won, or a certification or compliance attestation "
                          "that is not only for a product `vendor.about` does not describe "
-                         "as serving this market; or it announces a new feature, capability "
-                         "or integration of the product that `vendor.about` says `vendor` "
-                         "sells for this market, whether or not the article restates what "
-                         "the product does; or it reports findings of `vendor`'s own "
+                         "as serving this market; or it announces "
+                         "a new feature, capability or integration of the product that "
+                         "`vendor.about` or `vendor.line` says `vendor` sells for this "
+                         "market, including one `vendor.owner` now ships under its own "
+                         "name, whether or not the article restates what the product does; or it reports findings of `vendor`'s own "
                          "research into the problem this market's products exist to "
                          "measure or reduce"),
-                "false": ("The article is about another line of `vendor`'s business, or a "
-                          "product that `vendor.about` does not describe as serving this "
-                          "market, or an outage or fault of such a product; or it is a "
+                "false": ("The article is about another line of `vendor`'s or "
+                          "`vendor.owner`'s business, or a product that neither "
+                          "`vendor.about` nor `vendor.line` describes as serving this "
+                          "market, or an outage or fault of such a product; or it is "
+                          "company news of `vendor.owner` that does not concern `vendor` "
+                          "or its product line; or it is a "
                           "routine version, patch or maintenance release note that names "
                           "no new feature; or it is a job advertisement, job alert or list of "
                           "vacancies; or it is threat or malware research, an account "
@@ -147,6 +169,9 @@ def ask(title: str, summary: str, about: str,
     if vendor:
         state["vendor"] = {"name": vendor.get("name") or "the company",
                            "about": (vendor.get("about") or NO_ABOUT)[:ABOUT_CHARS]}
+        for key in ("line", "owner"):
+            if vendor.get(key):
+                state["vendor"][key] = vendor[key]
     out = typesafe_client.system_one(state, vendor_questions(about) if vendor else questions(about),
                                      use_case="services.market_admission:ask")
     if not out:
@@ -158,19 +183,33 @@ def ask(title: str, summary: str, about: str,
 
 
 def vendor_profiles(conn, market_id: int) -> Dict[int, Dict[str, str]]:
-    """``{brand_id: {"name", "about"}}`` for the market's vendors: the name
-    the site shows and the vendor's own description (the one the LinkedIn
-    post check reads), or ``NO_ABOUT``."""
+    """``{brand_id: {"name", "about"[, "line"][, "owner"]}}`` for the
+    market's vendors: the name the site shows, the vendor's own description
+    (the one the LinkedIn post check reads) or ``NO_ABOUT``, and from the
+    market's registry the product line it is listed under and, for a vendor
+    marked acquired, who bought it. Line and owner go together: a vendor that
+    was not bought gets neither (see ``vendor_questions``)."""
     from app.services.market_post_relevance import vendor_about
 
     abouts = vendor_about(conn, market_id)
     rows = conn.execute(text("""
-        SELECT b.id, COALESCE(NULLIF(b.display_name, ''), b.name) AS name
+        SELECT b.id, COALESCE(NULLIF(b.display_name, ''), b.name) AS name,
+               NULLIF(BTRIM(mb.sub_category), '') AS line,
+               CASE WHEN vc.status = 'acquired' THEN NULLIF(BTRIM(vc.acquired_by), '') END AS owner
           FROM bw_market_brands mb JOIN bw_brands b ON b.id = mb.brand_id
+          LEFT JOIN bw_market_vendor_controls vc
+                 ON vc.market_id = mb.market_id AND vc.brand_id = mb.brand_id
          WHERE mb.market_id = :m
     """), {"m": int(market_id)}).fetchall()
-    return {int(bid): {"name": name or "the company", "about": abouts.get(int(bid)) or NO_ABOUT}
-            for bid, name in rows}
+    out: Dict[int, Dict[str, str]] = {}
+    for bid, name, line, owner in rows:
+        profile = {"name": name or "the company", "about": abouts.get(int(bid)) or NO_ABOUT}
+        if owner:
+            profile["owner"] = owner
+            if line:
+                profile["line"] = line
+        out[int(bid)] = profile
+    return out
 
 
 #: The engine name on refusals written before 15 Nov 2026, when an article

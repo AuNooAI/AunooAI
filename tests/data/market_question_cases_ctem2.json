@@ -142,5 +142,59 @@
   "why": "event photos",
   "uri": "https://www.itnews.com.au/gallery/in-pictures-preemptive-security-rapid7-melbourne-roundtable-629766",
   "title": "In Pictures: Preemptive Security Rapid7 Melbourne roundtable"
+ },
+ {
+  "expect": "in",
+  "why": "owner ships line",
+  "uri": "https://www.dynatrace.com/news/blog/vulnerability-risk-exposure-see-exposure-across-monitored-processes-at-runtime/",
+  "title": "Vulnerability risk exposure: See exposure across monitored processes at runtime"
+ },
+ {
+  "expect": "in",
+  "why": "owner ships line",
+  "uri": "https://www.dynatrace.com/news/blog/surface-vulnerabilities-in-your-ai-services/",
+  "title": "Surface vulnerabilities in your AI services"
+ },
+ {
+  "expect": "out",
+  "why": "owner other line",
+  "uri": "https://www.dynatrace.com/news/blog/dynatrace-completes-acquisition-of-arize/",
+  "title": "Dynatrace completes acquisition of Arize to advance full-lifecycle AI observability"
+ },
+ {
+  "expect": "out",
+  "why": "owner other line",
+  "uri": "https://www.dynatrace.com/news/blog/whats-new-in-dynatrace-saas-version-1-349/",
+  "title": "What’s new in Dynatrace SaaS version 1.349"
+ },
+ {
+  "expect": "out",
+  "why": "owner other line",
+  "uri": "https://www.dynatrace.com/news/blog/end-to-end-snowflake-observability-is-now-generally-available-in-dynatrace/",
+  "title": "End-to-end Snowflake Observability is now generally available in Dynatrace"
+ },
+ {
+  "expect": "out",
+  "why": "owner other line",
+  "uri": "https://www.dynatrace.com/news/blog/dynatrace-recognized-as-a-leader-in-the-forrester-wave-aiops-platforms-q4-2026/",
+  "title": "Dynatrace recognized as a Leader in The Forrester Wave™: AIOps Platforms, Q4 2026"
+ },
+ {
+  "expect": "out",
+  "why": "owner other line",
+  "uri": "https://reliaquest.com/blog/everything-but-the-siem-greymatter-siem-less/",
+  "title": "Everything But the SIEM: ReliaQuest GreyMatter SIEM-Less Is Here"
+ },
+ {
+  "expect": "out",
+  "why": "owner other line",
+  "uri": "https://cloud.google.com/blog/topics/developers-practitioners/announcing-mcp-toolbox-java-sdk-v10-agentic-data-access-for-the-enterprise/",
+  "title": "Announcing MCP Toolbox Java SDK v1.0: Agentic data access for the enterprise"
+ },
+ {
+  "expect": "out",
+  "why": "owner other line",
+  "uri": "https://research.ibm.com/blog/directed-execution",
+  "title": "Directed execution: same performance, more control"
  }
 ]

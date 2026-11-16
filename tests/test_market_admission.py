@@ -17,15 +17,17 @@ class _Result:
 class _Conn:
     def __init__(self, held=(), refused=(), config=None, vendors=()):
         self.held, self.refused, self.config = set(held), set(refused), config or {}
-        self.vendors = list(vendors)      # (brand_id, name, description)
+        # (brand_id, name, description[, registry line, owner])
+        self.vendors = [tuple(v) + (None, None) * (len(v) == 3) for v in vendors]
         self.writes = []
     def execute(self, stmt, params=None):
         sql = str(stmt)
         if "SELECT config FROM bw_markets" in sql: return _Result(scalar=self.config)
         if "bw_vendor_snapshots" in sql:   # market_post_relevance.vendor_about
             return _Result([{"brand_id": i, "brand_desc": d, "linkedin": None, "crunchbase": None}
-                            for i, _, d in self.vendors])
-        if "FROM bw_market_brands mb JOIN bw_brands b" in sql: return _Result([(i, n) for i, n, _ in self.vendors])
+                            for i, _, d, _, _ in self.vendors])
+        if "FROM bw_market_brands mb JOIN bw_brands b" in sql:
+            return _Result([(i, n, line, owner) for i, n, _, line, owner in self.vendors])
         if "bw_vendor_identifiers" in sql or "brand_keywords" in sql: return _Result([])
         if "FROM bw_market_articles" in sql and sql.strip().startswith("SELECT"): return _Result([(u,) for u in self.held])
         if "FROM bw_market_refusals" in sql: return _Result([(u,) for u in self.refused])
@@ -162,3 +164,32 @@ def test_a_market_can_switch_the_door_off():
     d, asked = _door(_Conn(config={"post_relevance": False}), {})
     assert d.admits(_row("u1", "Anything"), "phrase") is True
     assert asked == []
+
+
+def test_a_bought_vendor_is_asked_with_its_registry_line_and_owner():
+    """Runecast is tracked with dynatrace.com as its site. Its own description
+    cannot say which Dynatrace pages are its product; the registry can."""
+    conn = _Conn(vendors=[(46, "Runecast", "Runecast is a CNAPP for VMware.",
+                           "Cyber Asset Attack Surface Management", "Dynatrace (US)"),
+                          (9, "Tenable", "The exposure management company.",
+                           "Exposure Assessment Platform / RBVM", None)])
+    d, _ = _door(conn, {})
+    assert d.vendor(46) == {"name": "Runecast", "about": "Runecast is a CNAPP for VMware.",
+                            "owner": "Dynatrace (US)", "line": "Cyber Asset Attack Surface Management"}
+    # A vendor that was not bought gets neither: the line alone made the
+    # model refuse company news it had admitted (16 Nov 2026).
+    assert d.vendor(9) == {"name": "Tenable", "about": "The exposure management company."}
+
+
+def test_line_and_owner_reach_the_model(monkeypatch):
+    from app.services import typesafe_client
+    seen = {}
+    monkeypatch.setattr(typesafe_client, "is_configured", lambda: True)
+    def system_one(state, questions, **kw):
+        seen.update(state=state, questions=questions)
+        return {"answers": {"on_market": {"probability": 0.9}}, "model": "jev"}
+    monkeypatch.setattr(typesafe_client, "system_one", system_one)
+    door.ask("Vulnerability risk exposure", "", "the Exposure Management market",
+             {"name": "Runecast", "about": "x", "line": "CAASM", "owner": "Dynatrace"})
+    assert seen["state"]["vendor"] == {"name": "Runecast", "about": "x", "line": "CAASM", "owner": "Dynatrace"}
+    assert "vendor.owner" in seen["questions"]["on_market"]["instructions"]

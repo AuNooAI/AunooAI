@@ -56,6 +56,34 @@ with no vendor, 2,623 of them social posts.
 Backups: `data/backups/one_question_m1_2026-11-16.jsonl` on both sites and
 `one_question_m2_2026-11-16.jsonl` on ctem. Events were restored from the 14 and 15 Nov backups.
 
+### Acquired vendors: the question is told the registry's product line and the owner
+The weak spot listed below as "Dynatrace" was a registry fact the question never saw. The exposure
+management market tracks Runecast, which Dynatrace bought in 2024, with dynatrace.com as its site.
+Every Dynatrace page was put to the model as a page of "Runecast", described by Runecast's old
+LinkedIn text, so it could not tell Dynatrace's "Vulnerability risk exposure" release (0.26, refused)
+from an observability release note. 28 vendors in that market are marked acquired, and several sit
+on the owner's site (reliaquest.com, ibm.com, cloud.google.com).
+
+`market_admission.vendor_profiles` now reads two more facts from the market's own registry for a
+vendor marked acquired: the product line it is listed under (`bw_market_brands.sub_category`) and
+who bought it (`bw_market_vendor_controls.acquired_by`). `ask` passes them as `vendor.line` and
+`vendor.owner`, and the question says the article may be the owner's page, that a release of the
+listed line counts when the owner ships it under its own name, and that the owner's other lines and
+its own company news do not.
+
+Giving the product line for every vendor was tried and dropped: the model then refused the
+ISO 42001 certifications of Rapid7 and Elastic, which it had admitted.
+
+Known cases, after: exposure management 28 of 33 (nine owner cases added, eight right; "Surface
+vulnerabilities in your AI services" scores 0.44 to 0.48), AI SOC 53 and 54 of 54 on two runs.
+
+Asked again: the refused articles tied to an acquired vendor (scratch driver around
+`market_admission_backfill.reask_vendor`). ctem market 2: 154 asked, 7 admitted, among them the
+Dynatrace release at 0.65 and Recorded Future's AI Infrastructure Indicator Lists at 0.73. ctem
+market 1: 91 asked, 1 admitted. aisecurity: 17 asked, none. bugfixing: 2 asked, none. 28 events on
+ctem are live again, the Dynatrace dashboard launch among them. The six data rules are 0 on ctem
+after it. Backup: `data/backups/reask_acquired_2026-11-16.jsonl` on ctem.
+
 ### Verification
 - Unit tests: 31 pass on ctem, 19 on aisecurity (it has no `test_market_scope.py` or connector cap test).
 - `scripts/timeline_invariants.py`: all six rules 0 on both sites after the apply.
