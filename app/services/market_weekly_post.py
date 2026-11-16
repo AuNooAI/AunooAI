@@ -1049,7 +1049,7 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     span = mc._span(week_start)
     # The whole week, uncapped: copies are folded into developments first and
     # the bound is applied to developments (MAX_DEVELOPMENTS), not to posts.
-    facts = mb.build_facts(conn, market, week_start, end, cap=None)
+    facts = mb.build_facts(conn, market, week_start, end, cap=None, unread_social=True)
     incumbents = _incumbents(conn, market["id"])
     vendors = _vendor_names(conn, market["id"])
     prior = published_before(conn, market["id"], week_start)

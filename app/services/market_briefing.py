@@ -136,7 +136,8 @@ def default_ref(kind: str, today: Optional[date] = None) -> date:
 # ---------------------------------------------------------------------------
 
 def build_facts(conn, market: Dict[str, Any], start: date, end: date,
-                cap: Optional[int] = MAX_FACTS_PER_SECTION) -> Dict[str, Any]:
+                cap: Optional[int] = MAX_FACTS_PER_SECTION,
+                unread_social: bool = False) -> Dict[str, Any]:
     """Everything the briefing is allowed to say, drawn from the database.
 
     ``build_brief()`` already assembles the standing parts — coverage, the
@@ -195,12 +196,20 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date,
     # (bsky.app, businesswire.com, ...) and none of the other 154. It also
     # held 5 articles the review had marked noise, and 13 that were already
     # in the announcements above, so those reached the writer twice.
+    #
+    # A social post is coverage only when the review pass read it and judged
+    # it to state a fact. Most are never read (183 of the SOC market's 322
+    # for the week of 9 Nov), and an unread one repeating old news reads as
+    # this week's: the briefing for that week reported Mave's $28M Series A,
+    # announced on 22 Oct, from a post on X of 13 Nov. ``unread_social=True``
+    # returns them all, for the weekly post, which folds repeats of one story
+    # together and checks each sentence against its source.
     announced = {a["uri"] for a in announcements}
     coverage = [dict(r) for r in conn.execute(text(f"""
         SELECT * FROM (
             SELECT DISTINCT ON (a.uri)
                    a.uri, a.title, a.news_source, a.publication_date,
-                   ma.matched_terms,
+                   ma.matched_terms, COALESCE(ma.review_verdict, '') AS verdict,
                    ((a.social_meta IS NOT NULL AND a.social_meta::text <> 'null')
                     OR COALESCE(a.news_source, '') LIKE 'xpoz:%'
                     OR COALESCE(a.news_source, '') = 'bluesky') AS is_social
@@ -212,8 +221,10 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date,
               AND {in_market}
               AND a.publication_date >= :d0 AND a.publication_date <= :d1
             ORDER BY a.uri, a.publication_date DESC NULLS LAST
-        ) x ORDER BY x.is_social, x.publication_date DESC NULLS LAST, x.uri
-    """), bounds).mappings().all() if r["uri"] not in announced]
+        ) x WHERE (:unread_social OR NOT x.is_social OR x.verdict = 'signal')
+            ORDER BY x.is_social, x.publication_date DESC NULLS LAST, x.uri
+    """), dict(bounds, unread_social=bool(unread_social))).mappings().all()
+        if r["uri"] not in announced]
 
     brief = mp.build_brief(conn, market, days=max(
         1, (datetime.now(timezone.utc).date() - start).days))
