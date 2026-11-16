@@ -260,7 +260,34 @@ def test_the_gate_drops_what_is_not_a_development_and_large_incumbents_before_as
     rows, stats = mwp.candidates(groups, {}, {"Kai", "Microsoft", "Torq"}, {"Microsoft"}, judge=judge)
     assert "Microsoft expanded its triage agent" not in asked            # cheapest rejection first
     assert [(r["uri"], r["category"]) for r in rows] == [("launch", "launch"), ("down", "unknown")]
-    assert stats == {"incumbent_only": 1, "asked": 3, "not_a_development": 1, "gate_unanswered": 1, "candidates": 2}
+    assert stats == {"incumbent_only": 1, "not_a_post_kind": 0, "kind_from_review": 0, "asked": 3,
+                     "not_a_development": 1, "gate_unanswered": 1, "candidates": 2}
+
+
+def test_the_reviews_label_decides_the_kind_and_the_gate_is_asked_only_about_the_rest():
+    # 16 Nov 2026: the gate and the writer each labelled every development
+    # afresh, and a customer win came out as a partnership.
+    groups = [_group("win", "Artemis: Quartermaster now runs on Artemis", "Artemis"),
+              _group("award", "7AI made The Information 50", "7AI"),
+              _group("bench", "Vega published VCI-Bench", "Vega"),
+              _group("x", "StrikeReady enters Japan with Sanwa Comtec"),
+              _group("disputed", "Torq launched something", "Torq")]
+    extras = {"win": {"review_verdict": "signal", "review_kind": "customer", "checked_kind": "customer"},
+              "award": {"review_verdict": "signal", "review_kind": "award", "checked_kind": "award"},
+              "bench": {"review_verdict": "signal", "review_kind": "research", "checked_kind": "research"},
+              "disputed": {"review_verdict": "signal", "review_kind": "launch", "checked_kind": "opinion"}}
+    asked = []
+
+    def judge(post):
+        asked.append(post["title"])
+        return {"kind": "open_source" if "Bench" in post["title"] else "partnership", "score": 0.9}
+    rows, stats = mwp.candidates(groups, extras, {"Artemis", "7AI", "Vega", "StrikeReady", "Torq"}, set(), judge=judge)
+    kinds = {r["uri"]: r["category"] for r in rows}
+    # a customer win is not one of the post's kinds; an award is the analyst kind, unasked;
+    # research and unreviewed posts go to the gate; a label the check disputed is not trusted
+    assert kinds == {"award": "analyst", "bench": "open_source", "x": "partnership", "disputed": "partnership"}
+    assert "7AI made The Information 50" not in asked and "Artemis: Quartermaster now runs on Artemis" not in asked
+    assert stats["not_a_post_kind"] == 1 and stats["kind_from_review"] == 1 and stats["asked"] == 3
 
 
 def test_selection_is_the_sampling_presets_and_takes_the_most_widely_reported():

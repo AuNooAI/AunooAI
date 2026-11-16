@@ -239,7 +239,9 @@ def _bodies(conn, market_id: int, facts: Dict[str, Any]) -> Dict[str, Dict[str, 
     if not uris:
         return {}
     rows = conn.execute(text("""
-        SELECT a.uri, a.summary, ma.review_headline, ma.review_summary
+        SELECT a.uri, a.summary, ma.review_headline, ma.review_summary,
+               ma.review_verdict, ma.review_kind,
+               ma.review_check->'kind'->>'choice' AS checked_kind
         FROM articles a
         LEFT JOIN bw_market_articles ma ON ma.article_uri = a.uri AND ma.market_id = :m
         WHERE a.uri = ANY(:u)
@@ -424,6 +426,17 @@ NOT_A_DEVELOPMENT = (
     "a product teaser, a marketing slogan or sales offer, an acquisition, or nothing concrete; "
     "or the post is not about `post.vendor` at all: the vendor's name only appears as an ordinary "
     "word, or the post is about another company or project with a similar name")
+# The label the vendor-content review already gave a post (market_post_review:
+# a closed list, written by the review model and checked by the decision
+# model) decides the kind wherever a post in the development has one. The gate
+# below is asked only about the rest. Until late on 16 Nov 2026 the gate and
+# then the writer each labelled every development afresh, and a customer win
+# came out as a partnership: the list here has no place for one, and the review
+# has ("customer").
+REVIEWED_KIND = {"launch": "launch", "partnership": "partnership", "funding": "funding", "award": "analyst"}
+#: Reviewed kinds the gate is still asked about: research is an open release
+#: (a benchmark, a framework) or it is the vendor's own study, which is not one.
+REVIEWED_ASK = {"research"}
 GATE_MIN = 0.5          # the judge's probability that it is a development at all
 GATE_CHARS = 800
 #: Developments handed to the writer: the POST_DEVELOPMENTS for the post and a
@@ -465,6 +478,18 @@ def development_kind(post: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"kind": max(kinds, key=kinds.get), "score": round(1.0 - probs.get("none", 0.0), 3)}
 
 
+def _reviewed_kind(posts: List[Dict[str, Any]], extras: Dict[str, Dict[str, Any]]) -> Optional[str]:
+    """The kind the review gave the development: that of the first of its
+    posts the review judged to state a fact, where the decision model's check
+    agrees with the review's label (or was not run)."""
+    for q in posts:
+        e = extras.get(q["uri"]) or {}
+        kind = (e.get("review_kind") or "").lower()
+        if e.get("review_verdict") == "signal" and kind and (e.get("checked_kind") or kind).lower() == kind:
+            return kind
+    return None
+
+
 def candidates(groups: List[Dict[str, Any]], extras: Dict[str, Dict[str, Any]], vendors: set,
                incumbents: set, judge=development_kind,
                abouts: Optional[Dict[str, str]] = None) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
@@ -481,7 +506,7 @@ def candidates(groups: List[Dict[str, Any]], extras: Dict[str, Dict[str, Any]], 
     judge must not empty the pipeline) with no kind, for the writer to say."""
     from concurrent.futures import ThreadPoolExecutor
 
-    rows, incumbent_only = [], 0
+    rows, incumbent_only, not_a_post_kind = [], 0, 0
     for g in groups:
         posts = [g["lead"]] + g["others"]
         text_ = " ".join(f"{q.get('vendor') or ''} {q.get('title') or ''}" for q in posts)
@@ -490,7 +515,12 @@ def candidates(groups: List[Dict[str, Any]], extras: Dict[str, Dict[str, Any]], 
         if named and all(v in incumbents for v in named):
             incumbent_only += 1
             continue
+        reviewed = _reviewed_kind(posts, extras)
+        if reviewed and reviewed not in REVIEWED_KIND and reviewed not in REVIEWED_ASK:
+            not_a_post_kind += 1
+            continue
         rows.append({
+            "reviewed_kind": REVIEWED_KIND.get(reviewed),
             "uri": g["lead"]["uri"], "title": g["lead"].get("title") or "",
             "source": g["lead"].get("vendor") or (named[0] if named else ""),
             "reports": len(posts),
@@ -503,14 +533,22 @@ def candidates(groups: List[Dict[str, Any]], extras: Dict[str, Dict[str, Any]], 
                      "title": (g["lead"].get("title") or "")[:200], "text": body[:GATE_CHARS],
                      "other_reports": [(o.get("title") or "")[:120] for o in g["others"][:OTHERS_SHOWN]]},
         })
-    if rows:
+    to_ask = [r for r in rows if not r["reviewed_kind"]]
+    if to_ask:
         with ThreadPoolExecutor(max_workers=JUDGE_WORKERS) as pool:
-            answers = list(pool.map(lambda r: judge(r["_ask"]), rows))
+            asked = dict(zip((r["uri"] for r in to_ask), pool.map(lambda r: judge(r["_ask"]), to_ask)))
     else:
-        answers = []
+        asked = {}
     out, not_a_development, unanswered = [], 0, 0
-    for row, answer in zip(rows, answers):
+    for row in rows:
         row.pop("_ask")
+        if row["reviewed_kind"]:
+            # The review said it states a fact of this kind and the decision
+            # model agreed; nothing more is asked.
+            row.update(category=row["reviewed_kind"], judged_score=1.0)
+            out.append(row)
+            continue
+        answer = asked.get(row["uri"])
         if answer is None:
             unanswered += 1
             row.update(category="unknown", judged_score=None)
@@ -520,7 +558,9 @@ def candidates(groups: List[Dict[str, Any]], extras: Dict[str, Dict[str, Any]], 
         else:
             row.update(category=answer["kind"], judged_score=answer["score"])
         out.append(row)
-    stats = {"incumbent_only": incumbent_only, "asked": len(rows), "not_a_development": not_a_development,
+    stats = {"incumbent_only": incumbent_only, "not_a_post_kind": not_a_post_kind,
+             "kind_from_review": sum(1 for r in rows if r["reviewed_kind"]),
+             "asked": len(to_ask), "not_a_development": not_a_development,
              "gate_unanswered": unanswered, "candidates": len(out)}
     logger.info("weekly post: gate %s", stats)
     return out, stats
@@ -609,7 +649,7 @@ These posts were selected for this week's post: each reports a development the w
     "reasoning": "what in the text supports the sentence"
 }}
 
-Kinds: {kinds_text}. Where a post gives "Kind (from the first reading)", use it unless the text plainly says otherwise.
+Kinds: {kinds_text}. Where a post gives "Kind (from the first reading)", that is its kind: return it unchanged.
 
 "sentence": written for a CISO who has never heard of the vendor and must understand it on first reading. Start with the vendor's name as the input gives it. One sentence only, with no semicolon: the fact, and what it does for a security team. No second sentence of detail, terms or availability. Name the product, partner or report and say in plain words what it does for a security team. Short words, concrete verbs, one subject and one main verb per sentence, no comma lists that mix things with "who", "what" or "which" clauses. Do not reuse the vendor's own abstractions. An analyst mention is the vendor's claim: "X says it is named in <report title>". Funding gives the amount and the investor when the text has them. Never comment on the post itself ("the post names no amount"): state what it says and nothing else. The standard:
 - "Spectrum Security launched Detection Health, which checks every detection rule against the live environment, then generates and applies fixes with a human in the loop."
@@ -1324,6 +1364,10 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
             by_uri = {r["uri"]: r for r in chosen}
             for k in written:
                 row = by_uri[k["item"]["uri"]]
+                # The kind was decided before the writer saw the post. The
+                # writer's own label stands only where the gate did not answer.
+                if row.get("category") in KIND_NUM:
+                    k["kind"] = row["category"]
                 selection[rank[row["uri"]]]["written"] = True
                 k["item"] = dict(k["item"], body=(extras.get(k["item"]["uri"]) or {}).get("summary"),
                                  rank=rank[k["item"]["uri"]], reports=row["reports"],
