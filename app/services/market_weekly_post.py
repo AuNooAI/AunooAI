@@ -42,6 +42,8 @@ MAX_SENTENCES = 3
 # posts; the noise among them (job ads for one person, event photos) is the
 # model's to skip, but the list has to stay readable.
 MAX_FACTS = 80
+# Developments sent to the writer, after copies are folded together: 16 calls.
+MAX_DEVELOPMENTS = 240
 # The Observer agents' shape (app/routes/vector_routes.py,
 # run_signal_instructions): every post goes to the model in full, in batches,
 # and the model returns one JSON object per post it keeps, carrying the post's
@@ -213,8 +215,7 @@ def _vendor_names(conn, market_id: int) -> set:
 def _bodies(conn, market_id: int, facts: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """Per uri: the post's text and the review pass's headline and summary
     (market_post_review), for every item shown to the model."""
-    uris = ([a["uri"] for a in facts["announcements"][:MAX_FACTS]]
-            + [c["uri"] for c in facts["coverage"][:MAX_FACTS]])
+    uris = [a["uri"] for a in facts["announcements"]] + [c["uri"] for c in facts["coverage"]]
     if not uris:
         return {}
     rows = conn.execute(text("""
@@ -1046,7 +1047,9 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
 
     end = week_start + timedelta(days=6)
     span = mc._span(week_start)
-    facts = mb.build_facts(conn, market, week_start, end)
+    # The whole week, uncapped: copies are folded into developments first and
+    # the bound is applied to developments (MAX_DEVELOPMENTS), not to posts.
+    facts = mb.build_facts(conn, market, week_start, end, cap=None)
     incumbents = _incumbents(conn, market["id"])
     vendors = _vendor_names(conn, market["id"])
     prior = published_before(conn, market["id"], week_start)
@@ -1064,7 +1067,7 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
 
     from app.model_tiers import default_model
     model = POST_MODEL or default_model("standard")
-    items = facts["announcements"][:MAX_FACTS] + facts["coverage"][:MAX_FACTS]
+    items = facts["announcements"] + facts["coverage"]
     event_ids = _event_ids(conn, [it["uri"] for it in items])
     conn.commit()
     bullets: List[Dict[str, Any]] = []
@@ -1075,6 +1078,15 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
     if items:
         import asyncio
         groups, grouping = await asyncio.to_thread(group_developments, items, extras, vendors, event_ids)
+        # What the vendor announced itself comes first, then what more than
+        # one post reported, so the bound cuts single unreviewed posts.
+        groups.sort(key=lambda g: (not any(p.get("vendor") for p in [g["lead"]] + g["others"]),
+                                   -len(g["others"])))
+        if len(groups) > MAX_DEVELOPMENTS:
+            logger.info("weekly post: %d developments, the last %d not sent to the writer",
+                        len(groups), len(groups) - MAX_DEVELOPMENTS)
+            grouping["not_sent"] = len(groups) - MAX_DEVELOPMENTS
+            groups = groups[:MAX_DEVELOPMENTS]
         system = build_prompt(market, span, facts, incumbents, prior)
         ai = LiteLLMModel.get_instance(model)
         kept: List[Dict[str, Any]] = []

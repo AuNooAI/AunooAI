@@ -368,3 +368,41 @@ def test_two_sentences_joined_by_a_semicolon_are_cut_to_the_first():
                              "AI agent permissions.") == "Singulr AI says CRN named it to the 2026 Stellar Startups list."
     assert mwp._one_sentence("Torq launched Retrospect. It moves old cases.") == "Torq launched Retrospect."
     assert mwp._one_sentence("Torq launched Retrospect.") == "Torq launched Retrospect."
+
+
+def test_coverage_is_not_listed_twice_and_is_ordered_in_sql(monkeypatch):
+    # 16 Nov 2026: the coverage list came back in order of URL and was then
+    # cut to 80, and an article with a signal verdict was in both lists.
+    from app.services import market_briefing as mb, market_publish, market_scope
+
+    class _R:
+        def __init__(self, rows): self._rows = rows
+        def mappings(self): return self
+        def all(self): return self._rows
+        def fetchall(self): return []
+
+    seen = []
+
+    class _C:
+        def execute(self, stmt, params=None):
+            sql = " ".join(str(stmt).split())
+            seen.append(sql)
+            if "review_verdict = 'signal'" in sql:
+                return _R([{"uri": "news", "title": "Daylight raises $80M", "publication_date": "2026-11-10",
+                            "vendor": "Daylight Security", "kind": "funding", "reason": ""}])
+            if "is_social" in sql:
+                return _R([{"uri": "news", "title": "Daylight raises $80M", "news_source": "siliconangle.com",
+                            "publication_date": "2026-11-10", "matched_terms": [], "is_social": False},
+                           {"uri": "x", "title": "Goldman leads round", "news_source": "xpoz:twitter",
+                            "publication_date": "2026-11-11", "matched_terms": [], "is_social": True}])
+            return _R([])
+        def rollback(self): pass
+
+    monkeypatch.setattr(market_publish, "build_brief", lambda *a, **k: {})
+    monkeypatch.setattr(market_scope, "shown_sql", lambda: "TRUE")
+    monkeypatch.setattr(mb, "_seeding_excluded", lambda *a, **k: 0)
+    facts = mb.build_facts(_C(), {"id": 2, "name": "AI in the SOC"}, date(2026, 11, 9), date(2026, 11, 15), cap=None)
+    assert [c["uri"] for c in facts["coverage"]] == ["x"] and facts["coverage_total"] == 1
+    coverage_sql = next(s for s in seen if "is_social" in s)
+    assert "ORDER BY x.is_social, x.publication_date DESC NULLS LAST" in coverage_sql
+    assert "COALESCE(ma.review_verdict, '') <> 'noise'" in coverage_sql

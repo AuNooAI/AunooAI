@@ -135,8 +135,8 @@ def default_ref(kind: str, today: Optional[date] = None) -> date:
 # Stage 1 — the facts, from stored rows only
 # ---------------------------------------------------------------------------
 
-def build_facts(conn, market: Dict[str, Any], start: date, end: date
-                ) -> Dict[str, Any]:
+def build_facts(conn, market: Dict[str, Any], start: date, end: date,
+                cap: Optional[int] = MAX_FACTS_PER_SECTION) -> Dict[str, Any]:
     """Everything the briefing is allowed to say, drawn from the database.
 
     ``build_brief()`` already assembles the standing parts — coverage, the
@@ -181,19 +181,39 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date
         ) x ORDER BY x.publication_date DESC NULLS LAST
     """), bounds).mappings().all()]
 
-    # Third-party coverage: everything matched that is not a vendor's own post.
+    # Third-party coverage: everything matched that is not a vendor's own
+    # post, less what the review pass read and called noise. Articles come
+    # before social posts, each newest first, so the cap below cuts social
+    # posts before it cuts reporting: 199 of the 214 for the week of 9 Nov
+    # on the AI SOC market were posts on X, Bluesky or Reddit, most of them
+    # repeating a vendor's news.
+    #
+    # Until 16 Nov 2026 this list came back in order of URL, because that is
+    # what DISTINCT ON sorts by, and the cap below then kept the first 80 of
+    # the alphabet: for the week of 9 Nov the AI SOC market had 234 such
+    # articles, and the writers saw the 80 whose addresses sorted first
+    # (bsky.app, businesswire.com, ...) and none of the other 154. It also
+    # held 5 articles the review had marked noise, and 13 that were already
+    # in the announcements above, so those reached the writer twice.
+    announced = {a["uri"] for a in announcements}
     coverage = [dict(r) for r in conn.execute(text(f"""
-        SELECT DISTINCT ON (a.uri)
-               a.uri, a.title, a.news_source, a.publication_date,
-               ma.matched_terms
-        FROM bw_market_articles ma
-        JOIN articles a ON a.uri = ma.article_uri
-        WHERE ma.market_id = :m
-          AND COALESCE(a.bias_source, '') <> 'vendor:linkedin'
-          AND {in_market}
-          AND a.publication_date >= :d0 AND a.publication_date <= :d1
-        ORDER BY a.uri, a.publication_date DESC NULLS LAST
-    """), bounds).mappings().all()]
+        SELECT * FROM (
+            SELECT DISTINCT ON (a.uri)
+                   a.uri, a.title, a.news_source, a.publication_date,
+                   ma.matched_terms,
+                   ((a.social_meta IS NOT NULL AND a.social_meta::text <> 'null')
+                    OR COALESCE(a.news_source, '') LIKE 'xpoz:%'
+                    OR COALESCE(a.news_source, '') = 'bluesky') AS is_social
+            FROM bw_market_articles ma
+            JOIN articles a ON a.uri = ma.article_uri
+            WHERE ma.market_id = :m
+              AND COALESCE(a.bias_source, '') <> 'vendor:linkedin'
+              AND COALESCE(ma.review_verdict, '') <> 'noise'
+              AND {in_market}
+              AND a.publication_date >= :d0 AND a.publication_date <= :d1
+            ORDER BY a.uri, a.publication_date DESC NULLS LAST
+        ) x ORDER BY x.is_social, x.publication_date DESC NULLS LAST, x.uri
+    """), bounds).mappings().all() if r["uri"] not in announced]
 
     brief = mp.build_brief(conn, market, days=max(
         1, (datetime.now(timezone.utc).date() - start).days))
@@ -233,8 +253,11 @@ def build_facts(conn, market: Dict[str, Any], start: date, end: date
     # Both queries already order newest-first, so keeping the first N keeps
     # the most recent — the ones a monthly-scale briefing would emphasise
     # anyway.
-    announcements = announcements[:MAX_FACTS_PER_SECTION]
-    coverage = coverage[:MAX_FACTS_PER_SECTION]
+    # ``cap=None`` hands over the whole period: the weekly post folds copies
+    # of one story together first and bounds what it sends afterwards.
+    if cap is not None:
+        announcements = announcements[:cap]
+        coverage = coverage[:cap]
 
     # Stable citation IDs, one per fact, in the order the model will see
     # them. Scoped to announcements/coverage — the only sections that are

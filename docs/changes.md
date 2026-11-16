@@ -6,17 +6,30 @@ Daylight Security's $80 million round three times, Bricklayer AI's access-contro
 Binalyze and Brandefense partnership twice, and most items carried a second sentence of detail.
 
 ### Cause
+- **The list of third-party coverage was cut in order of URL.** `market_briefing.build_facts` used
+  `DISTINCT ON (a.uri)` with no outer sort, then kept the first 80. For the week of 9 Nov the AI SOC
+  market had 234 such articles; the writers of the weekly post and of the briefings saw the 80 whose
+  addresses sorted first and none of the other 154. A comment above the cap said both lists were
+  newest first. The list also held 5 articles the review had marked noise.
 - **The writer was asked about each post on its own.** `compose()` sent every vendor post and article
   to the model separately, 15 to a call, so no call could see that one piece of news had arrived as
   several posts. Daylight's round was 14 articles that week: the vendor's post, a news article, a
   second celebration post and social echoes. The event layer had already joined some of them into one
   event; the post did not read that.
-- **The same article was sent twice.** 13 of the week's 159 items were in both input lists.
+- **The same article was sent twice.** An article with a "signal" verdict that was not a LinkedIn
+  post was in both lists `build_facts` returns: 13 of the week's 159 items.
 - **The duplicate check could not match a short account with a long one.** It compared the share of
   all words in two sentences (0.3), which a 9-word and a 35-word account of one fact never reach.
 - **Each item could run to two sentences and a bullet held three items** (commit `9020112a`, 9 Nov).
 - **More copies arrived this week.** The 15 Nov market change let 659 social posts into the SOC
   market's list that the collection score had hidden, many of them echoes of vendor news.
+
+### Fix: `app/services/market_briefing.py` (`build_facts`, used by the briefings and the weekly post)
+The coverage list no longer repeats an announcement, leaves out what the review marked noise, and is
+sorted in SQL: articles before social posts, each newest first, so the cap of 80 cuts social posts
+before reporting. Of the week's 214 remaining coverage items, 192 are social posts and 22 are
+articles; all 22 now reach the writers. `cap=None` returns the whole period, which the weekly post
+uses: it folds copies together first and bounds developments (`MAX_DEVELOPMENTS`, 240), not posts.
 
 ### Fix: `app/services/market_weekly_post.py`
 The post now follows `docs/AI_DESIGN_PATTERNS.md` 4.4 (remove copies before the model) and 6.9
@@ -43,12 +56,16 @@ The post now follows `docs/AI_DESIGN_PATTERNS.md` 4.4 (remove copies before the 
 Settings: `MARKET_WEEKLY_POST_JUDGE_MODEL` (empty: the writer's model).
 
 ### Verification
-- `pytest tests/test_market_weekly_post.py`: 27 passed (10 new).
-- Week of 9 Nov on the SOC market, real data: 159 items, 146 distinct, 115 developments; 175 pairs put
-  to the decision model in 5 seconds, 21 joined. Daylight's round is one development of six posts.
-- The post written from it: 338 words, nine developments, each one sentence of 21 to 30 words, none
-  repeated. Stored as post 17; the 586-word version is in
-  `data/backups/weekly_post_17_2026-11-16.json`. Not mailed again.
+- `pytest tests/test_market_weekly_post.py tests/test_market_briefing_citations.py
+  tests/test_market_briefing_feed.py`: 59 passed (13 new).
+- Week of 9 Nov on the SOC market, real data, whole week: 297 posts, none listed twice, 235
+  developments; 402 pairs put to the decision model, 52 joined. The run takes about three minutes.
+- The post generated from it: 360 words, ten developments, each one sentence of 24 to 29 words, no
+  vendor named twice. It includes COGNNA's investment from Wa'ed Ventures, which the alphabetical cut
+  never showed the writer. The 586-word version is in `data/backups/weekly_post_17_2026-11-16.json`.
+  Not mailed again.
+- Exposure management (ctem market 2) and Securing AI (aisecurity market 1), generated on their own
+  code before the `build_facts` change: 281 and 235 words, no vendor's development repeated.
 - Known weak case: Kai Security's recap post of two launches still groups with one of each. The code
   check after the writer caught the resulting repeat.
 
