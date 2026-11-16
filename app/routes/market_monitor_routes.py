@@ -2495,6 +2495,10 @@ class ReviewFix(BaseModel):
     note: str = ""
 
 
+#: Event rebuilds started by an Accept, held so they are not collected mid-run.
+_EVENT_REBUILDS: set = set()
+
+
 class ReviewClose(BaseModel):
     outcome: str = Field(..., pattern="^(accepted|dismissed)$")
     note: str = ""
@@ -2524,7 +2528,11 @@ async def market_review_fix(market_id: int, task_id: int, body: ReviewFix,
 @router.post("/markets/{market_id}/review-tasks/{task_id}/close")
 async def market_review_close(market_id: int, task_id: int, body: ReviewClose,
                               session=Depends(verify_session_api)):
-    """Accept a task as unanswerable, or dismiss it as mistaken."""
+    """Accept a task as unanswerable, or dismiss it as mistaken.
+
+    Accepting a refused vendor article admits it to the market; its events are
+    then rebuilt in the background, so the reply does not wait on the model.
+    """
     from app.services import market_review as mrv
 
     def _work():
@@ -2539,7 +2547,14 @@ async def market_review_close(market_id: int, task_id: int, body: ReviewClose,
         finally:
             conn.close()
 
-    return await asyncio.to_thread(_work)
+    out = await asyncio.to_thread(_work)
+    if out.get("admitted"):
+        job = asyncio.create_task(
+            mrv.rebuild_events(market_id, task_id, out["admitted"]))
+        _EVENT_REBUILDS.add(job)
+        job.add_done_callback(_EVENT_REBUILDS.discard)
+        out["rebuilding"] = True
+    return out
 
 
 @router.post("/markets/{market_id}/review-tasks/auto-close")

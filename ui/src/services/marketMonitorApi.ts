@@ -1786,7 +1786,7 @@ export async function fixReviewTask(
 export async function closeReviewTask(
   marketId: number, taskId: number, outcome: 'accepted' | 'dismissed',
   note = '',
-): Promise<{ ok: boolean; outcome: string }> {
+): Promise<{ ok: boolean; outcome: string; rebuilding?: boolean }> {
   return jsonOrThrow(
     await fetch(`${BASE}/markets/${marketId}/review-tasks/${taskId}/close`, {
       method: 'POST', credentials: 'include',

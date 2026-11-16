@@ -287,8 +287,12 @@ def candidates(conn, market_id: int, *, limit: int = 200,
                 days: Optional[int] = None,
                 redo: bool = False,
                 kinds: Optional[List[str]] = None,
-                force: bool = False) -> List[Dict[str, Any]]:
+                force: bool = False,
+                uris: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Vendor posts for this market's vendors that have not been read yet.
+
+    ``uris`` narrows the read to those articles, for reading one article now
+    (an editor's Accept in the review queue) instead of at the nightly pass.
 
     Selected from ``bw_article_categories`` rather than from the article's
     topic, because a post's topic is its own vendor's Brand Watch lane and
@@ -340,6 +344,9 @@ def candidates(conn, market_id: int, *, limit: int = 200,
     if kinds:
         where.append("LOWER(ma.review_kind) = ANY(:kinds)")
         params["kinds"] = [k.lower() for k in kinds]
+    if uris:
+        where.append("a.uri = ANY(:uris)")
+        params["uris"] = list(uris)
     if days:
         from datetime import timedelta
 
@@ -365,7 +372,7 @@ def candidates(conn, market_id: int, *, limit: int = 200,
         LIMIT :lim
     """), params).mappings().all()
     out = [dict(r) for r in rows]
-    if not redo and not kinds:
+    if not redo and not kinds and not uris:
         out += followed_candidates(conn, market_id, limit=max(0, limit - len(out)), days=days)
     return out
 
@@ -1137,11 +1144,12 @@ async def review(conn, market_id: int, market_name: str, *,
                  limit: int = 200, batch: int = DEFAULT_BATCH,
                  days: Optional[int] = None, redo: bool = False,
                  kinds: Optional[List[str]] = None,
-                 dry_run: bool = False, force: bool = False) -> Dict[str, Any]:
+                 dry_run: bool = False, force: bool = False,
+                 uris: Optional[List[str]] = None) -> Dict[str, Any]:
     """Read unreviewed vendor posts and record what each one is."""
     model = _model()
     posts = candidates(conn, market_id, limit=limit, days=days, redo=redo,
-                       kinds=kinds, force=force)
+                       kinds=kinds, force=force, uris=uris)
     result: Dict[str, Any] = {
         "model": model, "candidates": len(posts), "reviewed": 0,
         "batches": 0, "failed_batches": 0, "dry_run": dry_run,
@@ -1179,7 +1187,10 @@ async def review(conn, market_id: int, market_name: str, *,
         conn.commit()
 
     # Customer posts judged before the reading existed, or whose reading the
-    # model left out, get it here without their verdict being re-asked.
+    # model left out, get it here without their verdict being re-asked. Not on
+    # a read of named articles: this pass is market-wide and the nightly run's.
+    if uris:
+        return result
     try:
         result["customers"] = await read_customers(conn, market_id, market_name,
                                                    limit=limit, batch=batch)
@@ -1219,7 +1230,8 @@ def _earned_press_sql(alias: str = "a") -> str:
 
 def earned_candidates(conn, market_id: int, *, limit: int = 100,
                       days: Optional[int] = None,
-                      redo: bool = False) -> List[Dict[str, Any]]:
+                      redo: bool = False,
+                      uris: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Trade-press articles naming at least one of the market's vendors.
 
     The term scan is a prefilter, not an attribution. It answers "is it worth
@@ -1237,6 +1249,9 @@ def earned_candidates(conn, market_id: int, *, limit: int = 100,
                               "minlen": EARNED_MIN_TERM}
     if not redo:
         where.append("ma.review_verdict IS NULL")
+    if uris:
+        where.append("a.uri = ANY(:uris)")
+        params["uris"] = list(uris)
     if days:
         from datetime import timedelta
 
@@ -1474,11 +1489,12 @@ async def _check_earned(verdicts: List[Dict[str, Any]],
 async def review_earned(conn, market_id: int, market_name: str, *,
                         limit: int = 100, batch: int = DEFAULT_BATCH,
                         days: Optional[int] = None, redo: bool = False,
-                        dry_run: bool = False) -> Dict[str, Any]:
+                        dry_run: bool = False,
+                        uris: Optional[List[str]] = None) -> Dict[str, Any]:
     """Read unreviewed trade-press articles and record who and what."""
     model = _model()
     posts = earned_candidates(conn, market_id, limit=limit, days=days,
-                              redo=redo)
+                              redo=redo, uris=uris)
     result: Dict[str, Any] = {
         "model": model, "candidates": len(posts), "reviewed": 0,
         "batches": 0, "failed_batches": 0, "dry_run": dry_run,

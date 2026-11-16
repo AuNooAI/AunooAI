@@ -3745,7 +3745,11 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
                       )}
                       <button disabled={busy} onClick={async () => {
                         if (marketId === null) return;
-                        await closeReviewTask(marketId, t.id, 'accepted');
+                        const r = await closeReviewTask(marketId, t.id, 'accepted');
+                        if (r.rebuilding) {
+                          setToggleResult('Article added to the market. If it reports '
+                            + 'vendor news, its event appears within a minute.');
+                        }
                         reload();
                       }}
                         title={t.kind === 'market_near_miss'

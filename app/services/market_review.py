@@ -134,6 +134,9 @@ def close_task(conn, market_id: int, task_id: int, *, outcome: str,
                note: str = "") -> Dict[str, Any]:
     """Accept or dismiss a task. For every kind but one this changes no data.
 
+    When an Accept admitted an article, the result carries ``admitted`` (its
+    uri) so the caller can start ``rebuild_events`` for it.
+
     ``accepted`` is for a question with no answer — a company founded in 2026
     cannot have a year-on-year growth figure, and no correction will make one
     exist. ``dismissed`` is for a flag that was wrong. Recording which is which
@@ -145,13 +148,15 @@ def close_task(conn, market_id: int, task_id: int, *, outcome: str,
     # refused just under its pass mark. Accepting it is the person overruling
     # the refusal, so the article joins the market.
     from app.services import market_admission
+    admitted: Optional[str] = None
     task = conn.execute(text("""SELECT kind, source_ref FROM bw_review_tasks
                                  WHERE id = :i AND market_id = :m"""),
                         {"i": task_id, "m": market_id}).mappings().first()
     if task and task["kind"] == market_admission.NEAR_MISS_KIND and outcome == "accepted":
         ref = task["source_ref"] if isinstance(task["source_ref"], dict) else json.loads(task["source_ref"] or "{}")
-        if ref.get("article_uri"):
-            market_admission.admit_by_operator(conn, market_id, ref["article_uri"])
+        if ref.get("article_uri") and market_admission.admit_by_operator(
+                conn, market_id, ref["article_uri"]):
+            admitted = ref["article_uri"]
     updated = conn.execute(text("""
         UPDATE bw_review_tasks
         SET status = 'resolved', outcome = :o,
@@ -163,7 +168,111 @@ def close_task(conn, market_id: int, task_id: int, *, outcome: str,
     conn.commit()
     if not updated:
         raise ValueError("task not found")
-    return {"ok": True, "id": task_id, "outcome": outcome}
+    out: Dict[str, Any] = {"ok": True, "id": task_id, "outcome": outcome}
+    if admitted:
+        out["admitted"] = admitted
+    return out
+
+
+#: The extractors that turn a read article into an event: the vendor's own
+#: page or release first, then press coverage, as the nightly run orders them.
+_ARTICLE_EXTRACTORS = ["owned_post", "coverage"]
+
+
+async def rebuild_events(market_id: int, task_id: int, uri: str) -> Dict[str, Any]:
+    """Give an article an editor just accepted its events now.
+
+    An admitted article reaches the pages as an event in two steps the nightly
+    run makes: the review reads it (what kind of news, about which vendor) and
+    the extractors record the event. Both are run here for this one article,
+    so the editor does not wait a night to see what the Accept did.
+
+    An event the clean-up withdrew because its only article had been refused
+    is brought back when this article is its evidence again. Only those: an
+    event rejected for any other reason still had evidence, and stays as it is.
+
+    What happened is written on the task (``resolution.events``).
+    """
+    import asyncio
+
+    from app.database import get_database_instance
+    from app.services import entity_events, market_post_review as mpr
+    from app.services.entity_event_extractors import run_all
+
+    result: Dict[str, Any] = {"article": uri}
+    conn = get_database_instance()._temp_get_connection()
+    try:
+        name = conn.execute(text("SELECT name FROM bw_markets WHERE id = :m"),
+                            {"m": market_id}).scalar() or ""
+        emptied = [r[0] for r in conn.execute(text("""
+            SELECT e.id FROM bw_entity_events e
+             WHERE e.status = 'rejected'
+               AND NOT EXISTS (SELECT 1 FROM bw_entity_event_evidence x
+                                WHERE x.event_id = e.id)""")).fetchall()]
+        conn.commit()
+
+        own = await mpr.review(conn, market_id, name, uris=[uri], limit=5)
+        press = await mpr.review_earned(conn, market_id, name, uris=[uri], limit=5)
+        conn.commit()
+        read = conn.execute(text("""
+            SELECT review_verdict, review_kind FROM bw_market_articles
+             WHERE market_id = :m AND article_uri = :u"""),
+            {"m": market_id, "u": uri}).mappings().first()
+        result["read_as"] = dict(read) if read else None
+        result["failed_batches"] = own["failed_batches"] + press["failed_batches"]
+
+        def _extract() -> None:
+            c = get_database_instance()._temp_get_connection()
+            try:
+                brands = [r[0] for r in c.execute(text("""
+                    SELECT DISTINCT brand_id FROM bw_entity_content_links
+                     WHERE article_uri = :u"""), {"u": uri}).fetchall()]
+                for brand_id in brands:
+                    run_all(c, brand_id=int(brand_id), only=_ARTICLE_EXTRACTORS)
+                c.commit()
+                back = [r[0] for r in c.execute(text("""
+                    SELECT DISTINCT e.id FROM bw_entity_events e
+                      JOIN bw_entity_event_evidence x ON x.event_id = e.id
+                     WHERE x.article_uri = :u AND e.status = 'rejected'
+                       AND e.id = ANY(:emptied)"""),
+                    {"u": uri, "emptied": emptied}).fetchall()]
+                if back:
+                    c.execute(text("""UPDATE bw_entity_events
+                                         SET status = 'active', updated_at = NOW()
+                                       WHERE id = ANY(:i)"""), {"i": back})
+                    for event_id in back:
+                        entity_events.recompute_corroboration(c, event_id)
+                        entity_events.project_to_markets(c, event_id)
+                    c.commit()
+                result["events"] = [dict(r) for r in c.execute(text("""
+                    SELECT DISTINCT e.id, e.title, e.status FROM bw_entity_events e
+                      JOIN bw_entity_event_evidence x ON x.event_id = e.id
+                     WHERE x.article_uri = :u ORDER BY e.id"""), {"u": uri}).mappings().all()]
+                result["brought_back"] = back
+            finally:
+                c.close()
+
+        await asyncio.to_thread(_extract)
+    except Exception as exc:  # noqa: BLE001 — the Accept stands; the nightly run rebuilds
+        logger.exception("review task %s: rebuilding events for %s failed", task_id, uri)
+        result["error"] = str(exc)[:300]
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        conn.execute(text("""
+            UPDATE bw_review_tasks
+               SET resolution = COALESCE(resolution, '{}'::jsonb)
+                                || jsonb_build_object('events', CAST(:r AS JSONB)),
+                   updated_at = NOW()
+             WHERE id = :i AND market_id = :m"""),
+            {"i": task_id, "m": market_id, "r": json.dumps(result, default=str)})
+        conn.commit()
+    finally:
+        conn.close()
+    logger.info("review task %s: events rebuilt for %s: %s", task_id, uri, result)
+    return result
 
 
 def auto_close(conn, market_id: int, *, dry_run: bool = False) -> Dict[str, Any]:

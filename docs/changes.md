@@ -99,7 +99,7 @@ In the queue, **Accept** puts the article in the market (`market_review.close_ta
 refusal) and **Dismiss** leaves it out. A dismissed task is not reopened, and
 `market_admission_backfill.py --one-question` no longer asks a person's verdict again. There is no
 new screen: the task's text carries the vendor, the title and the URL, and the two existing buttons
-do the work. The Accept button's hover text still describes the older kinds of task.
+do the work.
 
 A web address in a task's text is a link that opens in a new tab (`LinkedText` in
 `ui/src/components/newsfeed/MarketMonitorTab.tsx`). bugfixing and ctem run one UI build, made
@@ -114,8 +114,29 @@ management markets, 22 on Securing AI. The accept path was run against one task 
 inside a transaction and rolled back. A first run without the date limit queued 509 tasks; the
 374 for older articles were deleted the same minute.
 
-Not done: accepting a task does not rebuild events from the article; the nightly event extraction
-picks it up like any other new article in the market.
+### Accept rebuilds the article's events at once (`market_review.rebuild_events`)
+
+Accepting a refused vendor article only added it to the market's list. Its event came a night
+later, because two scheduled steps make one: the review reads the article (what kind of news,
+about which vendor) and the extractors record the event.
+
+Accept now runs both steps for that one article, in the background, so the button returns at
+once. `market_post_review.candidates`, `review`, `earned_candidates` and `review_earned` take
+`uris` to read named articles only. The extractors `owned_post` and `coverage` then run for the
+vendors the article is linked to. An event the clean-up had set to `rejected` because its only
+article was refused comes back when the accepted article is its evidence again; an event
+rejected for any other reason still had evidence and is left alone. What happened is written on
+the task under `resolution.events`. If the rebuild fails the Accept stands and the nightly run
+makes the event.
+
+The hover text on Accept and Dismiss says what each does to a refused article, and the page
+confirms an Accept with "Article added to the market. If it reports vendor news, its event
+appears within a minute."
+
+Tested on bugfixing by accepting three queued articles through the same two calls the route
+makes, then undoing each. A CrowdStrike blog post was read as a launch and joined a live
+CrowdStrike launch event in 11 seconds. Two posts from X were admitted and made no event,
+which is the pipeline's rule: a social post is not an event source. On all three sites.
 
 ### Verification
 - Unit tests: 31 pass on ctem, 19 on aisecurity (it has no `test_market_scope.py` or connector cap test).
