@@ -99,14 +99,18 @@ def vendor_questions(about: str) -> Dict[str, Dict[str, Any]]:
             "criteria": {
                 "true": ("The article is about the market's subject as described; or it "
                          "reports company news about `vendor` of one of these kinds: a funding round, an "
-                         "acquisition or merger, an executive joining or leaving, layoffs "
+                         "acquisition or merger, its quarterly or annual financial results, an "
+                         "executive or board member joining or leaving, layoffs "
                          "or a reported hiring drive, a named customer, a security breach of `vendor` "
-                         "itself, a rebrand, or a certification or compliance attestation "
+                         "itself, a rebrand, an industry award or analyst recognition it has "
+                         "won, or a certification or compliance attestation "
                          "that is not only for a product `vendor.about` does not describe "
                          "as serving this market; or it announces a new feature, capability "
                          "or integration of the product that `vendor.about` says `vendor` "
                          "sells for this market, whether or not the article restates what "
-                         "the product does"),
+                         "the product does; or it reports findings of `vendor`'s own "
+                         "research into the problem this market's products exist to "
+                         "measure or reduce"),
                 "false": ("The article is about another line of `vendor`'s business, or a "
                           "product that `vendor.about` does not describe as serving this "
                           "market, or an outage or fault of such a product; or it is a "

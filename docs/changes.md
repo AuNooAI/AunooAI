@@ -1,3 +1,81 @@
+## 2026-11-16 — Market membership: the one question now decides on the exposure management and AI security sites too
+
+### Goal
+Since 15 Nov the AI SOC market on bugfixing has let one question to the decision model (Jev) decide
+whether an article belongs to the market (`77a5d9b8`). The other two market sites still ran the
+14 Nov rule, where the relevance score given at collection could refuse an article unasked or admit
+it unasked. That commit held the fix back because the question got only 17 of 24 known exposure
+management cases right. Oliver asked for it on both sites.
+
+### The question's wording (`app/services/market_admission.py`, `vendor_questions`)
+The misses were Rapid7's quarterly results, an award, and its research on how fast vulnerabilities
+are exploited. The list of company news that always belongs had no line for results or awards, and
+the "no" list turned away all vendor research. The yes-list now also names:
+
+- the vendor's quarterly or annual financial results;
+- a board member joining or leaving (it said only "executive");
+- an industry award or analyst recognition the vendor has won;
+- findings of the vendor's own research into the problem the market's products exist to measure or
+  reduce.
+
+Known cases, each run against its own site's database with `scripts/market_question_trial.py`:
+
+| Market | Before | After |
+|---|---|---|
+| Exposure Management (ctem, market 2) | 16 of 24 | 21 of 24 |
+| AI in the SOC (bugfixing, market 2) | 53 of 54 | 52 or 53 of 54 over three runs |
+
+The SOC misses are two cases that score between 0.48 and 0.53, so they fall either side of the 0.5
+pass mark from run to run (CrowdStrike's browser security release and a Tracebit post matched to
+Embed Security by name). The three exposure management misses: a Rapid7 threat-intelligence launch
+and a Rapid7 research award are refused, and a Bluesky post about an autonomous pentest agent is
+admitted. There is no known-case file for the AI security market; the dry run was read by sample.
+
+### Code copied to ctem and aisecurity
+`app/services/market_admission.py`, `market_corpus.py`, `market_scope.py`,
+`scripts/market_admission_backfill.py`, `scripts/market_question_trial.py`, the two admission test
+files and `tests/data/market_question_cases_*.json`. ctem also got `app/mcp_access/dispatcher.py`
+(the connector drops the untranslated copy of a text when it is the same text) and its test.
+aisecurity's connector files differ from bugfixing's throughout, so its dispatcher was left alone.
+Old copies are beside each file as `*.bak-onequestion-20261116`.
+
+### What moved (`--one-question`, dry run read first, then applied from the saved answers)
+
+| Market | Asked | Came in | Went out | Events withdrawn | Events live again |
+|---|---|---|---|---|---|
+| ctem 1, European Exposure Management | 2,744 | 101 | 545 | 21 | 14 |
+| ctem 2, Exposure Management | 4,220 | 259 | 1,200 | 226 | 69 |
+| aisecurity 1, Securing AI | 15,577 | 587 | 3,873 | 33 | 26 |
+
+What went out on ctem is mostly pages on vendors' own sites that are not about exposure
+management: Group-IB threat research (128), NopSec how-tos (115), RCE Security advisories back to
+2012 (105), Dynatrace observability releases. Of the 243 events on ctem still withdrawn after the
+restore, 194 are research findings and 43 product launches. On aisecurity, 3,779 of the 3,873 were phrase matches
+with no vendor, 2,623 of them social posts.
+
+Backups: `data/backups/one_question_m1_2026-11-16.jsonl` on both sites and
+`one_question_m2_2026-11-16.jsonl` on ctem. Events were restored from the 14 and 15 Nov backups.
+
+### Verification
+- Unit tests: 31 pass on ctem, 19 on aisecurity (it has no `test_market_scope.py` or connector cap test).
+- `scripts/timeline_invariants.py`: all six rules 0 on both sites after the apply.
+- No refusal is left with the old `ingest_decision` engine on either site (207 on ctem and 1,106 on
+  aisecurity before).
+
+### Known weak spots
+- A large vendor whose own description does not mention the market loses its in-market releases.
+  Dynatrace's "Vulnerability risk exposure" dashboard scored 0.26 and its event was withdrawn.
+  The description comes from the vendor's LinkedIn profile.
+- A few launches at tracked vendors scored 0.40 to 0.47 and went out (Attaxion's partnership with
+  Cyber Defense, JupiterOne's MCP server, Aikido's Android pentesting on market 1).
+- 276 of 4,220 answers on ctem 2 and 1,082 of 15,577 on aisecurity sit within 0.05 of the pass mark.
+- The SOC market on bugfixing was asked under the 15 Nov wording and has not been asked again.
+  New articles there get the new wording once the service restarts.
+
+### Propagation
+ctem restarted 16:27 and aisecurity 16:01 on 16 Nov, both on the new code. bugfixing has the new
+wording on disk and picks it up at its next restart. Nothing is pushed.
+
 ## 2026-11-16 — Weekly LinkedIn post: one item per development, one sentence each, and a review before it is mailed
 
 ### Goal

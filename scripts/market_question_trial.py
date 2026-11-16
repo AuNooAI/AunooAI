@@ -5,7 +5,11 @@ gets right. Reads only; one model call per case.
 
 Run it before and after any change to the wording in
 app/services/market_admission.py. On 15 Nov 2026 the wording in use scored
-54 of 54 on the AI SOC cases and 17 of 24 on the exposure management cases."""
+54 of 54 on the AI SOC cases and 17 of 24 on the exposure management cases.
+On 16 Nov the yes-list gained financial results, awards and the vendor's own
+research on the market's problem: 21 of 24 on exposure management, 52 or 53
+of 54 on AI SOC (two cases score within 0.03 of the pass mark and flip between
+runs). Run each site's cases against that site's database."""
 import sys, json
 from sqlalchemy import text
 from app.database import get_database_instance
