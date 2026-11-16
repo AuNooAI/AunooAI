@@ -300,3 +300,55 @@ class CompositeScorer(ArticleScorer):
             result.append(weighted_sum / total_weight if self.normalize else weighted_sum)
 
         return result
+
+
+class CorroborationScorer(ArticleScorer):
+    """
+    Scores a development by how widely it was reported.
+
+    For items that stand for one story with every report of it folded in
+    (the weekly market post's developments), not single articles. Reads
+    ``reports`` (all reports of the story) and ``independent_reports``
+    (those by someone other than the subject itself).
+
+    One report corroborates nothing, whoever wrote it: it scores 0. Each
+    further report adds ``report_points``, and when there is more than one
+    report, each of them by someone else adds ``independent_points`` on top,
+    so a round three outlets covered ranks above a vendor repeating its own
+    launch three times. (A lone social post that merely named a vendor used
+    to count as one independent report and outranked the vendor's own
+    announcement: Securing AI, week of 9 Nov 2026.)
+    """
+
+    name = "corroboration"
+    description = "Score by how many sources reported the item; a single report scores nothing"
+
+    def __init__(self, weight: float = 1.0, report_points: float = 20.0, independent_points: float = 15.0):
+        self.weight = weight
+        self.report_points = report_points
+        self.independent_points = independent_points
+
+    def score(self, article: Dict, context: SamplingContext) -> float:
+        reports = max(1, int(article.get('reports') or 1))
+        if reports < 2:
+            return 0.0
+        independent = max(0, min(reports, int(article.get('independent_reports') or 0)))
+        return min(100.0, (reports - 1) * self.report_points + independent * self.independent_points)
+
+
+class JudgedScorer(ArticleScorer):
+    """
+    Scores an item by a judge's probability already stored on it
+    (``judged_score``, 0-1), such as the cheap gate's answer to "is this a
+    concrete development?". An item with no answer scores in the middle.
+    """
+
+    name = "judged"
+    description = "Score by a stored judge probability (judged_score)"
+
+    def __init__(self, weight: float = 1.0):
+        self.weight = weight
+
+    def score(self, article: Dict, context: SamplingContext) -> float:
+        value = article.get('judged_score')
+        return 50.0 if value is None else max(0.0, min(100.0, float(value) * 100.0))

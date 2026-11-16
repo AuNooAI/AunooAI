@@ -227,11 +227,73 @@ def test_two_integrations_of_one_vendor_stay_two_developments():
     assert "Upwind" in bullets[0]["text"] and "OpenAI" in bullets[0]["text"] and not dropped
 
 
-def test_a_bullet_holds_two_developments():
+def test_a_bullet_holds_three_developments_at_most():
     bullets, dropped = _assembled([("analyst", v, c, f"{v} says Frost & Sullivan named it in the Frost Radar {n}.")
-                                   for v, c, n in (("Swimlane", 0.9, "one"), ("Sekoia", 0.8, "two"), ("Imperum", 0.7, "three"))])
-    assert "Swimlane" in bullets[0]["text"] and "Sekoia" in bullets[0]["text"] and "Imperum" not in bullets[0]["text"]
-    assert dropped[0]["reason"] == "bullet already has 2 developments"
+                                   for v, c, n in (("Swimlane", 0.9, "one"), ("Sekoia", 0.8, "two"),
+                                                   ("Imperum", 0.7, "three"), ("Torq", 0.6, "four"))])
+    assert "Imperum" in bullets[0]["text"] and "Torq" not in bullets[0]["text"]
+    assert dropped[0]["reason"] == "bullet already has 3 developments"
+
+
+def _kept(kind, vendor, confidence, sentence, reports=1, independent=0):
+    return {"sentence": sentence, "confidence": confidence, "kind": kind,
+            "item": {"vendor": vendor, "cite_id": vendor, "title": sentence, "uri": vendor,
+                     "reports": reports, "independent": independent}}
+
+
+def _group(uri, title, vendor=None, others=()):
+    return {"lead": _item(uri, title, vendor), "others": [_item(f"{uri}-{n}", t, v) for n, (t, v) in enumerate(others)]}
+
+
+def test_the_gate_drops_what_is_not_a_development_and_large_incumbents_before_asking():
+    groups = [_group("launch", "Kai launched Kai Labs", "Kai"),
+              _group("job", "Kai is hiring a detection engineer", "Kai"),
+              _group("ms", "Microsoft expanded its triage agent", "Microsoft"),
+              _group("down", "Torq shipped a thing", "Torq")]
+    asked = []
+
+    def judge(post):
+        asked.append(post["title"])
+        if "hiring" in post["title"]:
+            return {"kind": "launch", "score": 0.1}
+        return None if "Torq" in post["title"] else {"kind": "launch", "score": 0.9}
+    rows, stats = mwp.candidates(groups, {}, {"Kai", "Microsoft", "Torq"}, {"Microsoft"}, judge=judge)
+    assert "Microsoft expanded its triage agent" not in asked            # cheapest rejection first
+    assert [(r["uri"], r["category"]) for r in rows] == [("launch", "launch"), ("down", "unknown")]
+    assert stats == {"incumbent_only": 1, "asked": 3, "not_a_development": 1, "gate_unanswered": 1, "candidates": 2}
+
+
+def test_selection_is_the_sampling_presets_and_takes_the_most_widely_reported():
+    # 16 Nov 2026: every kind got its two most confident items, so a weak
+    # benchmark was in and the week's launches were out.
+    rows = [{"uri": f"l{i}", "category": "launch", "reports": 1, "independent_reports": 0, "judged_score": 0.9}
+            for i in range(6)] + [
+        {"uri": "vega", "category": "open_source", "reports": 1, "independent_reports": 0, "judged_score": 0.55},
+        {"uri": "daylight", "category": "funding", "reports": 12, "independent_reports": 9, "judged_score": 0.99},
+        {"uri": "kai", "category": "launch", "reports": 3, "independent_reports": 0, "judged_score": 0.8},
+        {"uri": "cognna", "category": "funding", "reports": 6, "independent_reports": 6, "judged_score": 0.8}]
+    rows.append({"uri": "lone", "category": "partnership", "reports": 1, "independent_reports": 1, "judged_score": 0.6})
+    picked = [r["uri"] for r in mwp.select(rows, limit=5)]
+    # more than one report first, others' reports above a vendor repeating itself;
+    # one report corroborates nothing, so a lone social post does not outrank a vendor's own launch
+    assert picked[:3] == ["daylight", "cognna", "kai"] and "vega" not in picked and "lone" not in picked
+    assert sum(u.startswith("l") for u in picked) == 2
+    from app.services.sampling import get_registry
+    assert get_registry().get_preset("weekly_post")["sampling"] == {"type": "corroboration", "params": {"max_per_category": 3}}
+
+
+def test_the_post_keeps_the_order_the_selection_gave():
+    kept = [_kept("launch", "Embed", 0.6, "Embed added three features."), _kept("launch", "Mars", 0.95, "Mars launched an IDE.")]
+    kept[0]["item"]["rank"], kept[1]["item"]["rank"] = 0, 1
+    index = {k["item"]["cite_id"]: {"uri": k["item"]["uri"], "title": k["sentence"], "vendor": k["item"]["vendor"]} for k in kept}
+    bullets, _ = mwp.assemble(kept, index, {"Embed", "Mars"})
+    assert bullets[0]["text"] == "Embed added three features. Mars launched an IDE."     # not by the writer's confidence
+
+
+def test_a_handle_names_the_vendor_and_soc_does_not():
+    assert mwp._names_in("@DropzoneAI has earned the 2026 Best in SaaS Award #DropzoneAI", "Dropzone AI")
+    assert not mwp._named_loosely("a platform for mid-market SOC teams", {"SOC Jedi.ai", "SOCNova"})
+    assert mwp._named_loosely("SOC Jedi.ai launched a console", {"SOC Jedi.ai"}) == {"SOC Jedi.ai"}
 
 
 def _item(uri, title, vendor=None):
@@ -423,3 +485,28 @@ def test_a_post_that_names_no_tracked_vendor_is_not_sent_to_the_writer():
     assert mwp.names_a_vendor(_item("a", "We launched", "Torq"), {}, vendors)
     assert mwp.names_a_vendor(_item("x", "Saudi company gets investment"), {"summary": "COGNNA received an investment"}, vendors)
     assert not mwp.names_a_vendor(_item("y", "Bay raised $37 million to watch AI agents"), {"summary": "An Israeli startup"}, vendors)
+
+
+def test_a_sentence_without_a_confidence_is_kept_and_a_stated_low_one_is_not():
+    batch = [_item("a", "Daylight raises $80M", "Daylight Security"), _item("b", "Torq ships", "Torq")]
+    reply = json.dumps([{"post": 1, "kind": "funding", "sentence": "Daylight Security raised $80M."},
+                        {"post": 2, "kind": "launch", "confidence": 0.2, "sentence": "Torq shipped a thing."}])
+    kept = mwp._matches(reply, batch)
+    assert [(k["item"]["uri"], k["confidence"]) for k in kept] == [("a", mwp.DEFAULT_CONFIDENCE)]
+
+
+def test_a_sentence_is_not_cut_at_a_title_or_an_initial():
+    s = "Horizon3.ai opened a lab under Purdue's Dr. Jane Smith to study AI attackers. It opens in May."
+    assert mwp._one_sentence(s) == "Horizon3.ai opened a lab under Purdue's Dr. Jane Smith to study AI attackers."
+    assert mwp._one_sentence("Daylight raised $80M from Okta Ventures Inc. It will hire.") == \
+        "Daylight raised $80M from Okta Ventures Inc. It will hire."   # "Inc." may be mid-sentence; kept whole, the word limit decides
+    assert len(mwp._sentences("Torq launched Retrospect. It moves old cases.")) == 2
+
+
+def test_the_gate_is_told_what_the_vendor_does():
+    seen = []
+    mwp.candidates([_group("g", "Guardrails for your AI agents: a real support inbox")], {}, {"Guardrails AI"}, set(),
+                   judge=lambda post: seen.append(post) or {"kind": "launch", "score": 0.1},
+                   abouts={"Guardrails AI": "Guardrails AI builds validators for LLM output"})
+    assert seen[0]["vendor"] == "Guardrails AI" and seen[0]["own_post"] is False
+    assert seen[0]["vendor_about"] == "Guardrails AI builds validators for LLM output"

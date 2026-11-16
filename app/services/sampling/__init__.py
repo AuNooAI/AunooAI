@@ -22,6 +22,8 @@ from .scorers import (
     DiversityScorer,
     SemanticRelevanceScorer,
     CompositeScorer,
+    CorroborationScorer,
+    JudgedScorer,
 )
 from .filters import (
     TopicFilter,
@@ -40,6 +42,7 @@ from .strategies import (
     SemanticSampling,
     CompositeSampling,
     RecencyDiversitySampling,
+    CorroborationSampling,
 )
 from .pipeline import ArticlePipeline
 from .registry import StrategyRegistry, get_registry

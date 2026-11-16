@@ -10,7 +10,8 @@ import logging
 from .base import ArticleScorer, FilterStrategy, SamplingStrategy, SamplingContext
 from .scorers import (
     SourceQualityScorer, RecencyScorer, ContentQualityScorer,
-    DiversityScorer, SemanticRelevanceScorer, CompositeScorer
+    DiversityScorer, SemanticRelevanceScorer, CompositeScorer,
+    CorroborationScorer, JudgedScorer
 )
 from .filters import (
     TopicFilter, DateRangeFilter, BiasFilter, FactualityFilter,
@@ -19,7 +20,7 @@ from .filters import (
 from .strategies import (
     RecencySampling, QualitySampling, DiversitySampling,
     TopicBalancedSampling, SemanticSampling, CompositeSampling,
-    RecencyDiversitySampling, RandomSampling
+    RecencyDiversitySampling, RandomSampling, CorroborationSampling
 )
 from .pipeline import ArticlePipeline, PipelineBuilder
 
@@ -60,6 +61,8 @@ class StrategyRegistry:
         self.register_scorer('diversity', DiversityScorer)
         self.register_scorer('semantic_relevance', SemanticRelevanceScorer)
         self.register_scorer('composite', CompositeScorer)
+        self.register_scorer('corroboration', CorroborationScorer)
+        self.register_scorer('judged', JudgedScorer)
 
         # Filters
         self.register_filter('topic', TopicFilter)
@@ -80,6 +83,7 @@ class StrategyRegistry:
         self.register_strategy('composite', CompositeSampling)
         self.register_strategy('recency_diversity', RecencyDiversitySampling)
         self.register_strategy('random', RandomSampling)
+        self.register_strategy('corroboration', CorroborationSampling)
 
         # Register preset pipelines
         self._register_preset_pipelines()
@@ -158,6 +162,18 @@ class StrategyRegistry:
             'sampling': {
                 'type': 'quality',
                 'params': {}
+            }
+        })
+
+        # The weekly market post (app/services/market_weekly_post.py): the
+        # week's developments, each with every report of it folded in.
+        self.register_preset('weekly_post', {
+            'name': 'weekly_post',
+            'description': 'Weekly market post: the most widely reported developments, at most three of one kind',
+            'filters': [],
+            'sampling': {
+                'type': 'corroboration',
+                'params': {'max_per_category': 3}
             }
         })
 

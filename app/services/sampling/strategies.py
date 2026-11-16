@@ -9,7 +9,8 @@ import random
 from collections import defaultdict
 
 from .base import SamplingStrategy, SamplingContext, ArticleScorer
-from .scorers import RecencyScorer, SourceQualityScorer, DiversityScorer, CompositeScorer, ContentQualityScorer
+from .scorers import (RecencyScorer, SourceQualityScorer, DiversityScorer, CompositeScorer,
+                      ContentQualityScorer, CorroborationScorer, JudgedScorer)
 
 
 class RecencySampling(SamplingStrategy):
@@ -388,3 +389,44 @@ class RandomSampling(SamplingStrategy):
             random.seed(self.seed)
 
         return random.sample(articles, min(limit, len(articles)))
+
+
+class CorroborationSampling(SamplingStrategy):
+    """
+    Selects the most widely reported items, with a cap per category.
+
+    Ranks by CorroborationScorer and JudgedScorer and takes from the top,
+    skipping an item once its category already holds ``max_per_category``.
+    Unlike DiversitySampling's round-robin it does not give every category a
+    place: a category with one weak item gets none while stronger items wait
+    in another.
+    """
+
+    name = "corroboration"
+    description = "Most widely reported items first, capped per category"
+
+    def __init__(self, max_per_category: Optional[int] = None,
+                 corroboration_weight: float = 2.0, judged_weight: float = 1.0):
+        self.max_per_category = max_per_category
+        self.scorer = CompositeScorer([
+            CorroborationScorer(weight=corroboration_weight),
+            JudgedScorer(weight=judged_weight),
+        ])
+
+    def sample(self, articles: List[Dict], limit: int, context: SamplingContext) -> List[Dict]:
+        if not articles:
+            return []
+        scores = self.scorer.score_batch(articles, context)
+        # sorted() is stable: equal scores keep the order they arrived in.
+        ranked = sorted(zip(articles, scores), key=lambda pair: pair[1], reverse=True)
+        selected: List[Dict] = []
+        per_category: Dict[str, int] = defaultdict(int)
+        for article, _score in ranked:
+            if len(selected) >= limit:
+                break
+            category = article.get('category') or article.get('primary_category') or 'Unknown'
+            if self.max_per_category is not None and per_category[category] >= self.max_per_category:
+                continue
+            per_category[category] += 1
+            selected.append(article)
+        return selected

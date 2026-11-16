@@ -55,6 +55,42 @@ The post now follows `docs/AI_DESIGN_PATTERNS.md` 4.4 (remove copies before the 
 
 Settings: `MARKET_WEEKLY_POST_JUDGE_MODEL` (empty: the writer's model).
 
+### Later the same day: the post is built as a funnel (`docs/AI_DESIGN_PATTERNS.md` Part 0, 4.5, 4.6, 6.2)
+The first version above still had the writer (Opus) read every development of the week, up to 240 in
+16 calls, and decide both what counted and how to say it; the post then took "the two most confident
+of each kind". In a week with thirteen launches and two open-source releases that put a 0.60 benchmark
+in and left the launches of the week's biggest climber out. The stages are now:
+
+1. **Posts that can be used.** Only posts that name a tracked vendor (`names_a_vendor`); a development
+   naming only large incumbents is dropped before anything is asked about it (`candidates`).
+2. **Group** copies of one story (`group_developments`, as above).
+3. **Cheap gate (4.6).** The decision model says what kind each development is, or none
+   (`development_kind`, one call each, with the vendor's own description in view). No answer keeps it.
+4. **Select (4.5).** The sampling framework's new `weekly_post` preset
+   (`app/services/sampling/`: `CorroborationScorer`, `JudgedScorer`, `CorroborationSampling`) takes
+   the most widely reported, at most three of one kind. One report corroborates nothing; each further
+   report adds 20 points and each by someone other than the vendor 15 more.
+5. **Write.** Opus gets only the 16 selected, in one call. A reply with no usable sentence is asked
+   for again; twice raises `WriterFailed`, so nothing is stored or mailed (6.2).
+6. **Code checks and review**, as above. The post keeps the selection's order.
+
+`compose()` returns `selection`: each selected development with its rank, kind, report counts, the
+gate's score and whether the writer wrote it.
+
+Also fixed on the way: a sentence returned without a confidence value was thrown away (every sentence
+of one run); "SOC" was read as the vendor SOC Jedi.ai; a handle such as "@DropzoneAI" did not name
+Dropzone AI; a sentence was cut at "Dr."; the briefing counted every job listing ever collected as
+open; the briefing took unread social posts as coverage (it reported a round from 22 Oct as new).
+
+Week of 9 Nov, generated on each site's own code, nothing stored or mailed: AI SOC 190 posts, 128
+developments, 75 put to the gate, 45 candidates, 15 to the writer, 10 in the post; Securing AI 165,
+128, 81, 19, 12, 7; exposure management 155, 135, 121, 44, 12, 10. About 75 seconds a market and
+one or two Opus calls, against about three minutes and nine to sixteen.
+
+Known limits: the kind a development is given is loose (a customer win was read as a partnership);
+Quilr's round is refused because the writer calls the company WhiteMatter, a name the market does
+not have; ranking by reports favours news that social accounts repeat.
+
 ### Verification
 - `pytest tests/test_market_weekly_post.py tests/test_market_briefing_citations.py
   tests/test_market_briefing_feed.py`: 59 passed (13 new).
