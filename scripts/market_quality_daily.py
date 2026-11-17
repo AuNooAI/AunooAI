@@ -45,19 +45,42 @@ MIN_ITEMS = 8
 NEAR_THRESHOLD = 0.9
 
 
+#: Every page section the checks read.
+SECTIONS = ("", "&section=moves", "&section=launches", "&section=cases",
+            "&section=voices", "&section=social")
+#: Pages fetched in this run, by section. main() fills it before it opens the
+#: database connection: a page can take over a minute to build, and the
+#: database closes a connection left idle inside a transaction for 60 seconds.
+#: From 11 to 17 Nov 2026 that ended this report every morning.
+_PAGES: dict = {}
+
+
 def _page_html(market_id: int, section: str = "") -> str:
+    """One page section as a reader gets it, fetched once per run."""
     import time
 
+    key = (market_id, section)
+    if key in _PAGES:
+        if isinstance(_PAGES[key], Exception):
+            raise _PAGES[key]
+        return _PAGES[key]
     from app.routes.market_monitor_routes import _market_report_token
 
+    # A signed link, as the app's Share button makes: most markets are not
+    # public, and the signed view is the shared view a reader gets.
     port = os.getenv("PORT", "10004")
     exp = int(time.time()) + 3600
     url = (f"http://127.0.0.1:{port}/api/market-monitor/markets/{market_id}/"
            f"report.html?public=1&exp={exp}&token={_market_report_token(market_id, exp)}"
            f"{section}")
     req = urllib.request.Request(url, headers={"X-Forwarded-Proto": "https"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return resp.read().decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            _PAGES[key] = resp.read().decode("utf-8", "replace")
+    except Exception as exc:  # noqa: BLE001 — kept, so the lint reports it once
+        _PAGES[key] = exc
+        raise
+    return _PAGES[key]
 
 
 #: Where the words of an item on the page may come from (market_assessment.
@@ -89,20 +112,7 @@ def provenance(market_id: int) -> list:
 
 
 def _page_text(market_id: int, section: str = "") -> str:
-    import time
-
-    from app.routes.market_monitor_routes import _market_report_token
-
-    # A signed link, as the app's Share button makes: most markets are not
-    # public, and the signed view is the shared view a reader gets.
-    port = os.getenv("PORT", "10004")
-    exp = int(time.time()) + 3600
-    url = (f"http://127.0.0.1:{port}/api/market-monitor/markets/{market_id}/"
-           f"report.html?public=1&exp={exp}&token={_market_report_token(market_id, exp)}"
-           f"{section}")
-    req = urllib.request.Request(url, headers={"X-Forwarded-Proto": "https"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        raw = resp.read().decode("utf-8", "replace")
+    raw = _page_html(market_id, section)
     raw = re.sub(r"<style.*?</style>|<script.*?</script>", " ", raw, flags=re.S)
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw)))
 
@@ -233,6 +243,12 @@ def main() -> int:
     ap.add_argument("--market", type=int, required=True)
     args = ap.parse_args()
     from app.services import market_assessment as ma
+
+    for section in SECTIONS:
+        try:
+            _page_html(args.market, section)
+        except Exception:  # noqa: BLE001 — lint() reports the section
+            pass
 
     with get_database_instance()._temp_get_connection() as conn:
         name = conn.execute(text("SELECT name FROM bw_markets WHERE id = :m"),
