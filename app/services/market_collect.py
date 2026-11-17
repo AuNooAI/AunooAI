@@ -287,6 +287,25 @@ def land_article(conn, *, uri: str, title: str, summary: str, news_source: str,
     return bool(row)
 
 
+def keep_full_text(conn, uri: str, content: Optional[str], topic: str) -> bool:
+    """Store a post's whole text in ``raw_articles``, where a web article's
+    full text already lives and nothing later rewrites it. Returns True when
+    a row was written. A shorter text never replaces a longer one."""
+    body = (content or "").strip()
+    if not uri or not body:
+        return False
+    row = conn.execute(text("""
+        INSERT INTO raw_articles (uri, raw_markdown, topic, last_updated)
+        VALUES (:uri, :body, :topic, CURRENT_TIMESTAMP)
+        ON CONFLICT (uri) DO UPDATE
+           SET raw_markdown = EXCLUDED.raw_markdown,
+               last_updated = CURRENT_TIMESTAMP
+         WHERE length(COALESCE(raw_articles.raw_markdown, '')) < length(EXCLUDED.raw_markdown)
+        RETURNING uri
+    """), {"uri": uri, "body": body, "topic": topic}).fetchone()
+    return bool(row)
+
+
 def _translate_landed(conn, uri: str, title: str, summary: str) -> None:
     """Put a newly landed non-English post into English, keeping the original.
 
@@ -585,7 +604,7 @@ def ingest_posts(conn, *, run: Dict[str, Any], records: List[dict],
         map_company_post, normalize_linkedin_key,
     )
 
-    stored = attributed = dropped = unmatched = stale = 0
+    stored = attributed = full_texts = dropped = unmatched = stale = 0
     for raw in records:
         if not isinstance(raw, dict):
             continue
@@ -617,13 +636,20 @@ def ingest_posts(conn, *, run: Dict[str, Any], records: List[dict],
         )
         if is_new:
             stored += 1
+        # The whole post, on every pass so a post the provider returns again
+        # is filled in. The article's summary keeps only the first 1,000
+        # characters, and the review was reading that: 16% of the AI SOC
+        # market's posts were cut, and a summary written from a cut post
+        # supplied what was missing ("Free", weekly sample W44).
+        full_texts += int(keep_full_text(conn, uri, mapped.get("content"),
+                                         f"{display_name} - Brand Watch"))
         # Attribute on every pass, not just the first: an article that landed
         # before this vendor joined the market still needs the link.
         attributed += 1 if attribute(
             conn, brand_id=brand_id, uri=uri, title=mapped["title"],
             summary=mapped.get("summary") or "", source=LINKEDIN_POST_SOURCE,
         ) else 0
-    return {"stored": stored, "attributed": attributed,
+    return {"stored": stored, "attributed": attributed, "full_texts": full_texts,
             "dropped": dropped, "unmatched": unmatched, "stale": stale}
 
 
@@ -1380,6 +1406,44 @@ def ingest_jobs(conn, *, run: Dict[str, Any], records: List[dict],
         uncovered_brand_ids=[b for b, n in per_brand.items() if n >= JOBS_PER_COMPANY])
     return {"stored": stored, "unchanged": unchanged, "unmatched": unmatched,
             "provider_errors": provider_errors}
+
+
+def fill_job_functions(conn, run_id: int) -> int:
+    """Ask Jev for the function of this run's jobs that still have none.
+
+    Runs after the ingest is committed. It commits before calling Jev, so no
+    transaction stays open across the HTTP calls, and the caller must not
+    run it on the event loop. The title word list in map_job_listing goes
+    first, because it was right more often where it had a guess (60 of 80
+    against LinkedIn's own labels on bugfixing, 52 of 75 on panaya); Jev
+    covers the titles it has no word for, which on sunstar and oviva is most
+    of them. A job Jev does not answer for stays without a function.
+    """
+    from app.services.job_function_jev import read_functions
+
+    rows = conn.execute(text("""
+        SELECT id, data->>'title' AS title, data->>'company' AS company
+        FROM bw_vendor_snapshots
+        WHERE collection_run_id = :r AND source = :src
+          AND NULLIF(data->>'function', '') IS NULL
+          AND NULLIF(data->>'function_hint', '') IS NULL
+    """), {"r": run_id, "src": JOBS_SOURCE}).mappings().all()
+    conn.commit()
+    if not rows:
+        return 0
+    labels = read_functions([dict(r) for r in rows])
+    filled = 0
+    for row, label in zip(rows, labels):
+        if not label or label == "Other":
+            continue
+        conn.execute(text("""
+            UPDATE bw_vendor_snapshots
+            SET data = data || jsonb_build_object('function_hint', CAST(:h AS TEXT))
+            WHERE id = :id
+        """), {"h": label, "id": row["id"]})
+        filled += 1
+    conn.commit()
+    return filled
 
 
 def ingest_pitchbook(conn, *, run: Dict[str, Any], records: List[dict],
