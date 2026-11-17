@@ -1226,6 +1226,10 @@ The item is WRONG if any of these hold:
   guide shown as a development);
 - the source does not announce a specific development at the company that
   is new at the time of the source.
+The source comes from COMPANY's own page or site. When the source calls itself by
+another name (a new name after a rebrand, a product, project or research-team
+name), that is the same company and does not make the item wrong. The company
+is wrong only when the source reports what a different organisation did.
 A post that reports on a period (a quarter, a month, a year) and lists the named
 products or features the company released in it is a launch, and is right when
 the headline names those releases. Wording, tone and what was left out do not
