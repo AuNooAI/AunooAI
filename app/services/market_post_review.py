@@ -108,7 +108,7 @@ For each post decide what it is:
   reposts with no added content, congratulations, motivational content, or
   hype with nothing specific behind it.
 
-Also give a kind: launch, funding, customer, partnership, acquisition, award,
+Also give a kind: launch, funding, customer, partnership, acquisition, award, listing,
 hiring, research, incident, opinion, event, other.
 
 A post whose author is shown as @handle is by a person we follow — an analyst
@@ -121,13 +121,26 @@ These are noise, not signal, however senior the people in them:
 - an office visit by an official, a customer or an investor
 - an employee spotlight, team profile or "meet the team" post
 - an executive being quoted in someone else's article
-- a company anniversary, culture post or award shortlisting
+- a company anniversary, culture post or award shortlisting (nominated or
+  shortlisted, with no result yet)
+
+Recognition that has been given is signal, kind "award": the company or one of
+its people wins an award, is named to a list or ranking (Fortune Cyber 60,
+LinkedIn Top Startups), or is named by an analyst firm (a Gartner Hype Cycle or
+sample-vendor mention, an IDC MarketScape, a Frost Radar, a Forrester Wave).
+
+The company publishing its own research is signal, kind "research": a study, a
+survey, a benchmark, a threat report, a vulnerability analysis or detection
+guidance with specific findings. It is signal even though the findings are
+about a threat or the market and not about the company. Commenting on someone
+else's research, or arguing a point with no findings of its own, is commentary.
 
 If you give kind "event" or "opinion", the verdict cannot be "signal".
 
 Being accepted into another company's programme (a partner programme, an
 accelerator, a verification or early-access scheme, a marketplace listing) is
-kind "award", not "partnership". A partnership is two named companies agreeing
+kind "listing", not "partnership" and not "award". An award is recognition: a
+prize, a ranking, an analyst mention or a certification. A partnership is two named companies agreeing
 to work together on a product, an integration or a resale. Sponsoring a sports
 team, a charity, an event or a community is kind "other", not "partnership",
 whatever the post calls it.
@@ -250,8 +263,10 @@ reports it. When two companies share the news — an acquisition, a partnership 
 name the one the headline leads with.
 
 Second, what kind of development it reports: launch, funding, customer,
-partnership, acquisition, award, hiring, research, incident, opinion, event,
-other. "incident" is something adverse that happened to the company: a data
+partnership, acquisition, award, listing, hiring, research, incident, opinion,
+event, other. "listing" is the company or its product being listed on another
+company's marketplace or accepted into another organisation's programme or
+ecosystem. "incident" is something adverse that happened to the company: a data
 breach or cyberattack, an outage, a lawsuit, a regulator's fine or
 investigation, a product recall, or a security flaw disclosed in the company's
 own product (a CVE or advisory for it). A flaw the company found in someone
@@ -662,6 +677,9 @@ PROMINENT_MIN = 0.85
 #: on the page and are only kept from leading it (market_assessment.
 #: review_confidence).
 NEW_RELEASE_MIN = 0.5
+#: Least probability that a customer or partnership headline gives the deal
+#: the standing the post gives it (done, or only planned).
+HAPPENED_MIN = 0.4
 #: The same launch headline on this many separate days is a recurring post
 #: (TENEX.AI's twice-weekly "TENEXSignal is live"), not a launch.
 RECURRING_DAYS = 3
@@ -703,11 +721,15 @@ KIND_CRITERIA = {
                    "and sponsoring a sports team, a charity, an event or a "
                    "community is not a partnership.",
     "acquisition": "The company buys another company or is bought.",
-    "award": "Recognition: an award, ranking, analyst mention, certification, "
-             "membership of another organisation's programme or ecosystem, "
-             "or marketplace listing. The company starting its own programme "
-             "is not an award. Not a contract or funded award from a "
-             "government or customer.",
+    "award": "Recognition: an award, a ranking, an analyst mention or a "
+             "certification. Not a marketplace listing or programme membership, "
+             "and not a contract or funded award from a government or customer.",
+    # Its own type since 17 Nov 2026: filed under "award", a marketplace
+    # listing read as a wrong label to anyone checking the page.
+    "listing": "The company or its product is listed on another company's "
+               "marketplace, or accepted into another organisation's programme, "
+               "ecosystem, accelerator or early-access scheme. The company "
+               "starting its own programme is not a listing.",
     "hiring": "A named person has joined the company or been appointed to a role.",
     "research": "The company publishes a study, survey, benchmark or threat research.",
     "incident": "Something adverse happened to the company or its product: a data "
@@ -733,9 +755,11 @@ def _check_questions(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             "criteria": {
                 "true": "It announces something specific the company has done or "
                         "that has happened to it, including a named customer's "
-                        "deployment of its product or the results they got, and "
+                        "deployment of its product or the results they got, "
                         "the company being named, ranked or recognised by an "
-                        "analyst firm or awards body",
+                        "analyst firm or awards body, and the company publishing "
+                        "its own research, survey, benchmark, threat report or "
+                        "vulnerability analysis with specific findings",
                 "false": "It is commentary, a newsletter, event or webinar "
                          "promotion, a preview of something coming, a recap "
                          "that names nothing the company released, or "
@@ -820,6 +844,24 @@ def _check_questions(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
                          "an earlier launch ('since launching...', 'built from day "
                          "one'), or links to a walkthrough, with no sign that "
                          "anything is new"},
+        }
+    if item.get("kind") in ("customer", "partnership") and item.get("headline"):
+        # The launch question above asks whether the thing is new; nothing
+        # asked whether a deal has happened. "HPE uses ServiceNow Super
+        # Intelligence Control Tower" passed every check and the judge for a
+        # post saying ServiceNow "will" detect those actions (17 Nov 2026).
+        q["happened"] = {
+            "type": "noul",
+            "instructions": ("Does `headline` give what it reports the same "
+                             "standing as `post` does: done where the post says "
+                             "done, planned where the post says planned?"),
+            "criteria": {
+                "true": "The headline reports as done or in use only what the "
+                        "post says is done or in use, and as planned what the "
+                        "post says will happen",
+                "false": "The headline reports as done, deployed or in use "
+                         "something the post says will happen, is planned, is "
+                         "coming or is being explored"},
         }
     if (item.get("customer") or {}).get("name"):
         q["customer"] = {
@@ -930,7 +972,7 @@ def check_one(source_text: str, item: Dict[str, Any]) -> Optional[Dict[str, Any]
         check["is_news"] = round(float((answers["is_news"] or {}).get("noul", 0.0)), 3)
     if "customer" in answers:
         check["customer"] = round(float((answers["customer"] or {}).get("noul", 0.0)), 3)
-    for key in ("actor", "summary_on_event", "new_release", "summary_details"):
+    for key in ("actor", "summary_on_event", "new_release", "summary_details", "happened"):
         if key in answers:
             check[key] = round(float((answers[key] or {}).get("noul", 0.0)), 3)
     if item.get("summary"):
@@ -996,6 +1038,10 @@ def objections(item: Dict[str, Any], check: Optional[Dict[str, Any]]) -> List[st
         out.append("the post does not present this as newly released; it describes, "
                    "promotes or looks back on something the company already had, "
                    "so it is not a launch")
+    if float(check.get("happened", 1.0)) < HAPPENED_MIN:
+        out.append("the headline reports as done or in use something the post says "
+                   "will happen or is planned; word it as the post does ('will', "
+                   "'plans to')")
     if "customer" in check and float(check["customer"]) < CUSTOMER_MIN:
         out.append(f'"{(item.get("customer") or {}).get("name")}" is not shown by '
                    "the post to buy or use the product")
@@ -1041,7 +1087,7 @@ reading was right. If the post does not announce a specific new development at
 the company (it is commentary, a newsletter, event promotion, a preview, a recap
 that names nothing the company released, or coverage of someone else), set "verdict" to "commentary" or "noise".
 
-Kinds: launch, funding, customer, partnership, acquisition, award, hiring,
+Kinds: launch, funding, customer, partnership, acquisition, award, listing, hiring,
 research, incident, other.
 {kinds}
 
@@ -1185,7 +1231,10 @@ products or features the company released in it is a launch, and is right when
 the headline names those releases. Wording, tone and what was left out do not
 make it wrong.
 
-Answer with JSON only: {{"verdict": "right" | "wrong", "why": "<one sentence if wrong, else empty>"}}"""
+Answer with JSON only: {{"verdict": "right" | "wrong", "why": "<one sentence if wrong, else empty>",
+"part": "<when wrong, the one part that is wrong: summary | headline | type | company | not_a_development; else null>"}}
+Give "summary" only when the TYPE, COMPANY and HEADLINE are all right and the
+fault is in the SUMMARY alone."""
 
 
 async def _judge_one(v: Dict[str, Any]) -> Dict[str, Any]:
@@ -1208,7 +1257,8 @@ async def _judge_one(v: Dict[str, Any]) -> Dict[str, Any]:
             parsed = extract_json_response((response.choices[0].message.content or "").strip())
             if isinstance(parsed, dict) and parsed.get("verdict") in ("right", "wrong"):
                 return {"verdict": parsed["verdict"], "model": model,
-                        "why": str(parsed.get("why") or "")[:400]}
+                        "why": str(parsed.get("why") or "")[:400],
+                        "part": (str(parsed.get("part") or "").strip().lower() or None)}
         except Exception as exc:  # noqa: BLE001 — an unanswered item is not posted
             logger.warning("judge failed for %s: %s", v.get("uri"), exc)
     return {"verdict": "unanswered", "model": model, "why": "the judge did not answer"}
@@ -1259,6 +1309,17 @@ async def judge_before_posting(market_name: str, verdicts: List[Dict[str, Any]])
     again = [v for v in redo if postable(v)]
     await asyncio.gather(*(read(v) for v in again))
     stats["judge_fixed"] = sum(1 for v in again if v["judge"]["verdict"] == "right")
+    # A wrong summary costs the summary, not the item. Coalition's purchase of
+    # Wirespeed was held one run in four with a correct headline, because the
+    # summary drifted to a Forrester report and the rewrite did not cure it
+    # (17 Nov 2026). The item is judged once more without its summary.
+    bare = [v for v in wrong if postable(v) and v.get("summary")
+            and v["judge"]["verdict"] == "wrong" and v["judge"].get("part") == "summary"]
+    for v in bare:
+        v["summary_removed"] = {"summary": v["summary"], "why": v["judge"].get("why")}
+        v["summary"] = None
+    await asyncio.gather(*(read(v) for v in bare))
+    stats["judge_summary_removed"] = sum(1 for v in bare if v["judge"]["verdict"] == "right")
     return stats
 
 
@@ -1268,6 +1329,8 @@ def _hold_what_is_unconfirmed(v: Dict[str, Any]) -> None:
     judge = v.get("judge")
     if check is not None and judge:
         check["judge"] = judge
+        if v.get("summary_removed"):
+            check["summary_removed"] = v["summary_removed"]
         if v.get("judge_first"):
             check["judge_first"] = v["judge_first"]
         if v.get("verdict") == "signal" and judge.get("verdict") != "right":

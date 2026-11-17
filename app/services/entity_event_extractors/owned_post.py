@@ -329,7 +329,7 @@ KIND_TO_EVENT = {
     'incident': 'incident',
 }
 
-NOT_EVENTS = {'award', 'other', 'event', 'opinion'}
+NOT_EVENTS = {'award', 'listing', 'other', 'event', 'opinion'}
 
 # Reviewer kinds a vendor's blog also uses for other companies' news.
 _THIRD_PARTY_KINDS = {'acquisition', 'funding', 'partnership', 'customer'}
