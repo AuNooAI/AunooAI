@@ -358,7 +358,23 @@ def candidates(conn, market_id: int, *, limit: int = 200,
              # put back 491 articles the AI SOC market had refused, 400 of
              # them as signal or commentary (999 on ctem, 190 on aisecurity).
              # A LinkedIn post is not the door's: it joins the market here.
-             "(a.bias_source = 'vendor:linkedin' OR ma.article_uri IS NOT NULL)"]
+             "(a.bias_source = 'vendor:linkedin' OR ma.article_uri IS NOT NULL)",
+             # A vendor that is one product of a larger company, registered
+             # with the parent's LinkedIn page (the identifier's provenance
+             # says ``parent_page``): only the parent's posts that name the
+             # product are the vendor's. FortiRecon is registered with
+             # Fortinet's page, and Fortinet's earnings and switch launches
+             # were read as FortiRecon's (18 Nov 2026).
+             """(COALESCE(a.bias_source, '') <> 'vendor:linkedin'
+                 OR NOT EXISTS (SELECT 1 FROM bw_vendor_identifiers pi
+                                 WHERE pi.brand_id = bac.brand_id
+                                   AND pi.kind = 'linkedin_company_url'
+                                   AND pi.valid_to IS NULL
+                                   AND pi.provenance->>'parent_page' = 'true')
+                 OR EXISTS (SELECT 1 FROM bw_entity_query_terms pt
+                             WHERE pt.brand_id = bac.brand_id AND pt.enabled
+                               AND (a.title ILIKE '%' || pt.term || '%'
+                                    OR a.summary ILIKE '%' || pt.term || '%')))"""]
     params: Dict[str, Any] = {"m": market_id, "lim": int(limit),
                               "wires": sorted(wire_sources())}
     if not redo:
