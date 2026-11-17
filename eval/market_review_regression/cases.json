@@ -223,11 +223,10 @@
   "title": "Deployed is not the same as protected",
   "expect": {
    "headline_excludes": [
-    "47%",
     "48%"
    ]
   },
-  "why": "The figure must be the post's."
+  "why": "The figure must be the post's. The article states 47% (\"On average, 47% of detections in these organizations need attention\"), which the review could not see while it read the one-sentence summary; 48% is in neither."
  },
  {
   "id": "commandzero_wsj_73",
