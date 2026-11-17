@@ -331,5 +331,55 @@
    "shown": true
   },
   "why": "A real launch."
+ },
+ {
+  "id": "daylight_aura_day_one",
+  "market_id": 2,
+  "uri": "https://www.linkedin.com/posts/daylightsecurity_most-of-the-industry-asks-which-model-is-activity-7518683946310774785-9Ffc",
+  "title": "Daylight Security: Most of the AI security industry seems to be in a race to build bigger, more powerful models.",
+  "expect": {
+   "shown": false
+  },
+  "why": "\"We built Aura … from day one\" describes an existing engine; it was shown as \"Daylight Security launches Aura\" (weekly sample W46)."
+ },
+ {
+  "id": "crowdstrike_guardian_lookback",
+  "market_id": 2,
+  "uri": "https://www.linkedin.com/posts/crowdstrike_since-launching-falcon-guardian-in-september-activity-7519450900919226368-kJPo",
+  "title": "CrowdStrike: Since launching Falcon Guardian in September, CrowdStrike has helped hundreds of organizations around the world secure AI agents.",
+  "expect": {
+   "shown": false
+  },
+  "why": "A look back at a September launch, posted in late October, was stored as a new launch."
+ },
+ {
+  "id": "binalyze_air_528_release",
+  "market_id": 2,
+  "uri": "https://binalyze.ai/blog/binalyze-air-5-28/",
+  "title": "Binalyze AIR 5.28",
+  "expect": {
+   "shown": true
+  },
+  "why": "A version release note is a new release and must stay; the first wording of the newness question scored it 0.62."
+ },
+ {
+  "id": "spharaka_sage_meet",
+  "market_id": 2,
+  "uri": "https://www.linkedin.com/posts/spharaka_sage-cybersecurityai-aisoc-activity-7515753378153697280-D0Bj",
+  "title": "Spharaka Networks: Meet SAGE™, Spharaka’s own cybersecurity AI model.",
+  "expect": {
+   "shown": true
+  },
+  "why": "\"Meet SAGE\" introduces a new model without the word launch; it must stay a launch."
+ },
+ {
+  "id": "vigilbase_app_store",
+  "market_id": 2,
+  "uri": "https://www.linkedin.com/posts/vigilbase_the-vigilbase-app-for-iphone-ipad-mac-and-activity-7526562152623792128-7KOn",
+  "title": "Vigilbase: The Vigilbase app is on the App Store for iPhone, iPad, Mac and Apple Watch.",
+  "expect": {
+   "shown": true
+  },
+  "why": "\"The Vigilbase app is on the App Store\" announces a new app without the word launch; the newness question scores it near its pass mark (0.60) and it must stay."
  }
 ]

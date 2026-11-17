@@ -523,6 +523,19 @@ ROLE_MIN = 0.5
 #: The featured item and the highlights need more than a pass: both the
 #: headline and the kind at this probability or better.
 PROMINENT_MIN = 0.85
+#: A launch whose post Jev reads as describing something the company already
+#: had, below this, is not a launch. Set low on purpose: tried on the 385
+#: checked launches of the AI SOC market (17 Nov 2026), 4 fell below it and
+#: all 4 were look-backs or product promotion ("Since launching Falcon
+#: Guardian in September…", "We built Aura … from day one"). Between 0.5 and
+#: 0.7 Jev cannot tell a plainly worded release (Huntbase's Intelligence area,
+#: 0.59) from promotion of an old product (ServiceNow, 0.51), so those stay
+#: on the page and are only kept from leading it (market_assessment.
+#: review_confidence).
+NEW_RELEASE_MIN = 0.5
+#: The same launch headline on this many separate days is a recurring post
+#: (TENEX.AI's twice-weekly "TENEXSignal is live"), not a launch.
+RECURRING_DAYS = 3
 _CHECK_CONCURRENCY = 4
 
 #: Kinds that become a development on the page. A wrong one of these is what
@@ -632,6 +645,27 @@ def _check_questions(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
                 "true": "It adds detail about the development the headline reports",
                 "false": "It reports a different fact, event or topic from the post"},
         }
+    if item.get("kind") == "launch" and item.get("headline"):
+        # The kind question asks what the post is about, not whether the
+        # thing is new: "We built Aura … from day one" passed as a launch at
+        # 1.0 (weekly sample W46), and so did a look back at a September
+        # launch.
+        q["new_release"] = {
+            "type": "noul",
+            "instructions": ("`post` was published by `publisher`. `headline` says "
+                             "`publisher` released or added something. Does `post` "
+                             "present it as new?"),
+            "criteria": {
+                "true": "The post presents it as new or changed now: it launches, "
+                        "introduces ('Meet...', 'Introducing...'), releases a "
+                        "version, adds, expands, extends, ships or makes something "
+                        "available, or says 'now', 'new', 'today' or 'just' about it",
+                "false": "The post only describes or promotes what an existing "
+                         "product does, answers a question about it, looks back on "
+                         "an earlier launch ('since launching...', 'built from day "
+                         "one'), or links to a walkthrough, with no sign that "
+                         "anything is new"},
+        }
     if (item.get("customer") or {}).get("name"):
         q["customer"] = {
             "type": "noul",
@@ -689,7 +723,7 @@ def check_one(source_text: str, item: Dict[str, Any]) -> Optional[Dict[str, Any]
         check["is_news"] = round(float((answers["is_news"] or {}).get("noul", 0.0)), 3)
     if "customer" in answers:
         check["customer"] = round(float((answers["customer"] or {}).get("noul", 0.0)), 3)
-    for key in ("actor", "summary_on_event"):
+    for key in ("actor", "summary_on_event", "new_release"):
         if key in answers:
             check[key] = round(float((answers[key] or {}).get("noul", 0.0)), 3)
     # Figures and names, checked by characters rather than by a model.
@@ -729,6 +763,10 @@ def objections(item: Dict[str, Any], check: Optional[Dict[str, Any]]) -> List[st
     if kind in EVENT_KINDS and float(check.get("is_news", 1.0)) < NEWS_MIN:
         out.append("the checker does not read the post as announcing a specific "
                    "new development")
+    if kind == "launch" and float(check.get("new_release", 1.0)) < NEW_RELEASE_MIN:
+        out.append("the post does not present this as newly released; it describes, "
+                   "promotes or looks back on something the company already had, "
+                   "so it is not a launch")
     if "customer" in check and float(check["customer"]) < CUSTOMER_MIN:
         out.append(f'"{(item.get("customer") or {}).get("name")}" is not shown by '
                    "the post to buy or use the product")
@@ -889,7 +927,9 @@ def _hold_what_is_unconfirmed(v: Dict[str, Any]) -> None:
     kind_disputed = (v.get("kind") in EVENT_KINDS and k.get("choice") != v.get("kind")
                      and float(k.get("p_drafted") or 0.0) < KIND_MIN_SUPPORT)
     not_news = v.get("kind") in EVENT_KINDS and float(check.get("is_news", 1.0)) < NEWS_MIN
-    if kind_disputed or not_news:
+    not_new = (v.get("kind") == "launch"
+               and float(check.get("new_release", 1.0)) < NEW_RELEASE_MIN)
+    if kind_disputed or not_news or not_new:
         # Not published. Recorded, so the held items can be read and counted.
         check["held"] = "; ".join(remaining)
         v["verdict"] = "commentary"
@@ -939,6 +979,46 @@ async def validate_and_correct(market_name: str, verdicts: List[Dict[str, Any]])
         _hold_what_is_unconfirmed(v)
         held += int(before == "signal" and v["verdict"] != "signal")
     return {"flagged": len(flagged), "corrected": corrected, "held": held}
+
+
+def mark_recurring_launches(conn, market_id: int) -> int:
+    """Take off the page a "launch" a vendor announces again and again.
+
+    One post cannot show that it is one of a series: "TENEXSignal is live"
+    reads as a launch each time, and five of them were stored as five
+    launches. The series shows only across posts, so this is counted, not
+    asked: the same checked headline on RECURRING_DAYS separate days. A real
+    launch gets follow-up posts too, but the review words those differently;
+    of 393 launches on the AI SOC market only that series matched.
+
+    The rows keep their kind and headline (later posts are matched against
+    them) and become commentary, with the reason in ``review_check.held``.
+    """
+    done = conn.execute(text("""
+        WITH l AS (
+            SELECT ma.article_uri, ma.review_verdict,
+                   lower(regexp_replace(ma.review_headline, '[^a-zA-Z0-9]+', ' ', 'g')) AS h,
+                   left(COALESCE(a.publication_date, a.submission_date), 10) AS d
+              FROM bw_market_articles ma
+              JOIN articles a ON a.uri = ma.article_uri
+             WHERE ma.market_id = :m AND lower(ma.review_kind) = 'launch'
+               AND COALESCE(ma.review_headline, '') <> ''
+               AND (ma.review_verdict = 'signal'
+                    OR COALESCE((ma.review_check->>'recurring')::boolean, false))),
+        r AS (SELECT h, count(DISTINCT d) AS days FROM l GROUP BY h
+              HAVING count(DISTINCT d) >= :n)
+        UPDATE bw_market_articles ma
+           SET review_verdict = 'commentary',
+               review_check = COALESCE(ma.review_check, '{}'::jsonb)
+                   || jsonb_build_object(
+                          'recurring', true,
+                          'held', 'the same launch headline on ' || r.days
+                                  || ' separate days: a recurring post, not a launch')
+          FROM l JOIN r ON r.h = l.h
+         WHERE ma.market_id = :m AND ma.article_uri = l.article_uri
+           AND l.review_verdict = 'signal'
+    """), {"m": market_id, "n": RECURRING_DAYS}).rowcount
+    return int(done or 0)
 
 
 # Kept for callers that only want the writing checked.
@@ -1185,6 +1265,13 @@ async def review(conn, market_id: int, market_name: str, *,
                 })
         result["reviewed"] += store(conn, market_id, verdicts, model)
         conn.commit()
+
+    try:
+        result["recurring_launches"] = mark_recurring_launches(conn, market_id)
+        conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        conn.rollback()
+        logger.warning("recurring-launch pass failed: %s", exc)
 
     # Customer posts judged before the reading existed, or whose reading the
     # model left out, get it here without their verdict being re-asked. Not on

@@ -1044,7 +1044,8 @@ def review_confidence(check: Optional[Dict[str, Any]],
                       drafted: Optional[str] = None) -> Optional[float]:
     """How sure the checks are of a reviewed post: the lower of Jev's support
     for the headline and for the kind, or None when it was never checked.
-    The featured item and the highlights need PROMINENT_MIN.
+    The featured item and the highlights need PROMINENT_MIN. A launch also
+    counts how sure Jev is that the thing is newly released.
 
     When the drafted kind and Jev's choice are both launch or partnership,
     the kind counts as the two together: BlinkOps's Sentinel integration
@@ -1067,7 +1068,17 @@ def review_confidence(check: Optional[Dict[str, Any]],
     if (drafted or "").lower() in _INTERCHANGEABLE_KINDS and choice in _INTERCHANGEABLE_KINDS \
             and choice != (drafted or "").lower():
         kind = min(1.0, kind + float(k.get("confidence") or 0.0))
-    return round(min(head, kind), 3)
+    conf = min(head, kind)
+    if (drafted or "").lower() == "launch" and "new_release" in check:
+        # A launch is only as sure as the reading that the thing is new.
+        # Below the review's own pass mark it is not shown. Above it, an
+        # unsure reading keeps the item on the page (never under HOLD_BELOW)
+        # but out of the featured slot and the highlights.
+        from app.services.market_post_review import NEW_RELEASE_MIN
+
+        new = float(check.get("new_release") or 0.0)
+        conf = min(conf, new if new < NEW_RELEASE_MIN else max(new, HOLD_BELOW))
+    return round(conf, 3)
 
 
 def _credited(dev: Dict[str, Any], actors: Dict[str, Dict[str, float]]
