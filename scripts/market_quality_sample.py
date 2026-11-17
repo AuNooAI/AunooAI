@@ -90,10 +90,16 @@ def _sources(conn, dev) -> str:
         uris = [dev["headline_uri"]] + uris
     if not uris:
         return "(none)"
+    # The full article or post where we hold it, as the review reads it: the
+    # stored summary is one AI-written sentence for most vendor pages, and a
+    # grader reading only that cannot see an invented detail.
+    from app.services.market_post_review import source_body
     rows = conn.execute(text("""
-        SELECT uri, title, summary FROM articles WHERE uri = ANY(:u)
+        SELECT a.uri, a.title, a.summary, r.raw_markdown AS full_text
+          FROM articles a LEFT JOIN raw_articles r ON r.uri = a.uri
+         WHERE a.uri = ANY(:u)
     """), {"u": uris}).mappings().all()
-    return "\n\n".join(f"[{r['uri']}]\n{r['title'] or ''}\n{(r['summary'] or '')[:2500]}"
+    return "\n\n".join(f"[{r['uri']}]\n{r['title'] or ''}\n{source_body(dict(r))}"
                        for r in rows) or "(none)"
 
 

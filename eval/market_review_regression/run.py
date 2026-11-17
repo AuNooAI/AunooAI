@@ -46,8 +46,10 @@ CASES = Path(__file__).with_name("cases.json")
 def _post(conn, market_id: int, uri: str):
     return conn.execute(text("""
         SELECT a.uri, a.title, a.summary, a.bias_source,
-               b.display_name AS vendor, b.id AS brand_id
+               b.display_name AS vendor, b.id AS brand_id,
+               r.raw_markdown AS full_text
           FROM articles a
+          LEFT JOIN raw_articles r ON r.uri = a.uri
           JOIN bw_article_categories bac ON bac.article_uri = a.uri
           JOIN bw_market_brands mb ON mb.brand_id = bac.brand_id
                                    AND mb.market_id = :m
@@ -139,7 +141,7 @@ async def main() -> int:
     for run_no in range(args.repeat):
         by_uri = {}
         for i in range(0, len(todo), 20):
-            verdicts = await mpr._judge(name, todo[i:i + 20], drafter)
+            verdicts, _failed = await mpr.judge_each(name, todo[i:i + 20], drafter)
             await mpr.validate_and_correct(name, verdicts)
             by_uri.update({v["uri"]: v for v in verdicts})
         for case in cases:

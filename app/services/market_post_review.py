@@ -82,6 +82,13 @@ DEFAULT_BATCH = 20
 # the review now writes a summary too, and at 600 characters Intezer's list of
 # four launches was cut after two and the model supplied the rest.
 SUMMARY_CHARS = 1200
+#: The post or article itself, when we hold it (raw_articles). The stored
+#: summary is the first 1,000 characters of a LinkedIn post, or one sentence
+#: the analysis step wrote about a web article: 92% of vendor-website items
+#: in the AI SOC market gave this review under 300 characters to read. Tried
+#: on 80 such items (17 Nov 2026), drafts written from the summary were
+#: disputed against the article 33% of the time; written from the article, 12%.
+FULL_TEXT_CHARS = 6000
 # A blog article states its news further down, after an opening paragraph
 # that sets the scene.
 BLOG_SUMMARY_CHARS = 1500
@@ -134,7 +141,9 @@ comments on a threat, breach or vulnerability, marks an anniversary, or points
 to a webinar, podcast, interview, playbook or newsletter is not a launch: its
 kind is "opinion" (or "research" for a finding, "event" for the webinar).
 Naming the product is not enough — the post has to say something new has shipped
-or is now available. Financial results, a dividend, a book, and a certification,
+or is now available. A post that reports on a quarter, a month or a year and
+lists the named products or features the company released in it is a signal of
+kind "launch", even when it leads with a revenue or growth milestone. Financial results, a dividend, a book, and a certification,
 course or training programme are not launches: their kind is "other". When in doubt between "launch" and "opinion", choose
 "opinion".
 
@@ -171,6 +180,9 @@ our words, not the vendor's: no "we", "our", "us", "excited", "proud",
   what>", naming the product, customer, partner, investor or amount the post
   names. "Legion Security joins OpenAI's Daybreak Blue programme for approved
   defenders", not "We're proud to share that we have been accepted".
+  When one post announces several things, the headline is about the products
+  or features it releases and names them as the post lists them; anything else
+  it announces (a partner programme, a milestone) goes in the summary.
 - "summary": one sentence of at most 30 words adding what the headline leaves
   out and the post states about the same development: a figure, a date, who is
   involved, what it does. Never a different fact from elsewhere in the post
@@ -357,9 +369,10 @@ def candidates(conn, market_id: int, *, limit: int = 200,
     rows = conn.execute(text(f"""
         SELECT DISTINCT ON (a.uri)
                a.uri, a.title, a.summary, b.display_name AS vendor,
-               a.bias_source,
+               a.bias_source, r.raw_markdown AS full_text,
                COALESCE(a.publication_date, a.submission_date) AS published
         FROM articles a
+        LEFT JOIN raw_articles r ON r.uri = a.uri
         JOIN bw_article_categories bac ON bac.article_uri = a.uri
         JOIN bw_market_brands mb ON mb.brand_id = bac.brand_id
                                  AND mb.market_id = :m
@@ -412,15 +425,70 @@ def followed_candidates(conn, market_id: int, *, limit: int = 200,
     return [{**dict(r), "followed": True} for r in rows]
 
 
+_PAGE_CHROME = re.compile(
+    r"cookie|consent|privacy policy|accept all|skip to (main )?content|request a demo|"
+    r"schedule a .{0,20}demo|share (on|this|via)|subscribe|sign up|all rights reserved|"
+    r"no items found|on this page|min read", re.I)
+
+
+def _clean_full_text(raw: str, title: str) -> str:
+    """A stored page as the article's own prose.
+
+    A stored page carries the site around the article: menus, a cookie
+    notice, a demo form with every country in a dropdown. BlinkOps's
+    PHP2Shell article began 6,000 characters in, after such a form, and read
+    from the top it was judged noise. Kept: paragraphs that read as
+    sentences. Dropped: image tags, link addresses, headings-only lines,
+    lists of names with no sentence in them, and notice text.
+    """
+    body = html.unescape(raw or "")
+    body = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", body)
+    body = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", body)
+    kept: List[str] = []
+    for para in re.split(r"\n\s*\n|\n(?=#)", body):
+        para = re.sub(r"\s+", " ", para).strip()
+        words = para.split()
+        if not words:
+            continue
+        heading = para.startswith("#")
+        sentence = len(words) >= 8 and bool(re.search(r"[.!?:]( |$)", para))
+        # A dropdown or a tag cloud: long, and no sentence ends inside it.
+        if len(words) >= 40 and len(re.findall(r"[.!?] ", para)) * 60 < len(words):
+            continue
+        if not heading and not sentence:
+            continue
+        if _PAGE_CHROME.search(para) and len(words) < 60:
+            continue
+        kept.append(para.lstrip("# ").strip() if heading else para)
+    text_value = " ".join(kept)
+    head = re.sub(r"\s+", " ", html.unescape(title or "")).strip()[:60].lower()
+    at = text_value.lower().find(head) if len(head) >= 15 else -1
+    return text_value[at:] if at > 0 else text_value
+
+
+#: Less cleaned text than this is a page we could not read (a cookie wall, a
+#: form): the stored summary is used instead.
+MIN_FULL_TEXT_CHARS = 400
+
+
+def source_body(post: Dict[str, Any]) -> str:
+    """The text one post is read from, by the writer, the checks and the
+    corrector alike: the whole post or article when we hold it, otherwise
+    the stored summary."""
+    # Feed summaries arrive HTML-escaped ("&#8211;").
+    summary = re.sub(r"\s+", " ", html.unescape(post.get("summary") or "")).strip()
+    full = _clean_full_text(post.get("full_text") or "", post.get("title") or "")
+    usable = len(full) >= MIN_FULL_TEXT_CHARS and len(full) > len(summary)
+    return (full if usable else summary)[:FULL_TEXT_CHARS]
+
+
 def _render(posts: List[Dict[str, Any]]) -> str:
     lines = []
     for i, post in enumerate(posts, 1):
-        # Feed summaries arrive HTML-escaped ("&#8211;").
-        body = html.unescape(post.get("summary") or "").strip().replace("\n", " ")
         blog = (post.get("bias_source") or "").startswith("owned:")
         source = f"{post.get('vendor')}, blog" if blog else post.get("vendor")
         lines.append(f"{i}. [{source}] {post.get('title') or ''}\n"
-                     f"   {body[:BLOG_SUMMARY_CHARS if blog else SUMMARY_CHARS]}")
+                     f"   {source_body(post)}")
     return "\n".join(lines)
 
 
@@ -486,10 +554,51 @@ async def _judge(market_name: str, posts: List[Dict[str, Any]],
             "headline": _written(item.get("headline"), 200) if verdict == "signal" else None,
             "summary": _written(item.get("summary"), 400) if verdict == "signal" else None,
             "followed": bool(post.get("followed")),
-            "source_text": f"{post.get('title') or ''}\n{post.get('summary') or ''}",
+            "source_text": f"{post.get('title') or ''}\n{source_body(post)}",
             "vendor": post.get("vendor"),
         })
     return out
+
+
+_JUDGE_CONCURRENCY = 4
+
+
+async def judge_each(market_name: str, posts: List[Dict[str, Any]],
+                     model: str) -> Tuple[List[Dict[str, Any]], int]:
+    """Read each post in a call of its own. Returns the readings and the
+    number of posts whose call failed.
+
+    Twenty posts used to share one call. Tried on 150 stored developments
+    with the full text (17 Nov 2026): read twenty at a time the model kept
+    110 as developments, read one at a time 127, with the same share of
+    drafts disputed. Posts sharing a call crowd each other out.
+    """
+    gate = asyncio.Semaphore(_JUDGE_CONCURRENCY)
+
+    async def read(post: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+        async with gate:
+            try:
+                return await _judge(market_name, [post], model)
+            except Exception as exc:  # noqa: BLE001 — one bad post is not a failed run
+                logger.warning("post review failed for %s: %s", post.get("uri"), exc)
+                return None
+
+    async def one(post: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+        # Two readings, and the one that finds a development wins. The model
+        # does not read the same post the same way twice: Intezer's Q2 post
+        # came back as a launch, an award and "other" over six reads, and of
+        # 89 good stored items a single read dropped 10. A development missed
+        # here is lost for good; one wrongly found is still checked by Jev and
+        # by the judge before it is posted.
+        first, second = await asyncio.gather(read(post), read(post))
+        for reading in (first, second):
+            if reading and reading[0].get("verdict") == "signal":
+                return reading
+        return first or second
+
+    parts = await asyncio.gather(*(one(p) for p in posts))
+    return ([v for part in parts if part for v in part],
+            sum(1 for part in parts if part is None))
 
 
 # ---------------------------------------------------------------------------
@@ -509,7 +618,7 @@ async def _judge(market_name: str, posts: List[Dict[str, Any]],
 # not shown.
 
 #: Characters of the post shown to the checker.
-CHECK_SOURCE_CHARS = 4000
+CHECK_SOURCE_CHARS = 6600
 #: Least probability of "supports" for a headline or summary to be used.
 #: 0.5 let a half-supported headline lead the page (0.64, Help Net Security).
 CHECK_MIN_SUPPORT = 0.7
@@ -563,9 +672,12 @@ _CHECK_CRITERIA = {
 #: What each kind is, written for a reader that takes definitions literally.
 KIND_CRITERIA = {
     "launch": "A specific named product, feature or capability of the company "
-              "is now available, shipped or released. Not a preview of something "
-              "coming, not a look back, not a listing on a marketplace, and not "
-              "an advertising or marketing campaign.",
+              "is now available, shipped or released. A post that lists the "
+              "named products or features the company released in a recent "
+              "period (a quarter, a month, a year) is a launch. Not a preview "
+              "of something coming, not a look back at one earlier launch with "
+              "nothing new, not a listing on a marketplace, and not an "
+              "advertising or marketing campaign.",
     "funding": "The company raised investment: a round, led by or from investors.",
     "customer": "A named organisation buys, deploys or uses the company's "
                 "product, awards it a contract (a government contract or "
@@ -580,8 +692,10 @@ KIND_CRITERIA = {
                    "community is not a partnership.",
     "acquisition": "The company buys another company or is bought.",
     "award": "Recognition: an award, ranking, analyst mention, certification, "
-             "programme or ecosystem membership, or marketplace listing. Not "
-             "a contract or funded award from a government or customer.",
+             "membership of another organisation's programme or ecosystem, "
+             "or marketplace listing. The company starting its own programme "
+             "is not an award. Not a contract or funded award from a "
+             "government or customer.",
     "hiring": "A named person has joined the company or been appointed to a role.",
     "research": "The company publishes a study, survey, benchmark or threat research.",
     "incident": "Something adverse happened to the company or its product: a data "
@@ -589,8 +703,8 @@ KIND_CRITERIA = {
                 "investigation or warning, a product recall or withdrawal, or a "
                 "security flaw disclosed in the company's own product. A flaw the "
                 "company found in someone else's product is research.",
-    "other": "Anything else: a newsletter, event, webinar, opinion, recap, "
-             "financial results, promotion, an advertising or marketing "
+    "other": "Anything else: a newsletter, event, webinar, opinion, a recap "
+             "that names no release, financial results, promotion, an advertising or marketing "
              "campaign, or plans for the future.",
 }
 
@@ -608,7 +722,8 @@ def _check_questions(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
                         "that has happened to it, including a named customer's "
                         "deployment of its product or the results they got",
                 "false": "It is commentary, a newsletter, event or webinar "
-                         "promotion, a preview of something coming, a recap, or "
+                         "promotion, a preview of something coming, a recap "
+                         "that names nothing the company released, or "
                          "coverage of another company"},
         },
         "kind": {
@@ -682,7 +797,9 @@ def _check_questions(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
                 "true": "The post presents it as new or changed now: it launches, "
                         "introduces ('Meet...', 'Introducing...'), releases a "
                         "version, adds, expands, extends, ships or makes something "
-                        "available, or says 'now', 'new', 'today' or 'just' about it",
+                        "available, says 'now', 'new', 'today' or 'just' about it, or "
+                        "lists the named products or features it released in "
+                        "the period the post reports on",
                 "false": "The post only describes or promotes what an existing "
                          "product does, answers a question about it, looks back on "
                          "an earlier launch ('since launching...', 'built from day "
@@ -906,8 +1023,8 @@ Another model read each post below and a checker disputed parts of its reading.
 For each post, read the post itself and return a corrected reading. Keep what the
 post supports and fix what the checker disputes, unless the post shows the first
 reading was right. If the post does not announce a specific new development at
-the company (it is commentary, a newsletter, event promotion, a preview, a recap,
-or coverage of someone else), set "verdict" to "commentary" or "noise".
+the company (it is commentary, a newsletter, event promotion, a preview, a recap
+that names nothing the company released, or coverage of someone else), set "verdict" to "commentary" or "noise".
 
 Kinds: launch, funding, customer, partnership, acquisition, award, hiring,
 research, incident, other.
@@ -1016,9 +1133,134 @@ def material_change(before: Dict[str, Any], after: Dict[str, Any]) -> bool:
     return who(before.get("customer")) != who(after.get("customer"))
 
 
+def _judge_model() -> str:
+    """The last reader before an item is posted. Opus 5: not the drafter,
+    not Jev and not the corrector, so it does not pass its own work. It is
+    the model the weekly sample grades the page with, so an item it would
+    mark wrong on Monday is stopped before it is posted."""
+    return os.getenv("MARKET_REVIEW_JUDGE_MODEL") or "claude-opus-5"
+
+
+JUDGE_PROMPT = """You are the last check before an item is posted on a market-intelligence
+news page. Read the source and decide whether the item is right.
+
+The item says:
+  TYPE: {kind}
+  COMPANY: {vendor}
+  HEADLINE: {headline}
+  SUMMARY: {summary}
+
+The source, published by {vendor}:
+{source}
+
+The TYPEs this page uses:
+{kinds}
+
+The item is WRONG if any of these hold:
+- the headline or summary states something the source does not say (a figure,
+  a name, a timing, a price, a claim), or attaches a detail to the wrong thing;
+- it names the wrong company as the one that acted;
+- the TYPE is wrong for what happened, by the definitions above (a milestone
+  shown as a launch, an interview, webinar, job advert or
+  guide shown as a development);
+- the source does not announce a specific development at the company that
+  is new at the time of the source.
+A post that reports on a period (a quarter, a month, a year) and lists the named
+products or features the company released in it is a launch, and is right when
+the headline names those releases. Wording, tone and what was left out do not
+make it wrong.
+
+Answer with JSON only: {{"verdict": "right" | "wrong", "why": "<one sentence if wrong, else empty>"}}"""
+
+
+async def _judge_one(v: Dict[str, Any]) -> Dict[str, Any]:
+    """The judge's reading of one drafted, checked item."""
+    import litellm
+
+    from app.ai_models import extract_json_response, resolve_litellm_call_params
+
+    model = _judge_model()
+    prompt = JUDGE_PROMPT.format(
+        kind=v.get("kind"), vendor=v.get("vendor") or "the company",
+        kinds="\n".join(f"- {k}: {d}" for k, d in KIND_CRITERIA.items()),
+        headline=v.get("headline") or "(none)", summary=v.get("summary") or "(none)",
+        source=(v.get("source_text") or "")[:CHECK_SOURCE_CHARS])
+    for _ in range(2):
+        try:
+            response = await litellm.acompletion(
+                **resolve_litellm_call_params(model),
+                messages=[{"role": "user", "content": prompt}], max_tokens=1200)
+            parsed = extract_json_response((response.choices[0].message.content or "").strip())
+            if isinstance(parsed, dict) and parsed.get("verdict") in ("right", "wrong"):
+                return {"verdict": parsed["verdict"], "model": model,
+                        "why": str(parsed.get("why") or "")[:400]}
+        except Exception as exc:  # noqa: BLE001 — an unanswered item is not posted
+            logger.warning("judge failed for %s: %s", v.get("uri"), exc)
+    return {"verdict": "unanswered", "model": model, "why": "the judge did not answer"}
+
+
+_JUDGE_ITEM_CONCURRENCY = 4
+
+
+async def judge_before_posting(market_name: str, verdicts: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Every item Jev has passed is read once more, against the same source,
+    before it is posted. One the judge marks wrong goes back to the corrector
+    with the judge's reason, is checked by Jev again and judged again. In place.
+    """
+    gate = asyncio.Semaphore(_JUDGE_ITEM_CONCURRENCY)
+
+    async def read(v: Dict[str, Any]) -> None:
+        async with gate:
+            v["judge"] = await _judge_one(v)
+
+    def postable(v: Dict[str, Any]) -> bool:
+        return v.get("verdict") == "signal" and v.get("check") is not None
+
+    todo = [v for v in verdicts if postable(v)]
+    await asyncio.gather(*(read(v) for v in todo))
+    wrong = [v for v in todo if v["judge"]["verdict"] == "wrong"]
+    stats = {"judged": len(todo), "judge_wrong": len(wrong), "judge_fixed": 0}
+    if not wrong:
+        return stats
+    for v in wrong:
+        v["objections"] = (objections(v, v.get("check"))
+                           + [f"a second reader says this is wrong: {v['judge']['why']}"])
+    try:
+        fixes = await _correct(market_name, wrong)
+    except Exception as exc:  # noqa: BLE001 — the unfixed item is held by the caller
+        logger.warning("correction after the judge failed for %d posts: %s", len(wrong), exc)
+        fixes = {}
+    redo = []
+    for v in wrong:
+        if v["uri"] not in fixes:
+            continue
+        first, first_judge = v.get("first_draft"), v["judge"]
+        _apply_correction(v, fixes[v["uri"]])
+        if first:  # keep the drafter's reading, not the first correction
+            v["first_draft"] = first
+        v["judge_first"] = first_judge
+        redo.append(v)
+    await _validate(redo)
+    again = [v for v in redo if postable(v)]
+    await asyncio.gather(*(read(v) for v in again))
+    stats["judge_fixed"] = sum(1 for v in again if v["judge"]["verdict"] == "right")
+    return stats
+
+
 def _hold_what_is_unconfirmed(v: Dict[str, Any]) -> None:
-    """After correction: publish only what the checker confirms."""
+    """After correction: publish only what the checker and the judge confirm."""
     check = v.get("check")
+    judge = v.get("judge")
+    if check is not None and judge:
+        check["judge"] = judge
+        if v.get("judge_first"):
+            check["judge_first"] = v["judge_first"]
+        if v.get("verdict") == "signal" and judge.get("verdict") != "right":
+            # Not posted. Recorded, so the held items can be read and counted.
+            check["held"] = f"the judge: {judge.get('why') or judge.get('verdict')}"
+            v["verdict"] = "commentary"
+            v["headline"] = v["summary"] = v["customer"] = None
+            return
     remaining = objections(v, check)
     if not check or not remaining:
         return
@@ -1064,6 +1306,7 @@ async def validate_and_correct(market_name: str, verdicts: List[Dict[str, Any]])
                 _apply_correction(v, fixes[v["uri"]])
                 corrected += int(bool(v.get("first_draft")))
         await _validate([v for v in flagged if v["uri"] in fixes])
+    judged = await judge_before_posting(market_name, verdicts)
     held = 0
     for v in verdicts:
         if v.get("first_draft") and v.get("check") is not None:
@@ -1077,7 +1320,7 @@ async def validate_and_correct(market_name: str, verdicts: List[Dict[str, Any]])
         before = v["verdict"]
         _hold_what_is_unconfirmed(v)
         held += int(before == "signal" and v["verdict"] != "signal")
-    return {"flagged": len(flagged), "corrected": corrected, "held": held}
+    return {"flagged": len(flagged), "corrected": corrected, "held": held, **judged}
 
 
 def mark_recurring_launches(conn, market_id: int) -> int:
@@ -1342,12 +1585,10 @@ async def review(conn, market_id: int, market_name: str, *,
     for start in range(0, len(posts), batch):
         chunk = posts[start:start + batch]
         result["batches"] += 1
-        try:
-            verdicts = await _judge(market_name, chunk, model)
-        except Exception as exc:  # noqa: BLE001 — one bad batch is not a failed run
+        verdicts, failed = await judge_each(market_name, chunk, model)
+        result["failed_posts"] = result.get("failed_posts", 0) + failed
+        if not verdicts:
             result["failed_batches"] += 1
-            logger.warning("post review batch failed (%d posts): %s",
-                           len(chunk), exc)
             continue
         loop_stats = await validate_and_correct(market_name, verdicts)
         for key, n in loop_stats.items():
