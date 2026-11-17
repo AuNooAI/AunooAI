@@ -520,6 +520,14 @@ NEWS_MIN = 0.4
 CUSTOMER_MIN = 0.5
 #: The headline's actor and the summary's subject, as Jev reads them.
 ROLE_MIN = 0.5
+#: A summary is not shown when Jev reads one of its clauses, or its details as
+#: a whole, as unsupported below this. Set low on purpose: tried on the 1,083
+#: checked summaries of the AI SOC market (17 Nov 2026), the two checks
+#: flagged 9, and 6 of those added something the post does not say ("Free",
+#: "terms and timeline not disclosed", "for enterprise deployments") or moved
+#: a detail to another subject ("within hours"). At 0.5 they flag 19, mostly
+#: fair paraphrase.
+DETAIL_MIN = 0.3
 #: The featured item and the highlights need more than a pass: both the
 #: headline and the kind at this probability or better.
 PROMINENT_MIN = 0.85
@@ -645,6 +653,21 @@ def _check_questions(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
                 "true": "It adds detail about the development the headline reports",
                 "false": "It reports a different fact, event or topic from the post"},
         }
+    if item.get("summary"):
+        # The support question reads the summary as a whole and passes one
+        # whose facts are all in the post somewhere: "Free AI-augmented
+        # investigation layer" passed at 0.92 for a post that never says
+        # free (weekly sample W44). Asked about the details alone, 0.22.
+        q["summary_details"] = {
+            "type": "noul",
+            "instructions": ("Does `post` state every detail that `summary` "
+                             "gives: each timing, price, quantity and result?"),
+            "criteria": {
+                "true": "Every timing, price ('free'), quantity and result in "
+                        "the summary is stated in the post",
+                "false": "The summary gives a timing, a price, a quantity or a "
+                         "result that the post does not state"},
+        }
     if item.get("kind") == "launch" and item.get("headline"):
         # The kind question asks what the post is about, not whether the
         # thing is new: "We built Aura … from day one" passed as a launch at
@@ -685,6 +708,58 @@ def _check_questions(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return q
 
 
+_CLAUSE_QUESTION = {"claim": {
+    "type": "choice",
+    "instructions": ("How does `post` relate to `claim`? Judge only what the post "
+                     "states. A `claim` that adds a detail the post lacks, or "
+                     "attaches a detail to a different thing from the post, is "
+                     "not supported."),
+    "criteria": _CHECK_CRITERIA}}
+
+
+def summary_clauses(summary: str) -> List[str]:
+    """A summary cut into the separate things it says.
+
+    Cut at a semicolon, at the end of a sentence (not after an initial:
+    "Ellen L. joins"), and at a comma that starts a new verb phrase, when
+    both sides are four words or more.
+    """
+    out: List[str] = []
+    for part in re.split(r"(?<=\w\w\w[.!?])\s+(?=[A-Z])|;\s*", summary or ""):
+        part = part.strip(" .;")
+        if not part:
+            continue
+        sub = re.split(r",\s+(?=[a-z]+(?:s|ed|ing)\b)", part)
+        out.extend(sub if all(len(x.split()) >= 4 for x in sub) else [part])
+    return out
+
+
+def _weakest_clause(post: str, summary: str) -> Optional[Dict[str, Any]]:
+    """Jev's reading of each clause of a summary on its own; the one the post
+    supports least.
+
+    Read whole, a summary passes when most of it is in the post. "Detection
+    released within hours of October 21 PHP emergency fixes; continues
+    expanding as situation develops" passed at 0.93 for a post that says the
+    attacks began within hours and gives no time for the detection (weekly
+    sample W45 and W47). The first clause alone scores 0.14.
+    """
+    from app.services import typesafe_client
+
+    weakest: Optional[Dict[str, Any]] = None
+    for clause in summary_clauses(summary):
+        out = typesafe_client.system_one(
+            {"post": post, "claim": clause}, _CLAUSE_QUESTION,
+            use_case="services.market_post_review:validate_clause")
+        a = ((out or {}).get("answers") or {}).get("claim") or {}
+        if not a:
+            continue
+        p = round(float((a.get("probabilities") or {}).get("supports", 0.0)), 3)
+        if weakest is None or p < weakest["p_supports"]:
+            weakest = {"text": clause, "verdict": a.get("choice"), "p_supports": p}
+    return weakest
+
+
 def check_one(source_text: str, item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Jev's reading of one reviewed post's five judgements, or None when Jev
     is not configured or did not answer."""
@@ -723,9 +798,13 @@ def check_one(source_text: str, item: Dict[str, Any]) -> Optional[Dict[str, Any]
         check["is_news"] = round(float((answers["is_news"] or {}).get("noul", 0.0)), 3)
     if "customer" in answers:
         check["customer"] = round(float((answers["customer"] or {}).get("noul", 0.0)), 3)
-    for key in ("actor", "summary_on_event", "new_release"):
+    for key in ("actor", "summary_on_event", "new_release", "summary_details"):
         if key in answers:
             check[key] = round(float((answers[key] or {}).get("noul", 0.0)), 3)
+    if item.get("summary"):
+        weakest = _weakest_clause(state["post"], item["summary"])
+        if weakest:
+            check["summary_clause"] = weakest
     # Figures and names, checked by characters rather than by a model.
     from app.services.review_exact_checks import exact_objections
     exact = exact_objections(item.get("headline"), item.get("summary"),
@@ -745,8 +824,26 @@ def passes(check: Optional[Dict[str, Any]], field: str) -> bool:
         return False
     if field == "summary" and float((check or {}).get("summary_on_event", 1.0)) < ROLE_MIN:
         return False
+    if field == "summary" and _added_detail(check):
+        return False
     return (reading.get("verdict") == "supports"
             and float(reading.get("p_supports") or 0.0) >= CHECK_MIN_SUPPORT)
+
+
+def _added_detail(check: Optional[Dict[str, Any]]) -> List[str]:
+    """What the summary says that the post does not, in the words the
+    corrector reads. Empty when both readings pass or were never taken."""
+    check = check or {}
+    out: List[str] = []
+    clause = check.get("summary_clause") or {}
+    if clause and float(clause.get("p_supports", 1.0)) < DETAIL_MIN:
+        out.append(f'the summary says "{clause.get("text")}", which the post does '
+                   "not state: it adds a detail or attaches one to the wrong "
+                   "thing; say only what the post says about it, or leave it out")
+    if float(check.get("summary_details", 1.0)) < DETAIL_MIN:
+        out.append("the summary gives a timing, price, quantity or result the post "
+                   "does not state; remove every detail that is not in the post")
+    return out
 
 
 def objections(item: Dict[str, Any], check: Optional[Dict[str, Any]]) -> List[str]:
@@ -777,6 +874,8 @@ def objections(item: Dict[str, Any], check: Optional[Dict[str, Any]]) -> List[st
         out.append("the summary is about a different fact from the headline's "
                    "development")
     out.extend(check.get("exact") or [])
+    if item.get("summary"):
+        out.extend(_added_detail(check))
     for field in ("headline", "summary"):
         reading = check.get(field) or {}
         if item.get(field) and not (reading.get("verdict") == "supports" and

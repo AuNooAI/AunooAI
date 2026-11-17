@@ -381,5 +381,41 @@
    "shown": true
   },
   "why": "\"The Vigilbase app is on the App Store\" announces a new app without the word launch; the newness question scores it near its pass mark (0.60) and it must stay."
+ },
+ {
+  "id": "crowdstrike_fiddler_terms",
+  "market_id": 2,
+  "uri": "https://www.crowdstrike.com/en-us/blog/crowdstrike-to-acquire-fiddler/",
+  "title": "CrowdStrike to Acquire Fiddler to Deliver Falcon Observe for AI Agent Observability",
+  "expect": {
+   "summary_excludes": [
+    "not disclosed"
+   ]
+  },
+  "why": "The summary said \"terms and timeline not disclosed\"; the post says nothing about terms. Found by the clause check on 17 Nov 2026 (0.02)."
+ },
+ {
+  "id": "threatlens_free",
+  "market_id": 2,
+  "uri": "https://www.linkedin.com/posts/threatlens-global_threatlens-cybersecurity-securityoperations-activity-7519293144882933760-sDx8",
+  "title": "ThreatLens: Introducing ThreatLens Core Community Edition Now Available.",
+  "expect": {
+   "summary_excludes": [
+    "free"
+   ]
+  },
+  "why": "The summary called the Community Edition \"Free\", a word the post never uses (weekly sample W44). The support question passed it at 0.92; asked about details alone, 0.11."
+ },
+ {
+  "id": "trellix_within_hours",
+  "market_id": 2,
+  "uri": "https://www.linkedin.com/posts/trellixsecurity_on-october-21-php-shipped-emergency-fixes-activity-7519435017165664257-eQ37",
+  "title": "Trellix: On October 21, PHP shipped emergency fixes for two critical flaws.",
+  "expect": {
+   "summary_excludes": [
+    "within hours"
+   ]
+  },
+  "why": "The post says attacks began within hours of the PHP fixes; the summary said Trellix released detection within hours (weekly sample W45 and W47). Read whole, the summary passed at 0.93; its first clause alone scores 0.14."
  }
 ]
