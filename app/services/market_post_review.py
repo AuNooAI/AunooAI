@@ -1281,13 +1281,69 @@ def _hold_what_is_unconfirmed(v: Dict[str, Any]) -> None:
         check["customer_dropped"] = True
 
 
+def missed_development(source_text: str, vendor: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Jev's reading of a post the writer did not call a development: does it
+    announce one, and of which kind. None when Jev did not answer."""
+    from app.services import typesafe_client
+
+    if not typesafe_client.is_configured() or not (source_text or "").strip():
+        return None
+    questions = {k: q for k, q in _check_questions({}).items() if k in ("is_news", "kind")}
+    out = typesafe_client.system_one(
+        {"post": source_text[:CHECK_SOURCE_CHARS], "publisher": vendor or "the company"},
+        questions, use_case="services.market_post_review:missed_development")
+    answers = (out or {}).get("answers") or {}
+    news = answers.get("is_news") or {}
+    if "noul" not in news:
+        return None
+    return {"is_news": round(float(news["noul"]), 3),
+            "kind": (answers.get("kind") or {}).get("choice")}
+
+
+async def _find_missed(verdicts: List[Dict[str, Any]]) -> int:
+    """Give every post the writer did not call a development a second look.
+
+    The writer's "noise" was final: nothing downstream read the post again,
+    so "Arctic Wolf was named a Visionary Leader in the Frost Radar" went off
+    the page as "award shortlisting, not a win" (17 Nov 2026). Jev reads each
+    such post; one it reads as a development goes to the corrector with that
+    objection, and then through the same checks and judge as any other item.
+    """
+    todo = [v for v in verdicts if v.get("verdict") != "signal" and v.get("source_text")]
+    gate = asyncio.Semaphore(_CHECK_CONCURRENCY)
+    found = 0
+
+    async def one(v: Dict[str, Any]) -> None:
+        nonlocal found
+        async with gate:
+            try:
+                got = await asyncio.to_thread(
+                    missed_development, v["source_text"], v.get("vendor"))
+            except Exception as exc:  # noqa: BLE001 — the first reading stands
+                logger.warning("missed-development check failed for %s: %s", v.get("uri"), exc)
+                return
+        if not got or got["is_news"] < CHECK_MIN_SUPPORT or got["kind"] in (None, "other"):
+            return
+        v["missed"] = got
+        found += 1
+
+    await asyncio.gather(*(one(v) for v in todo))
+    return found
+
+
 async def validate_and_correct(market_name: str, verdicts: List[Dict[str, Any]]) -> Dict[str, int]:
     """Validate every signal with Jev, correct what it disputes with a second
     model, validate again, and hold back what is still unconfirmed. In place."""
     await _validate(verdicts)
+    missed = await _find_missed(verdicts)
     flagged = []
     for v in verdicts:
         v["objections"] = objections(v, v.get("check"))
+        if v.get("missed"):
+            v["objections"] = [
+                f"the first reading called this {v.get('verdict')}, but the post reads "
+                f"as announcing a development of kind '{v['missed']['kind']}'; if the "
+                "post states one, write it as a signal"]
         # Every item that can reach the page gets a second reading, disputed
         # or not: the featured item on 26 Sep was a newsletter every check
         # had passed.
@@ -1314,13 +1370,16 @@ async def validate_and_correct(market_name: str, verdicts: List[Dict[str, Any]])
             v["check"]["material_correction"] = bool(v.get("material_correction"))
             v["check"]["first_draft"] = v["first_draft"]
             v["check"]["objections"] = v.get("objections")
+        if v.get("missed") and v.get("check") is not None:
+            v["check"]["missed"] = v["missed"]
         if v.get("check") is not None and v.get("verdict") == "signal":
             v["check"]["second_read"] = bool(v.get("first_draft")) or bool(
                 v.get("kind") in EVENT_KINDS)
         before = v["verdict"]
         _hold_what_is_unconfirmed(v)
         held += int(before == "signal" and v["verdict"] != "signal")
-    return {"flagged": len(flagged), "corrected": corrected, "held": held, **judged}
+    return {"flagged": len(flagged), "corrected": corrected, "held": held,
+            "missed_found": missed, **judged}
 
 
 def mark_recurring_launches(conn, market_id: int) -> int:
@@ -1572,6 +1631,11 @@ async def review(conn, market_id: int, market_name: str, *,
     model = _model()
     posts = candidates(conn, market_id, limit=limit, days=days, redo=redo,
                        kinds=kinds, force=force, uris=uris)
+    # End the read's transaction before the model calls. Postgres closes a
+    # connection left idle inside a transaction for 60 seconds, and a chunk
+    # with the judge takes longer than that (17 Nov 2026: the store failed
+    # with "SSL connection has been closed unexpectedly").
+    conn.rollback()
     result: Dict[str, Any] = {
         "model": model, "candidates": len(posts), "reviewed": 0,
         "batches": 0, "failed_batches": 0, "dry_run": dry_run,
