@@ -259,6 +259,10 @@ else's product is "research". A "launch" is a product, feature or capability
 now available; an advertising or marketing campaign is "other" (Adweek on
 Noom's "Lose for Keeps" ad is not a launch).
 
+Being named, ranked or recognised by an analyst firm or an awards body (a
+quadrant, a radar, a "sample vendor" or "leader" listing, an award won) is kind
+"award", and it is a development at the company that was recognised.
+
 Then a verdict:
 - "signal": the article reports a specific development at the named company.
 - "commentary": substantive analysis of the market, or of the company, with no
@@ -431,6 +435,9 @@ _PAGE_CHROME = re.compile(
     r"no items found|on this page|min read", re.I)
 
 
+_SCRAPE_ERROR = re.compile(r"\s*(Error scraping article:|Failed to fetch article content)", re.I)
+
+
 def _clean_full_text(raw: str, title: str) -> str:
     """A stored page as the article's own prose.
 
@@ -441,6 +448,11 @@ def _clean_full_text(raw: str, title: str) -> str:
     sentences. Dropped: image tags, link addresses, headings-only lines,
     lists of names with no sentence in them, and notice text.
     """
+    # The scraper stores its failure where the page would go: 1,270 stored
+    # "pages" on the AI SOC site are "Error scraping article: ..." (17 Nov
+    # 2026), and the reader took one for the article ("content unavailable").
+    if _SCRAPE_ERROR.match(raw or ""):
+        return ""
     body = html.unescape(raw or "")
     body = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", body)
     body = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", body)
@@ -716,11 +728,14 @@ def _check_questions(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             "instructions": ("Does `post` announce a specific new development at "
                              "the company that has happened: a launch, a deal, a "
                              "customer, a hire, a funding round, published research, "
+                             "an award or analyst recognition, "
                              "or an incident such as a breach, outage or lawsuit?"),
             "criteria": {
                 "true": "It announces something specific the company has done or "
                         "that has happened to it, including a named customer's "
-                        "deployment of its product or the results they got",
+                        "deployment of its product or the results they got, and "
+                        "the company being named, ranked or recognised by an "
+                        "analyst firm or awards body",
                 "false": "It is commentary, a newsletter, event or webinar "
                          "promotion, a preview of something coming, a recap "
                          "that names nothing the company released, or "
@@ -1751,7 +1766,8 @@ def earned_candidates(conn, market_id: int, *, limit: int = 100,
                            - timedelta(days=int(days))).strftime("%Y-%m-%dT%H:%M:%S")
 
     rows = conn.execute(text(f"""
-        SELECT a.uri, a.title, a.summary, a.news_source, a.url,
+        SELECT a.uri, a.title, a.summary, a.news_source, a.url, a.topic,
+               (SELECT r.raw_markdown FROM raw_articles r WHERE r.uri = a.uri) AS full_text,
                COALESCE(a.publication_date, a.submission_date) AS published,
                ARRAY(
                    SELECT DISTINCT b.display_name
@@ -1794,10 +1810,10 @@ def earned_candidates(conn, market_id: int, *, limit: int = 100,
 def _render_earned(posts: List[Dict[str, Any]]) -> str:
     lines = []
     for i, post in enumerate(posts, 1):
-        body = (post.get("summary") or "").strip().replace("\n", " ")
+        body = source_body(post).replace("\n", " ")
         named = ", ".join(post.get("vendors") or [])
         lines.append(f"{i}. {post.get('title') or ''}\n"
-                     f"   {body[:SUMMARY_CHARS]}\n"
+                     f"   {body}\n"
                      f"   companies named: {named}")
     return "\n".join(lines)
 
@@ -1945,7 +1961,7 @@ async def _check_earned(verdicts: List[Dict[str, Any]],
 
     async def one(v: Dict[str, Any]) -> None:
         post = by_uri.get(v["uri"]) or {}
-        body = f"{post.get('title') or ''}\n\n{post.get('summary') or ''}"
+        body = f"{post.get('title') or ''}\n\n{source_body(post)}"
         async with gate:
             try:
                 v["check"] = await asyncio.to_thread(
@@ -1977,6 +1993,234 @@ async def _check_earned(verdicts: List[Dict[str, Any]],
             check["outcome"] = "confirmed"
 
 
+def _has_full_text(post: Dict[str, Any]) -> bool:
+    full = _clean_full_text(post.get("full_text") or "", post.get("title") or "")
+    return len(full) >= MIN_FULL_TEXT_CHARS
+
+
+async def fetch_press_text(conn, posts: List[Dict[str, Any]]) -> int:
+    """Fetch the article for each press item we hold only a summary of, and
+    keep it in ``raw_articles``. Returns how many were fetched.
+
+    The press reader, like the vendor one, was reading the stored summary:
+    under 300 characters for 74% of press items, with the article held for
+    10% (17 Nov 2026). A plain page request only; a site that refuses it
+    leaves the item on its summary.
+    """
+    from app.services.market_collect import keep_full_text
+    from app.sourcecheck import extract as ex
+    from app.sourcecheck.fetchers import DirectFetcher
+
+    todo = [p for p in posts if not _has_full_text(p)
+            and str(p.get("url") or p.get("uri") or "").startswith("http")]
+    if not todo:
+        return 0
+    gate = asyncio.Semaphore(_JUDGE_CONCURRENCY)
+    fetcher = DirectFetcher()
+
+    async def one(post: Dict[str, Any]) -> None:
+        async with gate:
+            try:
+                cap = await fetcher.fetch(post.get("url") or post["uri"], timeout=20,
+                                          max_bytes=2_000_000,
+                                          title_hint=post.get("title"),
+                                          summary=post.get("summary"))
+            except Exception as exc:  # noqa: BLE001 — the summary is still read
+                logger.warning("press fetch failed for %s: %s", post.get("uri"), exc)
+                return
+        body = (cap.body_text or "").strip()
+        if cap.quality in ex.USABLE and len(body) >= MIN_FULL_TEXT_CHARS:
+            post["full_text"], post["fetched"] = body, True
+
+    await asyncio.gather(*(one(p) for p in todo))
+    got = [p for p in todo if p.get("fetched")]
+    for post in got:
+        keep_full_text(conn, post["uri"], post["full_text"], post.get("topic") or "")
+    conn.commit()
+    return len(got)
+
+
+async def _judge_earned_each(market_name: str, posts: List[Dict[str, Any]],
+                             model: str) -> Tuple[List[Dict[str, Any]], int]:
+    """Read each press article in a call of its own, twice, as ``judge_each``
+    does for vendor posts. Returns the readings and the number that failed."""
+    gate = asyncio.Semaphore(_JUDGE_CONCURRENCY)
+
+    async def read(post: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+        async with gate:
+            try:
+                return await _judge_earned(market_name, [post], model)
+            except Exception as exc:  # noqa: BLE001 — one bad article is not a failed run
+                logger.warning("press review failed for %s: %s", post.get("uri"), exc)
+                return None
+
+    async def one(post: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+        first, second = await asyncio.gather(read(post), read(post))
+        for reading in (first, second):
+            if reading and reading[0].get("verdict") == "signal":
+                return reading
+        return first or second
+
+    parts = await asyncio.gather(*(one(p) for p in posts))
+    return ([v for part in parts if part for v in part],
+            sum(1 for part in parts if part is None))
+
+
+async def _find_missed_earned(market_name: str, verdicts: List[Dict[str, Any]],
+                              by_uri: Dict[str, Dict[str, Any]]) -> int:
+    """A second look at each press article the writer did not call a
+    development, as ``_find_missed`` gives vendor posts. Jev reads it; one
+    Jev reads as a development is read again by the corrector model, and
+    that reading then goes through the same check and judge. Three analyst
+    rankings (Exaforce twice, Swimlane) went off the page as "not a news
+    event" in the 17 Nov 2026 trial."""
+    todo = [v for v in verdicts if v.get("verdict") != "signal" and by_uri.get(v["uri"])]
+    gate = asyncio.Semaphore(_CHECK_CONCURRENCY)
+    found = 0
+
+    async def one(v: Dict[str, Any]) -> None:
+        nonlocal found
+        post = by_uri[v["uri"]]
+        async with gate:
+            try:
+                got = await asyncio.to_thread(
+                    missed_development, f"{post.get('title') or ''}\n\n{source_body(post)}",
+                    None)
+            except Exception as exc:  # noqa: BLE001 — the first reading stands
+                logger.warning("missed-development check failed for %s: %s", v.get("uri"), exc)
+                return
+            if not got or got["is_news"] < CHECK_MIN_SUPPORT or got["kind"] in (None, "other"):
+                return
+            try:
+                again = await _judge_earned(market_name, [post], _corrector_model())
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("press second read failed for %s: %s", v.get("uri"), exc)
+                return
+        if again and again[0].get("verdict") == "signal":
+            v.update(again[0])
+            v["missed"] = got
+            found += 1
+
+    await asyncio.gather(*(one(v) for v in todo))
+    return found
+
+
+EARNED_JUDGE_PROMPT = """You are the last check before a press article is posted on a
+market-intelligence news page as a development at a company.
+
+The item says:
+  TYPE: {kind}
+  COMPANY: {vendor}
+  WHAT HAPPENED: {reason}
+
+The article, titled "{title}":
+{source}
+
+The TYPEs this page uses:
+{kinds}
+
+The item is WRONG if any of these hold:
+- the article does not report a specific development at COMPANY: it only
+  mentions COMPANY, quotes its staff, lists it among others, or is about
+  another company;
+- WHAT HAPPENED states something the article does not say;
+- the TYPE is wrong for what happened, by the definitions above;
+- the article is a roundup, opinion piece, market forecast or guide.
+Wording and what was left out do not make it wrong.
+
+Answer with JSON only: {{"verdict": "right" | "wrong", "why": "<one sentence if wrong, else empty>",
+"type": "<the right TYPE when the TYPE is wrong and the rest holds, else null>",
+"what_happened": "<when the article does report a development at COMPANY but WHAT
+HAPPENED misstates it: a short phrase stating it as the article does, else null>"}}"""
+
+
+async def _judge_earned_one(v: Dict[str, Any], post: Dict[str, Any]) -> Dict[str, Any]:
+    import litellm
+
+    from app.ai_models import extract_json_response, resolve_litellm_call_params
+
+    model = _judge_model()
+    prompt = EARNED_JUDGE_PROMPT.format(
+        kind=v.get("kind"), vendor=v.get("vendor"), reason=v.get("reason") or "(none)",
+        title=post.get("title") or "",
+        kinds="\n".join(f"- {k}: {d}" for k, d in KIND_CRITERIA.items()),
+        source=source_body(post)[:CHECK_SOURCE_CHARS])
+    for _ in range(2):
+        try:
+            response = await litellm.acompletion(
+                **resolve_litellm_call_params(model),
+                messages=[{"role": "user", "content": prompt}], max_tokens=1200)
+            parsed = extract_json_response((response.choices[0].message.content or "").strip())
+            if isinstance(parsed, dict) and parsed.get("verdict") in ("right", "wrong"):
+                return {"verdict": parsed["verdict"], "model": model,
+                        "why": str(parsed.get("why") or "")[:400],
+                        "type": (str(parsed.get("type") or "").strip().lower() or None),
+                        "what_happened": (str(parsed.get("what_happened") or "").strip()[:400]
+                                          or None)}
+        except Exception as exc:  # noqa: BLE001 — an unanswered item is not posted
+            logger.warning("press judge failed for %s: %s", v.get("uri"), exc)
+    return {"verdict": "unanswered", "model": model, "why": "the judge did not answer"}
+
+
+async def judge_earned_before_posting(verdicts: List[Dict[str, Any]],
+                                      by_uri: Dict[str, Dict[str, Any]]) -> Dict[str, int]:
+    """The judge reads every press signal before it is posted, in place.
+
+    Wrong only in its type, and the judge names a type the page shows: the
+    item takes that type, Jev checks it, and the judge reads it again. Still
+    not right: the item stays in the vendor's coverage as commentary, with
+    the reason under ``held``.
+    """
+    gate = asyncio.Semaphore(_JUDGE_ITEM_CONCURRENCY)
+
+    async def read(v: Dict[str, Any]) -> None:
+        async with gate:
+            v["judge"] = await _judge_earned_one(v, by_uri.get(v["uri"]) or {})
+
+    todo = [v for v in verdicts if v.get("verdict") == "signal"]
+    await asyncio.gather(*(read(v) for v in todo))
+    stats = {"judged": len(todo), "judge_wrong": 0, "judge_fixed": 0, "held": 0}
+    retry = []
+    for v in todo:
+        judge = v["judge"]
+        if judge["verdict"] != "wrong":
+            continue
+        stats["judge_wrong"] += 1
+        fix, note = judge.get("type"), judge.get("what_happened")
+        if note in ("null", "none"):
+            note = None
+        if fix in EVENT_KINDS and fix != v.get("kind"):
+            v["judge_first"], v["kind_before_judge"], v["kind"] = judge, v["kind"], fix
+            if note:
+                v["reason"] = note
+            retry.append(v)
+        elif note and fix in (None, "null", v.get("kind")):
+            # The development is real and our note of it was wrong: Mave's
+            # "$34M Series A" for a $28M Series A plus a $6M seed.
+            v["judge_first"], v["reason"] = judge, note
+            retry.append(v)
+    if retry:
+        await _check_earned([v for v in retry if v.get("kind_before_judge")], by_uri)
+        again = [v for v in retry if v.get("verdict") == "signal"]
+        await asyncio.gather(*(read(v) for v in again))
+        stats["judge_fixed"] = sum(1 for v in again if v["judge"]["verdict"] == "right")
+    for v in todo:
+        check = v.get("check") or {}
+        check["judge"] = v["judge"]
+        if v.get("missed"):
+            check["missed"] = v["missed"]
+        if v.get("judge_first"):
+            check["judge_first"] = v["judge_first"]
+            if v.get("kind_before_judge"):
+                check["drafted_kind"] = check.get("drafted_kind") or v["kind_before_judge"]
+        if v.get("verdict") == "signal" and v["judge"]["verdict"] != "right":
+            check["held"] = f"the judge: {v['judge'].get('why') or v['judge']['verdict']}"
+            v["verdict"] = "commentary"
+            stats["held"] += 1
+        v["check"] = check
+    return stats
+
+
 async def review_earned(conn, market_id: int, market_name: str, *,
                         limit: int = 100, batch: int = DEFAULT_BATCH,
                         days: Optional[int] = None, redo: bool = False,
@@ -1998,18 +2242,32 @@ async def review_earned(conn, market_id: int, market_name: str, *,
             result["happened"] = await _read_happened_safely(conn, market_id)
         return result
 
+    # End the read's transaction before the fetches and model calls: Postgres
+    # closes a connection left idle inside a transaction for 60 seconds.
+    conn.rollback()
+    try:
+        result["fetched"] = await fetch_press_text(conn, posts)
+    except Exception as exc:  # noqa: BLE001 — the summaries are still read
+        conn.rollback()
+        logger.warning("press full-text fetch failed: %s", exc)
+
     for start in range(0, len(posts), batch):
         chunk = posts[start:start + batch]
         result["batches"] += 1
-        try:
-            verdicts = await _judge_earned(market_name, chunk, model)
-        except Exception as exc:  # noqa: BLE001 — one bad batch is not a failed run
+        verdicts, failed = await _judge_earned_each(market_name, chunk, model)
+        result["failed_posts"] = result.get("failed_posts", 0) + failed
+        if not verdicts:
             result["failed_batches"] += 1
-            logger.warning("earned review batch failed (%d articles): %s",
-                           len(chunk), exc)
             continue
         by_uri = {p["uri"]: p for p in chunk}
+        missed = await _find_missed_earned(market_name, verdicts, by_uri)
+        result.setdefault("validation", {}).setdefault("missed_found", 0)
+        result["validation"]["missed_found"] += missed
         await _check_earned(verdicts, by_uri)
+        judged = await judge_earned_before_posting(verdicts, by_uri)
+        for key, n in judged.items():
+            result.setdefault("validation", {}).setdefault(key, 0)
+            result["validation"][key] += n
         for v in verdicts:
             result["counts"][v["verdict"]] += 1
             if v.get("vendor"):

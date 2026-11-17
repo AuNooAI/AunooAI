@@ -301,6 +301,8 @@ def keep_full_text(conn, uri: str, content: Optional[str], topic: str) -> bool:
            SET raw_markdown = EXCLUDED.raw_markdown,
                last_updated = CURRENT_TIMESTAMP
          WHERE length(COALESCE(raw_articles.raw_markdown, '')) < length(EXCLUDED.raw_markdown)
+            -- A stored scraper failure is not a text to keep.
+            OR raw_articles.raw_markdown LIKE 'Error scraping article:%'
         RETURNING uri
     """), {"uri": uri, "body": body, "topic": topic}).fetchone()
     return bool(row)
