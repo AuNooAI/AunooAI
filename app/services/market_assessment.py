@@ -2282,6 +2282,7 @@ def _stored_candidates(conn, market_id: int, days: int
 
     out: List[Dict[str, Any]] = []
     held: Set[str] = set()
+    released: Set[str] = set()
     for f in rows:
         attrs = f.get("attributes") or {}
         # A changed page on the vendor's own site: we know something changed
@@ -2382,6 +2383,21 @@ def _stored_candidates(conn, market_id: int, days: int
         sourced = [e.get("uri") for e in evidence if e.get("uri")]
         if sourced and all(u in off_topic for u in sourced):
             continue
+        # The vendor announced it and the market turned the announcement
+        # away: the event goes even when other coverage is attached, because
+        # its headline and summary are the announcement's. Microsoft's post
+        # on its Microsoft 365 outage was rejected at 0.11 and still ran on
+        # aisocnews.com as an incident, held up by two articles on what the
+        # outage did to Defender (20 Nov 2026). Those articles are let go, so
+        # they can stand as developments under their own titles.
+        if announcement_turned_away(attrs.get("announced_by"), evidence, off_topic):
+            released.update(u for u in sourced if u not in off_topic)
+            continue
+        # A source the market rejected is no evidence on this market's page.
+        # Phoenix Security's Purple Hook stayed on the European exposure page
+        # on the strength of its web page, and then cited and took its
+        # headline from the LinkedIn post that market had rejected at 0.35.
+        evidence = [e for e in evidence if e.get("uri") not in off_topic]
         written, dek = next((writing[e["uri"]] for e in evidence
                              if e.get("uri") in writing), (None, None))
         headline_uri = next((e["uri"] for e in evidence if e.get("uri") in writing),
@@ -2461,7 +2477,20 @@ def _stored_candidates(conn, market_id: int, days: int
             "headline_rank": 1 if evidence and any(
                 e["voice"] != "owned" for e in evidence) else 2,
         })
-    return out, held
+    # Unless an event that stayed also rests on the same source.
+    kept = {e.get("uri") for d in out for e in d["evidence"]}
+    return out, held - (released - kept)
+
+
+def announcement_turned_away(announced_by: Optional[str],
+                             evidence: List[Dict[str, Any]],
+                             off_topic: Set[str]) -> bool:
+    """A vendor-announced event whose every own post the market rejected."""
+    if announced_by != "vendor":
+        return False
+    own = [e.get("uri") for e in evidence
+           if e.get("voice") == "owned" and e.get("uri")]
+    return bool(own) and all(u in off_topic for u in own)
 
 
 def _corpus_candidates(conn, market_id: int, days: int, held: Set[str]

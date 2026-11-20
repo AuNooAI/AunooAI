@@ -20,3 +20,16 @@ def test_open_role_counts_survive_the_date_cut():
     assert kept == [("significant_hiring", None), ("funding", "2026-11-10")]
     assert {row["event_type"]: row["n"] for row in result["types"]} == {
         "significant_hiring": 1, "funding": 1, "headcount_change": 0}
+
+
+def test_event_goes_when_the_market_rejected_the_vendors_own_announcement():
+    from app.services.market_assessment import announcement_turned_away
+
+    post = {"uri": "https://linkedin.com/posts/vendor-outage", "voice": "owned"}
+    article = {"uri": "https://news.example/outage-hits-defender", "voice": "independent"}
+    rejected = {post["uri"]}
+    assert announcement_turned_away("vendor", [article, post], rejected)
+    # The press reported it first, or the announcement was accepted: it stays.
+    assert not announcement_turned_away("press", [article, post], rejected)
+    assert not announcement_turned_away("vendor", [article, post], set())
+    assert not announcement_turned_away("vendor", [article], rejected)
