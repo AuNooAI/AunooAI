@@ -242,7 +242,7 @@ function HoverPanel({ hover, stageNames }: { hover: HorizonVendor | null; stageN
       {(hover.hiring || hover.funded) && (
     <div className="text-slate-600 dark:text-gray-300">
       {hover.hiring && hover.hiring_detail && (
-        <div>hiring: {hover.hiring_detail.open_roles} open roles, {Math.round(hover.hiring_detail.per_100)} per 100 staff</div>
+        <div>hiring: {hover.hiring_detail.open_roles} open roles</div>
       )}
       {hover.funded && (
         <div>funded: {hover.funded.round ?? 'round not stated'}, {hover.funded.date.slice(0, 7)} ({hover.funded.source})</div>
@@ -749,7 +749,7 @@ export function MarketHorizonView({ marketId, onVendor }: {
                           {r.innovating && <span className="text-xs text-slate-500" title="innovating">◌</span>}
                           {r.hiring && r.hiring_detail && (
                             <span className="text-xs text-amber-700 dark:text-amber-400"
-                                  title={`${r.hiring_detail.open_roles} open roles, ${Math.round(r.hiring_detail.per_100)} per 100 staff`}>hiring</span>
+                                  title={`${r.hiring_detail.open_roles} open roles`}>hiring</span>
                           )}
                           {r.funded && (
                             <span className="text-xs text-blue-700 dark:text-blue-400"
@@ -812,9 +812,9 @@ export function MarketHorizonView({ marketId, onVendor }: {
             <div className="text-sm font-medium text-slate-800 dark:text-gray-100">
               Hiring ({horizon.markers!.hiring.length})
               <span className="text-xs font-normal text-slate-500 dark:text-gray-400">
-                {' '}— a marker across every tier: the top third of rated vendors by open roles per 100 staff,
+                {' '}— a marker across every tier: the top third of rated vendors by number of open roles,
                 with at least {horizon.markers!.min_open_roles} roles open
-                {horizon.markers!.hiring_bar != null ? ` (bar: ${Math.round(horizon.markers!.hiring_bar)} per 100)` : ''}
+                {horizon.markers!.hiring_bar != null ? ` (bar: ${Math.round(horizon.markers!.hiring_bar)} open roles)` : ''}
               </span>
             </div>
             <ul className="text-sm mt-1 space-y-0.5">
@@ -825,7 +825,7 @@ export function MarketHorizonView({ marketId, onVendor }: {
                             className="text-sky-700 dark:text-sky-400 hover:underline">{h.vendor}</button>
                   ) : h.vendor}
                   <span className="text-xs text-slate-500 dark:text-gray-400">
-                    {' '}— {h.open_roles} open roles, {Math.round(h.per_100)} per 100 staff{h.rated ? '' : ' · not on the map'}
+                    {' '}— {h.open_roles} open roles{h.rated ? '' : ' · not on the map'}
                   </span>
                 </li>
               ))}

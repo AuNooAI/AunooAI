@@ -907,7 +907,7 @@ def _horizon_tip(r: Dict[str, Any], tiers: Dict[str, Any], *, with_inputs: bool,
         marks.append("innovating" + (f' (score {r["innovation"]:g})' if r.get("innovation") is not None else ""))
     if r.get("hiring") and r.get("hiring_detail"):
         d = r["hiring_detail"]
-        marks.append(f'hiring — {int(d["open_roles"])} open roles, {float(d["per_100"]):.0f} per 100 staff')
+        marks.append(f'hiring — {int(d["open_roles"])} open roles')
     if r.get("funded"):
         f = r["funded"]
         marks.append(f'raised in the last year — {f.get("round") or "round not stated"}, {(f.get("date") or "")[:7]}')
@@ -1817,14 +1817,13 @@ def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
     markers = horizon.get("markers") or {}
     hiring = markers.get("hiring") or []
     if hiring:
-        hnames = [f'{esc(h["vendor"])} <span class="mm-src">({h["open_roles"]} open roles, '
-                  f'{float(h["per_100"]):.0f} per 100 staff)</span>'
+        hnames = [f'{esc(h["vendor"])} <span class="mm-src">({h["open_roles"]} open roles)</span>'
                   for h in hiring if names_allowed is None or h["vendor"] in names_allowed]
         hhidden = len(hiring) - len(hnames)
         if hhidden:
             hnames.append(f'{hhidden} vendor{"s" if hhidden > 1 else ""} not shown in this view')
-        tiers_html.append(f'<h3>Hiring <span class="mm-src">({len(hiring)}) — top third by open '
-                          f'roles per 100 staff, with at least {markers.get("min_open_roles", 3)} '
+        tiers_html.append(f'<h3>Hiring <span class="mm-src">({len(hiring)}) — top third by number '
+                          f'of open roles, with at least {markers.get("min_open_roles", 3)} '
                           'roles open; a marker across every tier</span></h3>')
         tiers_html.append(f'<p>{", ".join(hnames)}</p>')
     funded = markers.get("funded") or []

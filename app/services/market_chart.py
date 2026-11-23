@@ -199,7 +199,7 @@ def derive(history: Dict[date, Dict[int, int]]) -> List[Dict[str, Any]]:
 # What a row says moved the vendor, in reader's words. Own posts and the
 # Crunchbase score are left out: a vendor posting more is not news, and the
 # Crunchbase score is a second-hand reading.
-_DRIVERS = ("launches", "headcount_pct", "jobs_per_head", "mentions")
+_DRIVERS = ("launches", "headcount_pct", "jobs_open", "mentions")
 # Only an input in the top quarter of the rated vendors counts as a driver.
 _DRIVER_PERCENTILE = 75.0
 _STAGES = {"executors": "Executing", "innovators": "Scaling",
@@ -214,8 +214,8 @@ def _driver_text(key: str, value: float) -> Optional[str]:
         return f"{n} launch{'es' if n != 1 else ''} and partnerships"
     if key == "headcount_pct" and value > 0:
         return f"headcount +{value:.0f}%"
-    if key == "jobs_per_head" and n > 0:
-        return f"{n} open role{'s' if n != 1 else ''} per 100 staff"
+    if key == "jobs_open" and n > 0:
+        return f"{n} open role{'s' if n != 1 else ''}"
     if key == "mentions" and n > 0:
         return f"{n} earned mention{'s' if n != 1 else ''}"
     return None

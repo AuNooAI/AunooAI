@@ -2019,7 +2019,7 @@ export interface HorizonVendor {
   innovating: boolean;
   /** Hiring and Funded markers, beside Innovating; absent on maps stored before them. */
   hiring?: boolean;
-  hiring_detail?: { open_roles: number; per_100: number } | null;
+  hiring_detail?: { open_roles: number } | null;
   funded?: HorizonRound | null;
   /** The analyst's note and per-input multipliers, if any were set. */
   analyst_note: string | null;
@@ -2039,7 +2039,7 @@ export interface HorizonRound {
   source: 'own post' | 'news event' | 'Crunchbase news' | string;
 }
 export interface HorizonMarkers {
-  hiring: { brand_id: number; vendor: string; rated: boolean; open_roles: number; per_100: number }[];
+  hiring: { brand_id: number; vendor: string; rated: boolean; open_roles: number }[];
   funded: ({ brand_id: number; vendor: string; rated: boolean } & HorizonRound)[];
   hiring_bar: number | null;
   min_open_roles: number;

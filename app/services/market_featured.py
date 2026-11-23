@@ -25,6 +25,7 @@ KIND_LABEL = {
     "report": "Report",
     "talk": "Talk",
     "webinar": "Webinar",
+    "on_demand": "On-demand webinar",
     "article": "Article",
     "podcast": "Podcast",
 }
@@ -34,6 +35,8 @@ KIND_LABEL = {
 #: webinar" asked a reader to read a registration page.
 KIND_ACTION = {
     "webinar": "Register for the",
+    # A webinar that has already run: there is nothing left to register for.
+    "on_demand": "Watch the",
     "talk": "Watch the",
     "podcast": "Listen to the",
 }

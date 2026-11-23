@@ -56,8 +56,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
                               "vendor's words 2, unnamed 1"},
         "headcount_pct": {"axis": "momentum", "weight": 0.30,
                           "label": "Headcount change in the period"},
-        "jobs_per_head": {"axis": "momentum", "weight": 0.15,
-                          "label": "Open roles per 100 staff"},
+        # The count of open roles, not a ratio to staff. Until 23 Nov 2026 this
+        # was open roles per 100 staff, which gave a firm with 6 adverts and 3
+        # people on LinkedIn "200 per 100 staff" and the top of the hiring list.
+        "jobs_open": {"axis": "momentum", "weight": 0.15,
+                      "label": "Open roles"},
         "launches": {"axis": "momentum", "weight": 0.25,
                      "label": "Launches and partnerships in the period"},
         "mentions": {"axis": "momentum", "weight": 0.15,
@@ -88,8 +91,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
     # Two more markers, read the same way as Innovating: a badge on the dot,
     # never a region of the map. Hiring is the top third of the rated set by
-    # open roles per 100 staff, with at least a few roles open so a two-person
-    # shop with one vacancy does not lead the list. Funded is a round we can
+    # open roles, counting only vendors with at least a few roles open. Funded is a round we can
     # date inside the window, from the vendor's own post, a matched news
     # event or the Crunchbase news list.
     "markers": {
@@ -241,8 +243,10 @@ def _reviewed_counts(conn, market_id: int, days: int, kinds: Tuple[str, ...]
     """Signal posts of the given kinds per vendor inside the window, one row
     per (vendor, post) whatever the category table says."""
     out: Dict[int, List[Dict[str, Any]]] = {}
-    for bid, uri, customer in conn.execute(text("""
-        SELECT DISTINCT bac.brand_id, ma.article_uri, ma.review_customer
+    for bid, uri, customer, headline, when in conn.execute(text("""
+        SELECT DISTINCT bac.brand_id, ma.article_uri, ma.review_customer,
+               ma.review_headline,
+               LEFT(COALESCE(a.publication_date, a.submission_date), 10)
           FROM bw_market_articles ma
           JOIN bw_article_categories bac ON bac.article_uri = ma.article_uri
           JOIN bw_market_brands mb ON mb.brand_id = bac.brand_id
@@ -254,8 +258,27 @@ def _reviewed_counts(conn, market_id: int, days: int, kinds: Tuple[str, ...]
                >= (NOW() - (:d || ' days')::interval)::text
     """), {"m": market_id, "d": days, "kinds": list(kinds)}).fetchall():
         out.setdefault(int(bid), []).append(
-            {"uri": uri, "customer": customer if isinstance(customer, dict) else None})
+            {"uri": uri, "customer": customer if isinstance(customer, dict) else None,
+             "headline": headline, "date": when})
     return out
+
+
+def _announcements(conn, market_id: int, posts: Dict[int, List[Dict[str, Any]]]
+                   ) -> Dict[int, int]:
+    """Launch and partnership posts per vendor, counted once per announcement.
+
+    A vendor says one launch several times (blog, LinkedIn, a recap), and
+    counting posts gave Exaforce 18 launches in 90 days where it made 10
+    announcements. See ``announcement_identity`` for the rule and its measure.
+    """
+    from app.services import announcement_identity as ai
+    names = {int(r[0]): [r[1], r[2]] for r in conn.execute(text("""
+        SELECT b.id, b.display_name, b.name
+          FROM bw_market_brands mb JOIN bw_brands b ON b.id = mb.brand_id
+         WHERE mb.market_id = :m
+    """), {"m": market_id}).fetchall()}
+    return {bid: len(ai.fold(rows, names.get(bid, [])))
+            for bid, rows in posts.items()}
 
 
 def _customer_weight(reading: Optional[Dict[str, Any]]) -> int:
@@ -298,14 +321,10 @@ def gather_inputs(conn, market: Dict[str, Any], cfg: Dict[str, Any],
 
     jobs = metrics["jobs_open"]
     for bid in eligible:
-        head = values.get(bid, {}).get("headcount")
         if bid not in jobs["values"]:
-            gap(bid, "jobs_per_head", jobs["unmeasured"].get(
+            gap(bid, "jobs_open", jobs["unmeasured"].get(
                 bid, "job listings not measured"))
-        elif not head:
-            gap(bid, "jobs_per_head", "no headcount to divide the open roles by")
         else:
-            put(bid, "jobs_per_head", round(jobs["values"][bid] / head * 100, 2))
             put(bid, "jobs_open", float(jobs["values"][bid]))
 
     followers = _latest_snapshot_value(conn, market_id, "profile", "followers")
@@ -323,9 +342,10 @@ def gather_inputs(conn, market: Dict[str, Any], cfg: Dict[str, Any],
     customers = _reviewed_counts(conn, market_id,
                                  int(cfg.get("customer_days") or 365),
                                  ("customer",))
+    announced = _announcements(conn, market_id, launches)
     for bid in eligible:
         if "posts" in values.get(bid, {}):
-            put(bid, "launches", float(len(launches.get(bid, []))))
+            put(bid, "launches", float(announced.get(bid, 0)))
             put(bid, "customers", float(sum(
                 _customer_weight(r["customer"]) for r in customers.get(bid, []))))
         else:
@@ -799,11 +819,10 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
     markers_cfg = cfg.get("markers") or {}
     hiring_cfg = markers_cfg.get("hiring") or {}
     min_roles = float(hiring_cfg.get("min_open_roles") or 3)
-    ratios = sorted((values[b]["jobs_per_head"] for b in ruler_ids
-                     if "jobs_per_head" in values.get(b, {})
-                     and values[b].get("jobs_open", 0) >= min_roles), reverse=True)
-    top_n = int(math.ceil(len(ratios) * float(hiring_cfg.get("top_fraction") or 0.34)))
-    hiring_bar = ratios[top_n - 1] if top_n and ratios else None
+    role_counts = sorted((values[b]["jobs_open"] for b in ruler_ids
+                          if values.get(b, {}).get("jobs_open", 0) >= min_roles), reverse=True)
+    top_n = int(math.ceil(len(role_counts) * float(hiring_cfg.get("top_fraction") or 0.34)))
+    hiring_bar = role_counts[top_n - 1] if top_n and role_counts else None
     rounds = _funding_rounds(conn, int(market["id"]),
                              int((markers_cfg.get("funded") or {}).get("days") or 365))
     rated_by_id = {r["brand_id"]: r for r in rated}
@@ -812,10 +831,9 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
         if bid in out_of_cohort:
             continue
         v = values.get(bid, {})
-        is_hiring = (hiring_bar is not None and "jobs_per_head" in v
-                     and v.get("jobs_open", 0) >= min_roles and v["jobs_per_head"] >= hiring_bar)
-        hiring_detail = ({"open_roles": int(v["jobs_open"]), "per_100": v["jobs_per_head"]}
-                         if is_hiring else None)
+        is_hiring = (hiring_bar is not None
+                     and v.get("jobs_open", 0) >= max(min_roles, hiring_bar))
+        hiring_detail = {"open_roles": int(v["jobs_open"])} if is_hiring else None
         funded = rounds.get(bid)
         if bid in rated_by_id:
             rated_by_id[bid]["hiring"] = is_hiring
@@ -827,7 +845,7 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
         if funded:
             funded_list.append({"brand_id": bid, "vendor": name, "rated": bid in rated_by_id,
                                 **funded})
-    hiring_list.sort(key=lambda h: (-h["per_100"], h["vendor"]))
+    hiring_list.sort(key=lambda h: (-h["open_roles"], h["vendor"]))
     funded_list.sort(key=lambda f: (f["date"], f["vendor"]), reverse=True)
     rated.sort(key=lambda r: (-(r["scale"] + r["momentum"]), r["vendor"]))
     not_rated.sort(key=lambda r: (len(r["missing"]), r["vendor"]))

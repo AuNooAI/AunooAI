@@ -525,6 +525,23 @@ def source_body(post: Dict[str, Any]) -> str:
     return (full if usable else summary)[:FULL_TEXT_CHARS]
 
 
+def _as_list(parsed: Dict[str, Any], key: str) -> List[Any]:
+    """The items in a reply that came back as an object instead of a list.
+
+    Asked about one post, a model often answers with the one object and no
+    list around it. Read as "no items", that answer was thrown away: on 23 Nov
+    2026 the corrector lost 7 and 11 of 40 one-post answers this way. An
+    object that is itself an item (it carries a verdict or a number) is a
+    list of one, and its number is 1 when the model left it out.
+    """
+    items = parsed.get("results") or parsed.get(key)
+    if items:
+        return items
+    if parsed.get("verdict") is not None or parsed.get("n") is not None:
+        return [{**parsed, "n": parsed.get("n") or 1}]
+    return []
+
+
 def _render(posts: List[Dict[str, Any]]) -> str:
     lines = []
     for i, post in enumerate(posts, 1):
@@ -555,7 +572,7 @@ async def _judge(market_name: str, posts: List[Dict[str, Any]],
     raw = (response.choices[0].message.content or "").strip()
     parsed = extract_json_response(raw)
     if isinstance(parsed, dict):
-        parsed = parsed.get("results") or parsed.get("posts") or []
+        parsed = _as_list(parsed, "posts")
     if not isinstance(parsed, list):
         raise ValueError(f"model returned {type(parsed).__name__}, not a list")
 
@@ -693,6 +710,12 @@ PROMINENT_MIN = 0.85
 #: on the page and are only kept from leading it (market_assessment.
 #: review_confidence).
 NEW_RELEASE_MIN = 0.5
+#: A partnership whose post Jev reads as new below this is a look back at one
+#: that already existed. Set low on purpose: tried on the 80 checked
+#: partnerships of the AI SOC market (23 Nov 2026), one fell below it, the
+#: HarfangLab and Sekoia shared-customer milestone at 0.20. The next lowest,
+#: Arctic Wolf adding Anthropic's Claude to its platform at 0.38, is new.
+NEW_DEAL_MIN = 0.3
 #: Least probability that a customer or partnership headline gives the deal
 #: the standing the post gives it (done, or only planned).
 HAPPENED_MIN = 0.4
@@ -861,6 +884,26 @@ def _check_questions(item: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
                          "one'), or links to a walkthrough, with no sign that "
                          "anything is new"},
         }
+    if item.get("kind") == "partnership" and item.get("headline"):
+        # The launch question asks whether a release is new; nothing asked it
+        # of a partnership. "HarfangLab and Sekoia reach 200+ shared
+        # customers" was posted as a partnership with the reviewer's own note
+        # saying "existing partnership milestone, not new" (23 Nov 2026).
+        q["new_deal"] = {
+            "type": "noul",
+            "instructions": ("`post` was published by `publisher`. `headline` says "
+                             "`publisher` and another company work together. Does "
+                             "`post` present that as new?"),
+            "criteria": {
+                "true": "The post announces it as new or changed now: the companies "
+                        "have partnered, signed an agreement, released an "
+                        "integration between their products, or added a product, "
+                        "a market or a region to what they do together",
+                "false": "The post looks back on a partnership that already existed "
+                         "and announces nothing new in it: an anniversary, a "
+                         "milestone such as a count of shared customers, a "
+                         "thank-you, a recap, or a joint appearance at an event"},
+        }
     if item.get("kind") in ("customer", "partnership") and item.get("headline"):
         # The launch question above asks whether the thing is new; nothing
         # asked whether a deal has happened. "HPE uses ServiceNow Super
@@ -988,7 +1031,8 @@ def check_one(source_text: str, item: Dict[str, Any]) -> Optional[Dict[str, Any]
         check["is_news"] = round(float((answers["is_news"] or {}).get("noul", 0.0)), 3)
     if "customer" in answers:
         check["customer"] = round(float((answers["customer"] or {}).get("noul", 0.0)), 3)
-    for key in ("actor", "summary_on_event", "new_release", "summary_details", "happened"):
+    for key in ("actor", "summary_on_event", "new_release", "new_deal",
+                "summary_details", "happened"):
         if key in answers:
             check[key] = round(float((answers[key] or {}).get("noul", 0.0)), 3)
     if item.get("summary"):
@@ -1054,6 +1098,10 @@ def objections(item: Dict[str, Any], check: Optional[Dict[str, Any]]) -> List[st
         out.append("the post does not present this as newly released; it describes, "
                    "promotes or looks back on something the company already had, "
                    "so it is not a launch")
+    if kind == "partnership" and float(check.get("new_deal", 1.0)) < NEW_DEAL_MIN:
+        out.append("the post does not present this partnership as new; it marks a "
+                   "milestone or looks back on one that already existed, so it is "
+                   "not a new partnership")
     if float(check.get("happened", 1.0)) < HAPPENED_MIN:
         out.append("the headline reports as done or in use something the post says "
                    "will happen or is planned; word it as the post does ('will', "
@@ -1162,7 +1210,7 @@ async def _correct(market_name: str, flagged: List[Dict[str, Any]]) -> Dict[str,
     )
     parsed = extract_json_response((response.choices[0].message.content or "").strip())
     if isinstance(parsed, dict):
-        parsed = parsed.get("results") or parsed.get("posts") or []
+        parsed = _as_list(parsed, "posts")
     out: Dict[str, Dict[str, Any]] = {}
     for item in parsed if isinstance(parsed, list) else []:
         try:
@@ -1185,9 +1233,18 @@ def _apply_correction(v: Dict[str, Any], item: Dict[str, Any]) -> None:
     v["headline"] = _written(item.get("headline"), 200) if signal else None
     v["summary"] = _written(item.get("summary"), 400) if signal else None
     v["customer"] = _customer_of({**item, "kind": kind}) if signal else None
-    if item.get("reason"):
-        v["reason"] = str(item["reason"]).strip()[:400]
+    note = str(item.get("reason") or "").strip()[:400]
     after = {k: v.get(k) for k in ("verdict", "kind", "headline", "summary", "customer")}
+    # The reason says why the post got its verdict and kind, so the corrector's
+    # note replaces it only when one of those changed. A second read that
+    # agrees writes "Confirmed, matches post", which until 23 Nov 2026
+    # replaced the reason on 199 launch and partnership rows of the AI SOC
+    # market and left them saying nothing about the post. The note is kept
+    # beside it.
+    if note and (before["verdict"], before["kind"]) != (verdict, kind):
+        v["reason"] = note
+    elif note:
+        v["second_reason"] = note
     # A second read that confirms is not a correction.
     if after != before:
         v["first_draft"] = before
@@ -1366,8 +1423,10 @@ def _hold_what_is_unconfirmed(v: Dict[str, Any]) -> None:
     kind_disputed = (v.get("kind") in EVENT_KINDS and k.get("choice") != v.get("kind")
                      and float(k.get("p_drafted") or 0.0) < KIND_MIN_SUPPORT)
     not_news = v.get("kind") in EVENT_KINDS and float(check.get("is_news", 1.0)) < NEWS_MIN
-    not_new = (v.get("kind") == "launch"
-               and float(check.get("new_release", 1.0)) < NEW_RELEASE_MIN)
+    not_new = ((v.get("kind") == "launch"
+                and float(check.get("new_release", 1.0)) < NEW_RELEASE_MIN)
+               or (v.get("kind") == "partnership"
+                   and float(check.get("new_deal", 1.0)) < NEW_DEAL_MIN))
     if kind_disputed or not_news or not_new:
         # Not published. Recorded, so the held items can be read and counted.
         check["held"] = "; ".join(remaining)
@@ -1470,6 +1529,8 @@ async def validate_and_correct(market_name: str, verdicts: List[Dict[str, Any]])
             v["check"]["objections"] = v.get("objections")
         if v.get("missed") and v.get("check") is not None:
             v["check"]["missed"] = v["missed"]
+        if v.get("second_reason") and v.get("check") is not None:
+            v["check"]["second_reason"] = v["second_reason"]
         if v.get("check") is not None and v.get("verdict") == "signal":
             v["check"]["second_read"] = bool(v.get("first_draft")) or bool(
                 v.get("kind") in EVENT_KINDS)
@@ -1523,6 +1584,107 @@ def mark_recurring_launches(conn, market_id: int) -> int:
 # Kept for callers that only want the writing checked.
 async def check_writing(verdicts: List[Dict[str, Any]]) -> None:
     await _validate(verdicts)
+
+
+#: Check questions a stored row may predate, with the kinds each is asked of.
+#: A row with no answer passes that check by default (``check.get(key, 1.0)``).
+BACKFILL_QUESTIONS = {
+    "is_news": EVENT_KINDS,
+    "actor": EVENT_KINDS,
+    "new_release": ("launch",),
+    "new_deal": ("partnership",),
+    "happened": ("customer", "partnership"),
+}
+
+
+def recheck_stored(conn, market_id: int, *, days: int = 90, limit: int = 600,
+                   dry_run: bool = False) -> Dict[str, Any]:
+    """Ask Jev the check questions that stored items were never asked.
+
+    A question added to the check applies to posts reviewed from then on.
+    Items already on the page keep passing it by default: on 23 Nov 2026, 75
+    customer and partnership items of the AI SOC market had never been asked
+    whether the deal had happened, and 8 launches whether the release was new.
+
+    This reads the stored headline, summary and kind against the post again
+    and adds the missing answers. Nothing is redrafted, so the words on the
+    page do not change. An item that fails a question the review holds items
+    on (not news, not a new release, not a new partnership) is held the same
+    way, with the reason in ``review_check.held``. One that fails a question
+    the review answers by rewording (the actor, or done against planned) is
+    returned in ``reread`` for a full review, and left as it is.
+    """
+    rows = conn.execute(text("""
+        SELECT ma.article_uri, lower(ma.review_kind), ma.review_headline,
+               ma.review_summary, ma.review_customer, ma.review_check
+          FROM bw_market_articles ma JOIN articles a ON a.uri = ma.article_uri
+         WHERE ma.market_id = :m AND ma.review_verdict = 'signal'
+           AND ma.review_headline IS NOT NULL AND ma.review_check IS NOT NULL
+           AND NOT ma.review_check ? 'press' AND NOT ma.review_check ? 'held'
+           AND lower(ma.review_kind) = ANY(:kinds)
+           AND COALESCE(a.publication_date, a.submission_date)
+               >= (NOW() - (:d || ' days')::interval)::text
+    """), {"m": market_id, "d": days, "kinds": list(EVENT_KINDS)}).fetchall()
+    todo = {}
+    for uri, kind, headline, summary, customer, check in rows:
+        check = check if isinstance(check, dict) else {}
+        missing = [q for q, kinds in BACKFILL_QUESTIONS.items()
+                   if kind in kinds and q not in check]
+        if missing:
+            todo[uri] = {"uri": uri, "kind": kind, "verdict": "signal",
+                         "headline": headline, "summary": summary,
+                         "customer": customer if isinstance(customer, dict) else None,
+                         "stored_check": check, "missing": missing}
+    posts = candidates(conn, market_id, limit=max(limit, len(todo)), redo=True,
+                       force=True, uris=list(todo)) if todo else []
+    conn.rollback()
+    out: Dict[str, Any] = {"candidates": len(todo), "read": 0, "unanswered": 0,
+                           "held": [], "reread": [], "dry_run": dry_run}
+    for post in posts[:limit]:
+        v = todo[post["uri"]]
+        v["vendor"] = post.get("vendor")
+        fresh = check_one(f"{post.get('title') or ''}\n{source_body(post)}", v)
+        if not fresh:
+            out["unanswered"] += 1
+            continue
+        out["read"] += 1
+        added = {k: fresh[k] for k in v["missing"] if k in fresh}
+        merged = {**v["stored_check"], **added, "backfilled": sorted(added)}
+        kind = v["kind"]
+        reasons = []
+        if "is_news" in added and float(added["is_news"]) < NEWS_MIN:
+            reasons.append("the checker does not read the post as announcing a "
+                           "specific new development")
+        if kind == "launch" and float(added.get("new_release", 1.0)) < NEW_RELEASE_MIN:
+            reasons.append("the post does not present this as newly released")
+        if kind == "partnership" and float(added.get("new_deal", 1.0)) < NEW_DEAL_MIN:
+            reasons.append("the post does not present this partnership as new")
+        reword = (("actor" in added and float(added["actor"]) < ROLE_MIN)
+                  or ("happened" in added and float(added["happened"]) < HAPPENED_MIN))
+        note = {"uri": v["uri"], "vendor": v.get("vendor"), "kind": kind,
+                "headline": v["headline"], "answers": added}
+        if reasons:
+            merged["held"] = "; ".join(reasons)
+            out["held"].append({**note, "why": merged["held"]})
+        elif reword:
+            out["reread"].append(note)
+        if dry_run:
+            continue
+        if reasons:
+            conn.execute(text("""
+                UPDATE bw_market_articles
+                   SET review_verdict = 'commentary', review_headline = NULL,
+                       review_summary = NULL, review_customer = NULL,
+                       review_check = CAST(:check AS JSONB)
+                 WHERE market_id = :m AND article_uri = :uri
+            """), {"m": market_id, "uri": v["uri"], "check": json.dumps(merged)})
+        else:
+            conn.execute(text("""
+                UPDATE bw_market_articles SET review_check = CAST(:check AS JSONB)
+                 WHERE market_id = :m AND article_uri = :uri
+            """), {"m": market_id, "uri": v["uri"], "check": json.dumps(merged)})
+        conn.commit()
+    return out
 
 
 def _written(value: Any, limit: int) -> Optional[str]:
@@ -1664,7 +1826,7 @@ async def _read_customers(market_name: str, posts: List[Dict[str, Any]],
     )
     parsed = extract_json_response((response.choices[0].message.content or "").strip())
     if isinstance(parsed, dict):
-        parsed = parsed.get("results") or parsed.get("posts") or []
+        parsed = _as_list(parsed, "posts")
     if not isinstance(parsed, list):
         raise ValueError(f"model returned {type(parsed).__name__}, not a list")
     out: Dict[str, Dict[str, Any]] = {}
@@ -1918,7 +2080,7 @@ async def _judge_earned(market_name: str, posts: List[Dict[str, Any]],
     raw = (response.choices[0].message.content or "").strip()
     parsed = extract_json_response(raw)
     if isinstance(parsed, dict):
-        parsed = parsed.get("results") or parsed.get("articles") or []
+        parsed = _as_list(parsed, "articles")
     if not isinstance(parsed, list):
         raise ValueError(f"model returned {type(parsed).__name__}, not a list")
 
@@ -2486,7 +2648,7 @@ async def _judge_happened(articles: List[Dict[str, Any]], model: str) -> Dict[st
     )
     parsed = extract_json_response((response.choices[0].message.content or "").strip())
     if isinstance(parsed, dict):
-        parsed = parsed.get("results") or parsed.get("articles") or []
+        parsed = _as_list(parsed, "articles")
     if not isinstance(parsed, list):
         raise ValueError(f"model returned {type(parsed).__name__}, not a list")
     out: Dict[str, Any] = {}

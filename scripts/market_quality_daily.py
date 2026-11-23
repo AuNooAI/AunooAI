@@ -9,6 +9,7 @@ every market site and emails the combined result.
 - drift: today's review against the week before — how often Jev objects, how
   often the corrector changes a reading, how many items are held, how many
   news items have no checked headline, and whether the review ran at all.
+  Also whether repeated launch posts are still folded into one announcement.
 - digest: what is new on the page since yesterday, with the items that were
   corrected, sit near the threshold, or are featured marked.
 
@@ -216,6 +217,25 @@ def drift(conn, market_id: int) -> tuple:
     return problems, {"last_24h": today, "week_before": week}
 
 
+def folding(conn, market_id: int, days: int = 30) -> tuple:
+    """Whether repeated launch posts are still being folded into one.
+
+    Reads the same posts the map counts, through the map's own functions, so
+    this measures what the page shows. Added 23 Nov 2026: the fold had been
+    matching under 3% of launch posts for a week and nothing reported it.
+    """
+    from app.services import announcement_identity as ai
+    from app.services import market_horizon as mh
+    posts = mh._reviewed_counts(conn, market_id, days,
+                                ("launch", "partnership", "product"))
+    names = {int(r[0]): [r[1], r[2]] for r in conn.execute(text("""
+        SELECT b.id, b.display_name, b.name
+          FROM bw_market_brands mb JOIN bw_brands b ON b.id = mb.brand_id
+         WHERE mb.market_id = :m"""), {"m": market_id}).fetchall()}
+    result = ai.health(posts, names)
+    return result["problems"], dict(result["figures"], days=days)
+
+
 def digest(devs, lead_uri: str) -> list:
     since = (datetime.now(timezone.utc) - timedelta(days=2)).date().isoformat()
     out = []
@@ -267,6 +287,8 @@ def main() -> int:
                     f"{d.get('headline')} (confidence {d.get('review_confidence')})"
                     for d in result.get("held_out") or []]
         drift_problems, rates = drift(conn, args.market)
+        fold_problems, rates["launch_folding"] = folding(conn, args.market)
+        drift_problems = drift_problems + fold_problems
     lead_uri = ""
     try:
         front = _page_text(args.market)
