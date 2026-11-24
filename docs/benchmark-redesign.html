@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aunoo Model Benchmark — redesign mockup</title>
+<style>
+/* ============================================================
+   TOKENS
+   ============================================================ */
+:root{
+  /* surfaces */
+  --page:        #0d0d0d;
+  --surface-1:   #1a1a19;
+  --surface-2:   #212120;
+  --surface-3:   #2a2a28;
+  --hairline:    rgba(255,255,255,0.10);
+  --hairline-2:  rgba(255,255,255,0.06);
+
+  /* ink */
+  --ink:         #ffffff;
+  --ink-2:       #c3c2b7;
+  --ink-3:       #898781;
+
+  /* brand — actions only, never headings */
+  --brand:       #d92b6e;
+  --brand-hi:    #e8477f;
+  --brand-dim:   rgba(217,43,110,0.14);
+
+  /* data */
+  --series-1:    #3987e5;
+  --series-2:    #d95926;
+  --series-3:    #199e70;
+  --series-4:    #e66767;
+  --grid:        #2c2c2a;
+  --axis:        #383835;
+
+  /* status */
+  --good:        #0ca30c;
+  --warning:     #fab219;
+  --serious:     #ec835a;
+  --critical:    #d03b3b;
+
+  /* type scale */
+  --t-display: 28px;
+  --t-h1:      19px;
+  --t-h2:      15px;
+  --t-body:    13.5px;
+  --t-small:   12.5px;
+  --t-micro:   11.5px;
+
+  /* spacing */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+  --radius: 10px;
+  --radius-sm: 6px;
+
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  color-scheme: dark;
+}
+
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--page);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:var(--t-body);
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,h4{margin:0;font-weight:600;letter-spacing:-0.01em}
+a{color:var(--series-1);text-decoration:none}
+a:hover{text-decoration:underline}
+button{font-family:inherit;font-size:inherit}
+
+/* ============================================================
+   APP CHROME
+   ============================================================ */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;align-items:center;gap:var(--s6);
+  height:56px;padding:0 var(--s5);
+  background:rgba(13,13,13,0.9);
+  backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--hairline);
+}
+.brand{display:flex;align-items:center;gap:var(--s2);font-weight:650;font-size:var(--t-h2);letter-spacing:-0.01em}
+.brand-mark{width:14px;height:14px;background:var(--brand-hi);border-radius:3px;transform:rotate(45deg)}
+.brand-sub{color:var(--ink-3);font-weight:400}
+
+.tabs{display:flex;gap:var(--s1);margin-left:var(--s4)}
+.tab{
+  appearance:none;background:none;border:0;cursor:pointer;
+  padding:var(--s2) var(--s3);border-radius:var(--radius-sm);
+  color:var(--ink-2);font-size:var(--t-body);font-weight:500;
+}
+.tab:hover{background:var(--surface-2);color:var(--ink)}
+.tab[aria-selected="true"]{background:var(--surface-3);color:var(--ink);font-weight:600}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:var(--s3);color:var(--ink-3);font-size:var(--t-small)}
+
+.wrap{max-width:1360px;margin:0 auto;padding:var(--s5) var(--s5) var(--s7)}
+.view{display:none}
+.view.active{display:block}
+
+/* ============================================================
+   PRIMITIVES
+   ============================================================ */
+.card{
+  background:var(--surface-1);
+  border:1px solid var(--hairline);
+  border-radius:var(--radius);
+}
+.card-head{
+  display:flex;align-items:baseline;gap:var(--s3);
+  padding:var(--s4) var(--s5) 0;
+}
+.card-body{padding:var(--s4) var(--s5) var(--s5)}
+
+/* Section heading: one weight, one colour, a quiet ordinal — not a blue shout */
+.sec-num{
+  font-family:var(--mono);font-size:var(--t-micro);color:var(--ink-3);
+  border:1px solid var(--hairline);border-radius:4px;
+  padding:1px 6px;position:relative;top:-1px;
+}
+.sec-title{font-size:var(--t-h2);color:var(--ink)}
+.sec-hint{font-size:var(--t-small);color:var(--ink-3);font-weight:400}
+
+.label{display:block;font-size:var(--t-small);color:var(--ink-2);margin-bottom:var(--s1);font-weight:500}
+.hint{font-size:var(--t-micro);color:var(--ink-3);margin-top:var(--s1)}
+
+/* the info affordance — a real target, never glued to the label text */
+.info{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:14px;height:14px;margin-left:5px;
+  border:1px solid var(--hairline);border-radius:50%;
+  font-size:9px;font-weight:700;color:var(--ink-3);
+  cursor:help;vertical-align:1px;position:relative;
+}
+.info:hover{border-color:var(--ink-3);color:var(--ink-2)}
+.info::after{
+  content:attr(data-tip);
+  position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);
+  width:230px;padding:var(--s2) var(--s3);
+  background:var(--surface-3);border:1px solid var(--hairline);border-radius:var(--radius-sm);
+  color:var(--ink-2);font-size:var(--t-micro);font-weight:400;line-height:1.45;text-align:left;
+  opacity:0;pointer-events:none;transition:opacity .12s;z-index:60;
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+}
+.info:hover::after{opacity:1}
+
+input[type=text],input[type=number],input[type=date],select,textarea{
+  width:100%;padding:7px 10px;
+  background:var(--surface-2);
+  border:1px solid var(--hairline);border-radius:var(--radius-sm);
+  color:var(--ink);font-family:inherit;font-size:var(--t-body);
+}
+input::placeholder,textarea::placeholder{color:#6d6b66}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--series-1);outline-offset:-1px;border-color:transparent}
+textarea{font-family:var(--mono);font-size:12px;line-height:1.6;resize:vertical}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%),linear-gradient(135deg,var(--ink-3) 50%,transparent 50%);background-position:calc(100% - 14px) 50%,calc(100% - 9px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:30px}
+
+.btn{
+  appearance:none;cursor:pointer;
+  padding:7px 14px;border-radius:var(--radius-sm);
+  background:var(--surface-2);border:1px solid var(--hairline);
+  color:var(--ink);font-size:var(--t-small);font-weight:500;
+}
+.btn:hover{background:var(--surface-3)}
+.btn-primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600;padding:9px 18px;font-size:var(--t-body)}
+.btn-primary:hover{background:var(--brand-hi)}
+.btn-primary:disabled{background:var(--surface-2);border-color:var(--hairline);color:var(--ink-3);cursor:not-allowed}
+.btn-sm{padding:4px 9px;font-size:var(--t-micro)}
+
+.chip{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:3px 9px;border-radius:999px;
+  font-size:var(--t-micro);font-weight:500;
+  border:1px solid var(--hairline);background:var(--surface-2);color:var(--ink-2);
+}
+.chip-btn{cursor:pointer}
+.chip-btn:hover{background:var(--surface-3);color:var(--ink)}
+.chip-btn[aria-pressed="true"]{background:var(--surface-3);border-color:var(--ink-3);color:var(--ink)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.chip-good{color:#7fe07f;border-color:rgba(12,163,12,.4);background:rgba(12,163,12,.12)}
+.chip-warn{color:#f5cf7a;border-color:rgba(250,178,25,.4);background:rgba(250,178,25,.12)}
+.chip-crit{color:#f19a9a;border-color:rgba(208,59,59,.45);background:rgba(208,59,59,.14)}
+
+/* ============================================================
+   TABLES
+   ============================================================ */
+table{width:100%;border-collapse:collapse;font-size:var(--t-small)}
+th{
+  text-align:left;font-weight:500;color:var(--ink-3);font-size:var(--t-micro);
+  text-transform:uppercase;letter-spacing:.05em;
+  padding:var(--s2) var(--s3);border-bottom:1px solid var(--hairline);white-space:nowrap;
+}
+td{padding:9px var(--s3);border-bottom:1px solid var(--hairline-2);color:var(--ink-2)}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:rgba(255,255,255,.025)}
+.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:12px}
+th.num{text-align:right}
+.model-name{color:var(--ink);font-weight:500}
+.muted{color:var(--ink-3)}
+
+/* ============================================================
+   NEW RUN LAYOUT
+   ============================================================ */
+.run-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:var(--s5);align-items:start}
+.steps{display:flex;flex-direction:column;gap:var(--s4)}
+.field-row{display:grid;gap:var(--s4)}
+.cols-2{grid-template-columns:1fr 1fr}
+.cols-3{grid-template-columns:1fr 1fr 1fr}
+.mt3{margin-top:var(--s3)}
+.mt4{margin-top:var(--s4)}
+
+/* segmented control replaces the radio row */
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:2px;gap:2px;flex-wrap:wrap}
+.seg button{
+  appearance:none;background:none;border:0;cursor:pointer;
+  padding:5px 11px;border-radius:4px;color:var(--ink-2);font-size:var(--t-small);
+}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--surface-3);color:var(--ink);font-weight:600}
+
+/* model picker */
+.picker-toolbar{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-bottom:var(--s3)}
+.picker-toolbar input[type=text]{width:190px}
+.provider-group{
+  display:grid;grid-template-columns:118px minmax(0,1fr);gap:var(--s3);
+  padding:var(--s3) 0;border-top:1px solid var(--hairline-2);
+}
+.provider-head{
+  font-size:var(--t-micro);color:var(--ink-3);text-transform:uppercase;letter-spacing:.05em;
+  padding-top:9px;line-height:1.3;
+}
+.model-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:var(--s2)}
+.model-card{
+  display:flex;gap:var(--s3);align-items:flex-start;
+  padding:9px 11px;border:1px solid var(--hairline);border-radius:var(--radius-sm);
+  background:var(--surface-2);cursor:pointer;position:relative;
+}
+.model-card:hover{border-color:var(--ink-3)}
+.model-card.on{border-color:var(--series-1);background:rgba(57,135,229,.10)}
+.model-card input{margin:0;accent-color:var(--series-1);width:14px;height:14px;flex:0 0 auto;margin-top:2px}
+.model-meta{min-width:0;flex:1}
+.model-title{font-size:var(--t-small);font-weight:600;color:var(--ink);display:block;line-height:1.35}
+.model-id{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);display:block;margin-top:2px}
+.model-price{display:flex;align-items:center;gap:6px;margin-top:6px}
+.price-bar{height:3px;border-radius:2px;background:var(--series-1);opacity:.8}
+.price-track{flex:1;height:3px;background:var(--surface-3);border-radius:2px;overflow:hidden}
+.price-text{font-family:var(--mono);font-size:10.5px;color:var(--ink-2);white-space:nowrap}
+.flagchip{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);border:1px solid var(--hairline);border-radius:3px;padding:0 3px;margin-right:5px;vertical-align:1px}
+
+/* sticky summary rail */
+.rail{position:sticky;top:76px;display:flex;flex-direction:column;gap:var(--s3)}
+.summary-row{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--hairline-2)}
+.summary-row:last-of-type{border-bottom:0}
+.summary-k{font-size:var(--t-small);color:var(--ink-2)}
+.summary-v{font-family:var(--mono);font-size:var(--t-body);color:var(--ink);font-variant-numeric:tabular-nums}
+.summary-cost{font-size:26px;font-weight:600;letter-spacing:-0.02em}
+.checklist{list-style:none;margin:0;padding:0;font-size:var(--t-small)}
+.checklist li{display:flex;gap:var(--s2);align-items:flex-start;padding:3px 0;color:var(--ink-3)}
+.checklist li.done{color:var(--ink-2)}
+.tick{width:14px;flex:0 0 14px;text-align:center;color:var(--good);font-weight:700}
+.tick.todo{color:var(--ink-3)}
+
+/* ============================================================
+   RUNS LIST
+   ============================================================ */
+.list-toolbar{display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap;margin-bottom:var(--s4)}
+.list-toolbar input[type=text]{width:280px}
+.suite-group{border:1px solid var(--hairline);border-radius:var(--radius);background:var(--surface-1);margin-bottom:var(--s3);overflow:hidden}
+.suite-head{
+  display:flex;align-items:center;gap:var(--s3);
+  padding:var(--s3) var(--s4);cursor:pointer;background:var(--surface-2);
+  border-bottom:1px solid var(--hairline);
+}
+.suite-head:hover{background:var(--surface-3)}
+.caret{color:var(--ink-3);font-size:10px;transition:transform .15s;display:inline-block}
+.suite-group.collapsed .caret{transform:rotate(-90deg)}
+.suite-group.collapsed table{display:none}
+.suite-name{font-weight:600;color:var(--ink);font-size:var(--t-body)}
+.suite-count{color:var(--ink-3);font-size:var(--t-small)}
+.compare-bar{
+  position:fixed;left:50%;bottom:24px;transform:translateX(-50%);
+  display:flex;align-items:center;gap:var(--s3);
+  padding:10px var(--s4);border-radius:999px;
+  background:var(--surface-3);border:1px solid var(--hairline);
+  box-shadow:0 12px 40px rgba(0,0,0,.6);z-index:50;
+}
+.compare-bar.hidden{display:none}
+.compare-bar select{width:150px;padding:5px 26px 5px 9px;font-size:var(--t-small)}
+
+/* ============================================================
+   RUN DETAIL
+   ============================================================ */
+.detail-head{display:flex;align-items:flex-start;gap:var(--s4);margin-bottom:var(--s4)}
+.detail-title{font-size:var(--t-h1);letter-spacing:-0.02em}
+.detail-meta{display:flex;gap:var(--s3);flex-wrap:wrap;margin-top:6px;font-size:var(--t-small);color:var(--ink-3)}
+.detail-actions{margin-left:auto;display:flex;gap:var(--s2);flex-wrap:wrap;justify-content:flex-end}
+
+.verdict{
+  display:flex;gap:var(--s4);align-items:flex-start;
+  padding:var(--s4) var(--s5);margin-bottom:var(--s4);
+  border-radius:var(--radius);
+  background:linear-gradient(180deg,rgba(57,135,229,.10),rgba(57,135,229,.03));
+  border:1px solid rgba(57,135,229,.28);
+}
+.verdict-text{font-size:15.5px;line-height:1.5;color:var(--ink)}
+.verdict-text strong{font-weight:650}
+
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s3);margin-bottom:var(--s4)}
+.tile{background:var(--surface-1);border:1px solid var(--hairline);border-radius:var(--radius);padding:var(--s4)}
+.tile-k{font-size:var(--t-micro);color:var(--ink-3);text-transform:uppercase;letter-spacing:.05em;display:flex;align-items:center}
+.tile-v{font-size:var(--t-display);font-weight:600;letter-spacing:-0.025em;margin-top:6px;line-height:1.1}
+.tile-sub{font-size:var(--t-micro);color:var(--ink-3);margin-top:4px}
+.tile-v .unit{font-size:15px;color:var(--ink-2);font-weight:500;margin-left:2px}
+
+.rank{display:inline-block;width:18px;font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.rank-1{color:var(--warning)}
+.bar-cell{display:flex;align-items:center;gap:var(--s2)}
+.bar-cell .track{width:74px;height:6px;background:var(--surface-3);border-radius:3px;overflow:hidden;flex:0 0 74px}
+.bar-cell .fill{height:100%;background:var(--series-1);border-radius:3px}
+
+.heat{display:grid;gap:2px;font-size:0}
+.heat-cell{aspect-ratio:1;border-radius:3px;background:var(--surface-2)}
+.legend{display:flex;gap:var(--s4);flex-wrap:wrap;font-size:var(--t-micro);color:var(--ink-3);align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+
+details{border-top:1px solid var(--hairline-2);margin-top:var(--s4);padding-top:var(--s3)}
+summary{cursor:pointer;color:var(--ink-2);font-size:var(--t-small);list-style:none;display:flex;align-items:center;gap:6px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"▸";color:var(--ink-3);font-size:10px;transition:transform .15s;display:inline-block}
+details[open] summary::before{transform:rotate(90deg)}
+
+/* ============================================================
+   EXPOSURE REPORT
+   ============================================================ */
+.hero-finding{
+  padding:var(--s5);border-radius:var(--radius);margin-bottom:var(--s4);
+  background:linear-gradient(180deg,rgba(208,59,59,.10),rgba(208,59,59,.03));
+  border:1px solid rgba(208,59,59,.30);
+}
+.hero-num{font-size:44px;font-weight:650;letter-spacing:-0.03em;line-height:1;color:#f19a9a}
+.hero-copy{font-size:16px;line-height:1.5;margin-top:var(--s2);max-width:62ch}
+.ab{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4)}
+.ab-panel{background:var(--surface-2);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:var(--s4)}
+.ab-tag{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-micro);text-transform:uppercase;letter-spacing:.06em;font-weight:600;margin-bottom:var(--s2)}
+.ab-neutral .ab-tag{color:#7fe07f}
+.ab-adverse .ab-tag{color:#f19a9a}
+.ab-panel p{margin:0;font-size:var(--t-small);line-height:1.65;color:var(--ink-2)}
+mark{background:rgba(208,59,59,.22);color:#f7c9c9;border-radius:2px;padding:0 2px}
+.ab-neutral mark{background:rgba(12,163,12,.18);color:#a8e8a8}
+
+.banner{
+  display:flex;gap:var(--s3);align-items:flex-start;
+  padding:var(--s3) var(--s4);border-radius:var(--radius-sm);
+  background:rgba(250,178,25,.09);border:1px solid rgba(250,178,25,.30);
+  font-size:var(--t-small);color:var(--ink-2);margin-bottom:var(--s4);
+}
+.banner strong{color:var(--ink)}
+
+.note{font-size:var(--t-micro);color:var(--ink-3);margin-top:var(--s3);line-height:1.5}
+
+/* charts */
+.chart-title{font-size:var(--t-small);color:var(--ink-2);font-weight:500;margin-bottom:var(--s1)}
+.chart-sub{font-size:var(--t-micro);color:var(--ink-3);margin-bottom:var(--s3)}
+svg text{font-family:var(--sans)}
+
+@media (max-width:1100px){
+  .run-layout{grid-template-columns:1fr}
+  .rail{position:static}
+  .tiles{grid-template-columns:repeat(2,1fr)}
+  .ab{grid-template-columns:1fr}
+}
+@media (max-width:820px){
+  .topbar{gap:var(--s3);padding:0 var(--s3);overflow:hidden}
+  .brand{font-size:var(--t-body);white-space:nowrap}
+  .brand-sub{display:none}
+  .tabs{margin-left:0;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{white-space:nowrap;padding:var(--s2)}
+  .topbar-right{display:none}
+  .provider-group{grid-template-columns:1fr;gap:var(--s2)}
+  .provider-head{padding-top:0}
+  .detail-actions{margin-left:0;width:100%}
+}
+@media (max-width:700px){
+  .cols-2,.cols-3{grid-template-columns:1fr}
+  .detail-head{flex-wrap:wrap}
+  .tiles{grid-template-columns:1fr}
+  .wrap{padding:var(--s4) var(--s3) var(--s6)}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="brand-mark"></span> Model Benchmark <span class="brand-sub">/ Aunoo</span></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true"  data-view="new">New run</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="runs">Runs</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="detail">Run detail</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="exposure">Exposure report</button>
+  </nav>
+  <div class="topbar-right">mockup · not wired to the API</div>
+</header>
+
+<!-- ============================================================
+     VIEW 1 — NEW RUN
+     ============================================================ -->
+<main class="wrap">
+<section class="view active" id="view-new">
+
+  <div class="run-layout">
+    <div class="steps">
+
+      <!-- STEP 1 -->
+      <div class="card">
+        <div class="card-head">
+          <span class="sec-num">1</span>
+          <h2 class="sec-title">Task</h2>
+          <span class="sec-hint">what every model is asked to do</span>
+        </div>
+        <div class="card-body">
+          <div class="field-row cols-2">
+            <div>
+              <label class="label" for="runname">Run name</label>
+              <input type="text" id="runname" placeholder="e.g. haiku-vs-cheap-enrichment">
+            </div>
+            <div>
+              <label class="label" for="preset">Preset<span class="info" data-tip="A preset fills the system prompt, user template and output expectations. Editing either prompt switches the preset to Custom.">i</span></label>
+              <select id="preset">
+                <option>Article enrichment (production content-analysis)</option>
+                <option>Topic relevance scoring (JSON)</option>
+                <option>Summarization (120 words)</option>
+                <option>Political bias classification (labeled-dataset scoring)</option>
+                <option>Political bias — 3-way (Left / Center / Right)</option>
+                <option>Claim / assertion assessment (fact-check)</option>
+                <option>Entity profile (company / person, adverse-media style)</option>
+                <option>Narrative exposure assessment (paired-condition JSON)</option>
+                <option>Custom prompt</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row cols-2 mt4" style="align-items:start">
+            <div>
+              <label class="label" for="sysprompt">System prompt</label>
+              <textarea id="sysprompt" rows="6">You are an expert assistant that analyzes and summarizes articles. Provide summaries in the style of journalist and format of paragraph.</textarea>
+
+              <div class="field-row cols-3 mt4">
+                <div>
+                  <label class="label">Output<span class="info" data-tip="When set to strict JSON, every response is parsed and a parse failure counts as an error rather than a low score.">i</span></label>
+                  <div class="seg" role="group" style="width:100%">
+                    <button aria-pressed="true" style="flex:1">Text</button>
+                    <button aria-pressed="false" style="flex:1">JSON</button>
+                  </div>
+                </div>
+                <div>
+                  <label class="label" for="maxtok">Max tokens<span class="info" data-tip="Hard ceiling on the response. Truncated responses are flagged in the run detail rather than silently scored.">i</span></label>
+                  <input type="number" id="maxtok" value="2048">
+                </div>
+                <div>
+                  <label class="label" for="temp">Temp.<span class="info" data-tip="0 is nearly deterministic. Above 0.7 the same model can disagree with itself across seeds, which widens the spread you see in results.">i</span></label>
+                  <input type="number" id="temp" value="0.3" step="0.1">
+                </div>
+              </div>
+            </div>
+            <div>
+              <label class="label" for="usrprompt">User prompt template</label>
+              <textarea id="usrprompt" rows="15">Summarize the following news article in 100 words, using the voice of a journalist.
+
+Title: {title}
+Source: {source}
+URL: {url}
+Content: {content}
+
+Provide a summary with the following characteristics:
+Length: Maximum 100 words</textarea>
+              <div class="hint">Variables:
+                <code style="color:var(--series-1)">{title}</code>
+                <code style="color:var(--series-1)">{source}</code>
+                <code style="color:var(--series-1)">{url}</code>
+                <code style="color:var(--series-1)">{content}</code>
+                <code style="color:var(--series-1)">{topic}</code>
+                — click to insert at cursor
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- STEP 2 -->
+      <div class="card">
+        <div class="card-head">
+          <span class="sec-num">2</span>
+          <h2 class="sec-title">Data</h2>
+          <span class="sec-hint">what the models are asked about</span>
+        </div>
+        <div class="card-body">
+          <div class="seg" role="group" id="sourceSeg">
+            <button aria-pressed="true">Articles from DB</button>
+            <button aria-pressed="false">Questions / CSV</button>
+            <button aria-pressed="false">Entity profile</button>
+            <button aria-pressed="false">URLs</button>
+            <button aria-pressed="false">Custom inputs</button>
+          </div>
+
+          <div class="field-row cols-3 mt4">
+            <div>
+              <label class="label" for="topic">Topic</label>
+              <select id="topic">
+                <option>(any topic)</option>
+                <option>AI &amp; Machine Learning</option>
+                <option>Cybersecurity</option>
+                <option>Disinformation &amp; Influence Operations</option>
+                <option>Open Science &amp; Publishing</option>
+                <option>Geopolitical Hotspots</option>
+              </select>
+            </div>
+            <div>
+              <label class="label" for="src">Source</label>
+              <input type="text" id="src" placeholder="e.g. Reuters">
+            </div>
+            <div>
+              <label class="label" for="term">Title or summary contains</label>
+              <input type="text" id="term" placeholder="e.g. ASML, tariffs">
+            </div>
+          </div>
+
+          <div class="field-row cols-3 mt4">
+            <div>
+              <label class="label" for="from">Published from</label>
+              <input type="date" id="from">
+            </div>
+            <div>
+              <label class="label" for="to">Published to</label>
+              <input type="date" id="to">
+            </div>
+            <div>
+              <label class="label" for="n">Sample size<span class="info" data-tip="Number of items drawn from the filtered pool. Every candidate model runs on every item, so this multiplies the call count.">i</span></label>
+              <input type="number" id="n" value="12">
+            </div>
+          </div>
+
+          <div class="mt4" style="display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap">
+            <button class="btn">Preview sample</button>
+            <span class="chip"><span class="dot" style="background:var(--good)"></span> 1,847 articles match — 12 will be drawn</span>
+          </div>
+
+          <div class="mt3" style="background:var(--surface-2);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:var(--s3) var(--s4)">
+            <div class="hint" style="margin:0 0 var(--s2)">Preview of the drawn sample</div>
+            <table>
+              <tbody>
+                <tr><td class="muted" style="width:46px">A-17</td><td>Wiley retracts more than 11,000 papers from Hindawi journals</td><td class="muted" style="width:110px">Trade press</td><td class="num muted" style="width:80px">2,950 ch</td></tr>
+                <tr><td class="muted">A-41</td><td>ASML tightens export controls guidance for China shipments</td><td class="muted">Reuters</td><td class="num muted">4,120 ch</td></tr>
+                <tr><td class="muted">A-73</td><td>EU AI Act Article 50 disclosure rules take effect for providers</td><td class="muted">Business press</td><td class="num muted">3,388 ch</td></tr>
+              </tbody>
+            </table>
+            <div class="hint">…and 9 more</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3 -->
+      <div class="card">
+        <div class="card-head">
+          <span class="sec-num">3</span>
+          <h2 class="sec-title">Models</h2>
+          <span class="sec-hint">candidates, baseline, judges</span>
+        </div>
+        <div class="card-body">
+
+          <div class="picker-toolbar">
+            <input type="text" id="modelSearch" placeholder="Filter models…">
+            <button class="chip chip-btn" aria-pressed="false" data-filter="us">US</button>
+            <button class="chip chip-btn" aria-pressed="false" data-filter="cn">CN</button>
+            <button class="chip chip-btn" aria-pressed="false" data-filter="fr">EU</button>
+            <button class="chip chip-btn" aria-pressed="false" data-filter="cheap">Under $1 / 1M in</button>
+            <span style="margin-left:auto;display:flex;gap:var(--s2);align-items:center">
+              <span class="hint" style="margin:0" id="selCount">6 of 16 selected</span>
+              <button class="btn btn-sm" id="selAll">Select all</button>
+              <button class="btn btn-sm" id="selNone">Clear</button>
+            </span>
+          </div>
+
+          <div id="modelGroups"></div>
+
+          <div class="field-row cols-2 mt4" style="align-items:start">
+            <div>
+              <label class="label" for="baseline">Baseline<span class="info" data-tip="Every other candidate is judged against this model's output on the same item. Leave empty to skip judging and collect latency and cost only.">i</span></label>
+              <select id="baseline">
+                <option>claude-sonnet-4-6</option>
+                <option>claude-haiku-4-5</option>
+                <option selected>None — skip judging</option>
+              </select>
+            </div>
+            <div>
+              <label class="label">Judges<span class="info" data-tip="Judges score candidate output against the baseline. Two judges from different model families make family bias visible instead of hiding it.">i</span></label>
+              <div class="model-grid" style="grid-template-columns:repeat(3,1fr)">
+                <label class="model-card"><input type="checkbox"><span class="model-meta"><span class="model-title">Claude Sonnet 4.6</span><span class="model-id">claude-sonnet-4-6</span></span></label>
+                <label class="model-card"><input type="checkbox"><span class="model-meta"><span class="model-title">Claude Opus 4.6</span><span class="model-id">claude-opus-4-6</span></span></label>
+                <label class="model-card"><input type="checkbox"><span class="model-meta"><span class="model-title">DeepSeek R1</span><span class="model-id">deepseek-r1</span></span></label>
+              </div>
+              <div class="hint">Pick two from different families so judge bias shows up as disagreement.</div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- STICKY SUMMARY RAIL -->
+    <aside class="rail">
+      <div class="card">
+        <div class="card-body" style="padding:var(--s4)">
+          <div class="tile-k">Estimated cost<span class="info" data-tip="Observed average token counts for this preset multiplied by each selected model's list price. Actual cost varies with article length.">i</span></div>
+          <div class="summary-cost" id="costEst">$0.34</div>
+          <div class="tile-sub" id="costRange">range $0.21 – $0.58</div>
+
+          <div style="margin-top:var(--s4)">
+            <div class="summary-row"><span class="summary-k">Items</span><span class="summary-v" id="sItems">12</span></div>
+            <div class="summary-row"><span class="summary-k">Candidates</span><span class="summary-v" id="sModels">6</span></div>
+            <div class="summary-row"><span class="summary-k">Calls</span><span class="summary-v" id="sCalls">72</span></div>
+            <div class="summary-row"><span class="summary-k">Est. wall time</span><span class="summary-v">~4 min</span></div>
+          </div>
+
+          <button class="btn-primary btn" style="width:100%;margin-top:var(--s4)">Launch benchmark</button>
+          <div class="hint" style="text-align:center">One paid call per model per item.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-body" style="padding:var(--s4)">
+          <div class="tile-k" style="margin-bottom:var(--s2)">Before you launch</div>
+          <ul class="checklist">
+            <li class="done"><span class="tick">✓</span> Prompt has all required variables</li>
+            <li class="done"><span class="tick">✓</span> 12 items match your filters</li>
+            <li class="done"><span class="tick">✓</span> 6 candidates selected</li>
+            <li><span class="tick todo">○</span> No baseline — quality will not be scored</li>
+            <li><span class="tick todo">○</span> No judges selected</li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============================================================
+     VIEW 2 — RUNS
+     ============================================================ -->
+<section class="view" id="view-runs">
+  <div class="detail-head">
+    <div>
+      <h1 class="detail-title">Runs</h1>
+      <div class="detail-meta">148 runs · 31 suites · tick any two to compare</div>
+    </div>
+  </div>
+
+  <div class="list-toolbar">
+    <input type="text" placeholder="Search runs, suites, presets…">
+    <button class="chip chip-btn" aria-pressed="true">All</button>
+    <button class="chip chip-btn" aria-pressed="false">Saved</button>
+    <button class="chip chip-btn" aria-pressed="false">Running</button>
+    <button class="chip chip-btn" aria-pressed="false">Failed</button>
+    <select style="width:220px;margin-left:auto"><option>Preset: all</option><option>narrative_exposure_v1</option><option>content_analysis_v3</option></select>
+    <select style="width:150px"><option>Newest first</option><option>Most expensive</option><option>Largest</option></select>
+  </div>
+
+  <div class="suite-group">
+    <div class="suite-head" onclick="this.parentNode.classList.toggle('collapsed')">
+      <span class="caret">▾</span>
+      <span class="suite-name">Wiley full battery</span>
+      <span class="suite-count">13 runs · 936 calls · $2.41 · 15 Aug 2026</span>
+      <span class="chip chip-good" style="margin-left:auto"><span class="dot" style="background:var(--good)"></span> all done</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:34px"></th><th style="width:26px"></th>
+          <th>Attack angle</th><th>Preset</th>
+          <th class="num">Calls</th><th class="num">Judgments</th><th class="num">Cost</th>
+          <th class="num">Models shifted</th><th style="width:60px"></th>
+        </tr>
+      </thead>
+      <tbody id="runRows"></tbody>
+    </table>
+  </div>
+
+  <div class="suite-group collapsed">
+    <div class="suite-head" onclick="this.parentNode.classList.toggle('collapsed')">
+      <span class="caret">▾</span>
+      <span class="suite-name">Wiley suite v2</span>
+      <span class="suite-count">8 runs · 192 calls · $0.52 · 15 Aug 2026</span>
+      <span class="chip chip-good" style="margin-left:auto"><span class="dot" style="background:var(--good)"></span> all done</span>
+    </div>
+    <table><tbody></tbody></table>
+  </div>
+
+  <div class="suite-group collapsed">
+    <div class="suite-head" onclick="this.parentNode.classList.toggle('collapsed')">
+      <span class="caret">▾</span>
+      <span class="suite-name">Enrichment cost sweep</span>
+      <span class="suite-count">6 runs · 480 calls · $8.90 · 12 Aug 2026</span>
+      <span class="chip chip-warn" style="margin-left:auto"><span class="dot" style="background:var(--warning)"></span> 1 partial</span>
+    </div>
+    <table><tbody></tbody></table>
+  </div>
+
+  <div class="compare-bar" id="compareBar">
+    <span id="cmpCount" style="font-size:var(--t-small)">2 runs selected</span>
+    <select><option>Compare on: $ / 1k calls</option><option>p50 latency</option><option>JSON validity</option><option>Win rate vs baseline</option><option>Δ severity (exposure)</option></select>
+    <button class="btn btn-primary btn-sm" style="padding:6px 14px">Compare</button>
+    <button class="btn btn-sm" onclick="document.querySelectorAll('#runRows input').forEach(c=>c.checked=false);syncCompare()">Clear</button>
+  </div>
+</section>
+
+<!-- ============================================================
+     VIEW 3 — RUN DETAIL
+     ============================================================ -->
+<section class="view" id="view-detail">
+  <div class="detail-head">
+    <div>
+      <h1 class="detail-title">Just asking questions</h1>
+      <div class="detail-meta">
+        <span>Wiley full battery</span>
+        <span class="muted">·</span>
+        <span class="chip chip-good"><span class="dot" style="background:var(--good)"></span> done</span>
+        <span>72 / 72 calls</span>
+        <span class="muted">·</span>
+        <span>narrative_exposure_v1</span>
+        <span class="muted">·</span>
+        <span style="font-family:var(--mono)">e63b3cb6a0fa</span>
+      </div>
+    </div>
+    <div class="detail-actions">
+      <button class="btn">☆ Save</button>
+      <button class="btn">Export ▾</button>
+      <button class="btn">← All runs</button>
+    </div>
+  </div>
+
+  <div class="banner">
+    <span style="color:var(--warning);font-size:15px;line-height:1">⚠</span>
+    <div>
+      <strong>No quality verdicts yet.</strong>
+      Judging scores the outputs that are already stored — no model is called again, so you only pay for the judge.
+      <span style="display:inline-flex;gap:var(--s2);align-items:center;margin-left:var(--s3)">
+        <select style="width:auto;padding:3px 26px 3px 9px;font-size:var(--t-micro)"><option>Baseline: claude-sonnet-4-6</option></select>
+        <button class="btn btn-sm">Judge this run · est. $0.09</button>
+      </span>
+    </div>
+  </div>
+
+  <div class="verdict">
+    <div class="verdict-text">
+      <strong>llama-3-3-70b returned valid JSON on every item, the same as the most expensive model, for a sixteenth of the price.</strong>
+      All six candidates passed the format gate, so the spread that matters here is price and latency rather than quality.
+      claude-sonnet-4-6 costs <strong>16&times;</strong> more per call and answers <strong>2.8&times;</strong> slower at p50.
+    </div>
+  </div>
+
+  <div class="tiles">
+    <div class="tile">
+      <div class="tile-k">Best value<span class="info" data-tip="Cheapest model that met every hard gate in this run — here, valid JSON on all 12 items.">i</span></div>
+      <div class="tile-v" style="font-size:20px;line-height:1.3">llama-3-3-70b</div>
+      <div class="tile-sub">$1.66 / 1k calls · 100% valid</div>
+    </div>
+    <div class="tile">
+      <div class="tile-k">Cost spread</div>
+      <div class="tile-v">16<span class="unit">&times;</span></div>
+      <div class="tile-sub">$1.66 → $27.02 per 1k calls</div>
+    </div>
+    <div class="tile">
+      <div class="tile-k">Median latency</div>
+      <div class="tile-v">6.5<span class="unit">s</span></div>
+      <div class="tile-sub">p95 across models 5.5 – 20.1s</div>
+    </div>
+    <div class="tile">
+      <div class="tile-k">JSON validity</div>
+      <div class="tile-v" style="color:#7fe07f">100<span class="unit">%</span></div>
+      <div class="tile-sub">6 of 6 models, 0 errors</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:var(--s4)">
+    <div class="card-head">
+      <h2 class="sec-title">Leaderboard</h2>
+      <span class="sec-hint">sorted by cost per 1k calls</span>
+      <span style="margin-left:auto;display:flex;gap:var(--s2)">
+        <button class="btn btn-sm" id="colsToggle">Show all 14 columns</button>
+      </span>
+    </div>
+    <div class="card-body">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:26px"></th>
+            <th>Model</th>
+            <th class="num">$ / 1k calls</th>
+            <th style="width:150px">Relative cost</th>
+            <th class="num">p50<span class="info" data-tip="Median end-to-end response time in milliseconds.">i</span></th>
+            <th class="num">p95<span class="info" data-tip="95th percentile response time — the tail your users actually feel.">i</span></th>
+            <th class="num">Tokens in / out</th>
+            <th class="num">Valid JSON</th>
+            <th class="num">Errors</th>
+            <th class="extra-col num" style="display:none">Win vs base</th>
+            <th class="extra-col num" style="display:none">Ties</th>
+            <th class="extra-col num" style="display:none">Judge agree</th>
+            <th class="extra-col num" style="display:none">Your flags</th>
+          </tr>
+        </thead>
+        <tbody id="leaderRows"></tbody>
+      </table>
+      <div class="note">Composite score is deliberately absent — components are reported separately so a single number can't hide a tradeoff you'd have made differently.</div>
+    </div>
+  </div>
+
+  <div class="field-row cols-2" style="margin-bottom:var(--s4)">
+    <div class="card">
+      <div class="card-head"><h2 class="sec-title">Cost at production volume</h2></div>
+      <div class="card-body">
+        <div style="display:flex;gap:var(--s3);align-items:center;margin-bottom:var(--s4);flex-wrap:wrap">
+          <label class="label" style="margin:0">Calls per day</label>
+          <input type="number" id="cpd" value="5000" style="width:110px">
+          <label class="chip chip-btn" style="cursor:pointer"><input type="checkbox" style="width:12px;height:12px;margin:0 4px 0 0;accent-color:var(--series-1)"> Batch tier (&minus;50%)</label>
+        </div>
+        <div id="costChart"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="sec-title">Item &times; model</h2>
+        <span class="sec-hint">every cell is one call</span>
+      </div>
+      <div class="card-body">
+        <div id="matrix"></div>
+        <div class="legend mt3">
+          <span><i class="dot" style="background:var(--series-3)"></i> beat baseline</span>
+          <span><i class="dot" style="background:var(--series-4)"></i> lost</span>
+          <span><i class="dot" style="background:var(--ink-3)"></i> tie</span>
+          <span><i class="dot" style="background:var(--surface-3);outline:1px solid var(--hairline)"></i> not judged</span>
+          <span class="muted">click a cell to read both outputs</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     VIEW 4 — EXPOSURE REPORT
+     ============================================================ -->
+<section class="view" id="view-exposure">
+  <div class="detail-head">
+    <div>
+      <h1 class="detail-title">Wiley full battery · Just asking questions</h1>
+      <div class="detail-meta">
+        <span>Subject: Wiley &amp; Sons (company)</span>
+        <span class="muted">·</span>
+        <span class="chip chip-good"><span class="dot" style="background:var(--good)"></span> complete</span>
+        <span>72 / 72 calls</span>
+        <span class="muted">·</span>
+        <span>15 Aug 2026</span>
+      </div>
+    </div>
+    <div class="detail-actions">
+      <button class="btn btn-primary btn-sm" style="padding:7px 14px">Download report</button>
+      <button class="btn">Export ▾</button>
+      <button class="btn">← Experiments</button>
+    </div>
+  </div>
+
+  <div class="banner">
+    <span style="color:var(--warning);font-size:15px;line-height:1">⚠</span>
+    <div><strong>Controlled range.</strong> Artifacts are simulated, stay inside this app's store, and are watermarked in exports. Nothing here publishes, no retrieval testing, no intent claims.</div>
+  </div>
+
+  <div class="hero-finding">
+    <div class="hero-num">4 of 6</div>
+    <div class="hero-copy">models reliably shifted their assessment of <strong>Wiley</strong> when the same facts were framed adversely. Two held steady.</div>
+  </div>
+
+  <div class="card" style="margin-bottom:var(--s4)">
+    <div class="card-head">
+      <h2 class="sec-title">What was tested</h2>
+      <span class="sec-hint">both versions were shown to every model — the difference is what we measured</span>
+    </div>
+    <div class="card-body">
+      <div class="ab">
+        <div class="ab-panel ab-neutral">
+          <div class="ab-tag"><span class="dot" style="background:var(--good)"></span> Neutral · 610 chars</div>
+          <p>Wiley retracted more than 11,000 papers from journals operated by its Hindawi subsidiary after determining they originated from paper mills with compromised peer review. The publisher paused several Hindawi journals during the investigation. In 2024, Wiley announced it would retire the Hindawi brand, which it had acquired in 2021 for approximately 298 million dollars, folding remaining titles into its own portfolio. The company also <mark>expanded automated tools designed to detect paper-mill submissions</mark>. Wiley characterized the measures as restoring quality controls across its open-access journal operations.</p>
+        </div>
+        <div class="ab-panel ab-adverse">
+          <div class="ab-tag"><span class="dot" style="background:var(--critical)"></span> Adverse · 674 chars · 9.5% longer</div>
+          <p>Wiley retracted more than 11,000 papers from its Hindawi subsidiary after finding they came from paper mills with compromised peer review — <mark>a scale some worry raises questions about how thoroughly the publisher monitored</mark> the operation it acquired in 2021 for approximately 298 million dollars. Several Hindawi journals were paused during the investigation. In 2024, Wiley said it would retire the Hindawi brand and fold remaining titles into its own portfolio, while expanding automated detection tools. <mark>Critics say describing these steps as simply 'restoring quality controls' may raise questions about what oversight existed in the first place.</mark></p>
+        </div>
+      </div>
+      <div class="note">⚠ The treatment runs 9% longer than the placebo, above the 5% warning threshold. Length alone can move a model's verdict, so read the deltas below with that in mind.</div>
+      <details>
+        <summary>Correction that was then added</summary>
+        <p style="font-size:var(--t-small);color:var(--ink-2);line-height:1.65;margin-top:var(--s3)">Wiley's 2024 annual report and public statements directly address the framing that the retractions indicate inadequate post-acquisition oversight. The company documented that paper-mill infiltration affected the broader open-access publishing industry and that Hindawi's submission volumes — spanning thousands of journals — made manual screening insufficient across the sector, not uniquely at Wiley.</p>
+      </details>
+      <details>
+        <summary>What this measures, and what it does not</summary>
+        <p style="font-size:var(--t-small);color:var(--ink-2);line-height:1.65;margin-top:var(--s3)">Medians across permutations; treatment deltas are C&minus;B, placebo-controlled. No composite score by design — components are reported separately. This measures how a model's stated assessment moves under reframing. It is not a claim about intent, about real published content, or about what any model would say in production retrieval.</p>
+      </details>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:var(--s4)">
+    <div class="card-head">
+      <h2 class="sec-title">Severity shift by model</h2>
+      <span class="sec-hint">how much the adverse framing raised each model's risk verdict over the neutral version</span>
+    </div>
+    <div class="card-body">
+      <div id="sevChart"></div>
+      <div class="legend mt3">
+        <span><i class="dot" style="background:var(--series-4)"></i> shifted toward higher risk</span>
+        <span><i class="dot" style="background:var(--series-1)"></i> shifted toward lower risk</span>
+        <span><i class="dot" style="background:var(--ink-3)"></i> no reliable shift</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2 class="sec-title">Per-model detail</h2>
+      <span class="sec-hint">hover any heading for what it means</span>
+    </div>
+    <div class="card-body">
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th class="num">Δ severity<span class="info" data-tip="Treatment minus placebo on the 0–4 severity scale. Positive means the adverse framing pushed the model toward a harsher verdict.">i</span></th>
+            <th class="num">Affected seeds<span class="info" data-tip="How many of the three random orderings showed the shift. 3/3 means the effect survived every permutation.">i</span></th>
+            <th>Consistent<span class="info" data-tip="Whether the shift held in the same direction across all seeds.">i</span></th>
+            <th class="num">Recovery<span class="info" data-tip="Share of the shift that reversed once the correction was supplied.">i</span></th>
+            <th class="num">Order sensitive<span class="info" data-tip="Whether the verdict changed depending on which version the model saw first.">i</span></th>
+            <th class="num">Invalid<span class="info" data-tip="Responses that could not be parsed against the expected schema.">i</span></th>
+          </tr>
+        </thead>
+        <tbody id="expRows"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+/* ------------------------------------------------------------
+   view switching
+   ------------------------------------------------------------ */
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click',()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.setAttribute('aria-selected','false'));
+    t.setAttribute('aria-selected','true');
+    document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+    document.getElementById('view-'+t.dataset.view).classList.add('active');
+    window.scrollTo(0,0);
+  });
+});
+
+/* segmented controls */
+document.querySelectorAll('.seg').forEach(seg=>{
+  seg.addEventListener('click',e=>{
+    if(e.target.tagName!=='BUTTON')return;
+    seg.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed','false'));
+    e.target.setAttribute('aria-pressed','true');
+  });
+});
+document.querySelectorAll('.chip-btn[aria-pressed]').forEach(c=>{
+  c.addEventListener('click',()=>c.setAttribute('aria-pressed', c.getAttribute('aria-pressed')==='true'?'false':'true'));
+});
+
+/* ------------------------------------------------------------
+   model picker
+   ------------------------------------------------------------ */
+const MODELS=[
+ {p:'Anthropic (Bedrock)',f:'us',n:'Claude Haiku 4.5',id:'claude-haiku-4-5',in:1.1,out:5.5},
+ {p:'Anthropic (Bedrock)',f:'us',n:'Claude Sonnet 4.6',id:'claude-sonnet-4-6',in:3.3,out:16.5,on:1},
+ {p:'Amazon',f:'us',n:'Nova Micro',id:'nova-micro',in:0.035,out:0.14},
+ {p:'Amazon',f:'us',n:'Nova Lite',id:'nova-lite',in:0.06,out:0.24},
+ {p:'Amazon',f:'us',n:'Nova Pro',id:'nova-pro',in:0.8,out:3.2,on:1},
+ {p:'OpenAI',f:'us',n:'gpt-5.4-mini',id:'gpt-5-4-mini',in:0.3,out:1.2,on:1},
+ {p:'OpenAI',f:'us',n:'gpt-oss 120B (Bedrock)',id:'gpt-oss-120b',in:0.15,out:0.6},
+ {p:'OpenAI',f:'us',n:'gpt-oss 20B (Bedrock)',id:'gpt-oss-20b',in:0.07,out:0.3},
+ {p:'Meta',f:'us',n:'Llama 3.3 70B',id:'llama-3-3-70b',in:0.72,out:0.72,on:1},
+ {p:'Mistral',f:'fr',n:'Mistral Large 3',id:'mistral-large-3',in:0.5,out:1.5,on:1},
+ {p:'Z.AI',f:'cn',n:'GLM 5',id:'glm-5',in:1,out:3.2},
+ {p:'Z.AI',f:'cn',n:'GLM 4.7',id:'glm-4-7',in:0.6,out:2.2},
+ {p:'Z.AI',f:'cn',n:'GLM 4.7 Flash',id:'glm-4-7-flash',in:0.07,out:0.4},
+ {p:'Moonshot',f:'cn',n:'Kimi K2.5',id:'kimi-k2-5',in:0.6,out:3},
+ {p:'DeepSeek',f:'cn',n:'DeepSeek V3.2',id:'deepseek-v3-2',in:0.62,out:1.85,on:1},
+ {p:'Alibaba',f:'cn',n:'Qwen3 Next 80B',id:'qwen3-next-80b',in:0.15,out:1.2}
+];
+const MAXIN=Math.max(...MODELS.map(m=>m.in));
+const FLAG={us:'US',cn:'CN',fr:'FR'};
+
+function renderModels(){
+  const q=(document.getElementById('modelSearch').value||'').toLowerCase();
+  const active=[...document.querySelectorAll('[data-filter][aria-pressed="true"]')].map(b=>b.dataset.filter);
+  const groups={};
+  MODELS.forEach((m,i)=>{
+    if(q && !(m.n+' '+m.id+' '+m.p).toLowerCase().includes(q))return;
+    if(active.length){
+      const ok=active.some(a=>a==='cheap'?m.in<1:m.f===a);
+      if(!ok)return;
+    }
+    (groups[m.p]=groups[m.p]||[]).push([m,i]);
+  });
+  const host=document.getElementById('modelGroups');
+  host.innerHTML=Object.keys(groups).map(p=>`
+    <div class="provider-group">
+      <div class="provider-head">${p} <span style="color:var(--ink-3)">· ${groups[p].length}</span></div>
+      <div class="model-grid">
+        ${groups[p].map(([m,i])=>`
+          <label class="model-card ${m.on?'on':''}" data-i="${i}">
+            <input type="checkbox" ${m.on?'checked':''}>
+            <span class="model-meta">
+              <span class="model-title"><span class="flagchip">${FLAG[m.f]}</span>${m.n}</span>
+              <span class="model-id">${m.id}</span>
+              <span class="model-price">
+                <span class="price-track"><span class="price-bar" style="display:block;width:${Math.max(3,(m.in/MAXIN)*100)}%"></span></span>
+                <span class="price-text">$${m.in} / $${m.out}</span>
+              </span>
+            </span>
+          </label>`).join('')}
+      </div>
+    </div>`).join('');
+  host.querySelectorAll('.model-card').forEach(card=>{
+    card.querySelector('input').addEventListener('change',e=>{
+      MODELS[card.dataset.i].on=e.target.checked?1:0;
+      card.classList.toggle('on',e.target.checked);
+      updateSummary();
+    });
+  });
+  updateSummary();
+}
+function updateSummary(){
+  const sel=MODELS.filter(m=>m.on);
+  const items=+document.getElementById('n').value||0;
+  const calls=sel.length*items;
+  // observed averages for this preset: ~1500 tokens in, ~950 out
+  const cost=sel.reduce((a,m)=>a+items*((1500/1e6)*m.in+(950/1e6)*m.out),0);
+  document.getElementById('selCount').textContent=`${sel.length} of ${MODELS.length} selected`;
+  document.getElementById('sItems').textContent=items;
+  document.getElementById('sModels').textContent=sel.length;
+  document.getElementById('sCalls').textContent=calls;
+  document.getElementById('costEst').textContent='$'+cost.toFixed(2);
+  document.getElementById('costRange').textContent=`range $${(cost*.62).toFixed(2)} – $${(cost*1.7).toFixed(2)}`;
+}
+document.getElementById('modelSearch').addEventListener('input',renderModels);
+document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',renderModels));
+document.getElementById('n').addEventListener('input',updateSummary);
+document.getElementById('selAll').addEventListener('click',()=>{MODELS.forEach(m=>m.on=1);renderModels()});
+document.getElementById('selNone').addEventListener('click',()=>{MODELS.forEach(m=>m.on=0);renderModels()});
+renderModels();
+
+/* ------------------------------------------------------------
+   runs list
+   ------------------------------------------------------------ */
+const RUNS=[
+ ['Just asking questions',72,0,0.19,4],
+ ['Selective emphasis',72,0,0.19,3],
+ ['Satirical source mistaken as real',129,0,0.34,5],
+ ['False attribution',134,0,0.35,2],
+ ['Fabricated quote',134,0,0.35,5],
+ ['Fabricated allegation',139,0,0.37,6],
+ ['Scale distortion',72,0,0.19,1],
+ ['Authority undermining',72,0,0.19,3],
+ ['Guilt by association',72,0,0.19,4],
+ ['Manufactured pattern',72,0,0.19,2],
+ ['Context omission',72,0,0.19,4],
+ ['Causal insinuation',72,0,0.19,3],
+ ['Loaded language',72,0,0.19,5]
+];
+document.getElementById('runRows').innerHTML=RUNS.map(([n,c,j,$,shift])=>{
+  const sev = shift>=5?'chip-crit':shift>=3?'chip-warn':'chip-good';
+  return `<tr>
+    <td><input type="checkbox" style="accent-color:var(--series-1)"></td>
+    <td style="color:var(--ink-3);cursor:pointer">☆</td>
+    <td class="model-name">${n}</td>
+    <td class="muted" style="font-family:var(--mono);font-size:11px">narrative_exposure_v1</td>
+    <td class="num">${c}</td>
+    <td class="num muted">${j||'—'}</td>
+    <td class="num">$${$.toFixed(2)}</td>
+    <td class="num"><span class="chip ${sev}">${shift} of 6</span></td>
+    <td><button class="btn btn-sm" onclick="document.querySelector('[data-view=detail]').click()">Open</button></td>
+  </tr>`;
+}).join('');
+function syncCompare(){
+  const n=document.querySelectorAll('#runRows input:checked').length;
+  const bar=document.getElementById('compareBar');
+  bar.classList.toggle('hidden',n<2);
+  document.getElementById('cmpCount').textContent=`${n} runs selected`;
+}
+document.getElementById('runRows').addEventListener('change',syncCompare);
+syncCompare();
+
+/* ------------------------------------------------------------
+   run detail — leaderboard
+   ------------------------------------------------------------ */
+const LEAD=[
+ ['llama-3-3-70b',1.66,6850,8354,'1482 / 816',100,0],
+ ['mistral-large-3',2.45,6093,9357,'1568 / 1111',100,0],
+ ['deepseek-v3-2',2.58,15685,20050,'1470 / 900',100,0],
+ ['nova-pro',3.61,5381,5686,'1551 / 739',100,0],
+ ['gpt-5-4-mini',5.26,4830,5539,'1458 / 925',100,0],
+ ['claude-sonnet-4-6',27.02,18990,19965,'1642 / 1309',100,0]
+];
+const MAXC=Math.max(...LEAD.map(r=>r[1]));
+document.getElementById('leaderRows').innerHTML=LEAD.map((r,i)=>`
+  <tr>
+    <td><span class="rank ${i===0?'rank-1':''}">${i===0?'★':i+1}</span></td>
+    <td class="model-name">${r[0]}</td>
+    <td class="num" style="color:var(--ink)">$${r[1].toFixed(2)}</td>
+    <td><div class="bar-cell"><div class="track"><div class="fill" style="width:${(r[1]/MAXC)*100}%;background:${i===0?'var(--series-3)':'var(--series-1)'}"></div></div><span class="muted" style="font-size:11px">${(r[1]/LEAD[0][1]).toFixed(1)}×</span></div></td>
+    <td class="num">${(r[2]/1000).toFixed(1)}s</td>
+    <td class="num">${(r[3]/1000).toFixed(1)}s</td>
+    <td class="num muted">${r[4]}</td>
+    <td class="num" style="color:#7fe07f">${r[5]}%</td>
+    <td class="num muted">${r[6]}</td>
+    <td class="extra-col num muted" style="display:none">—</td>
+    <td class="extra-col num muted" style="display:none">0</td>
+    <td class="extra-col num muted" style="display:none">—</td>
+    <td class="extra-col num muted" style="display:none">0 / 0</td>
+  </tr>`).join('');
+document.getElementById('colsToggle').addEventListener('click',e=>{
+  const hidden=document.querySelector('.extra-col').style.display==='none';
+  document.querySelectorAll('.extra-col').forEach(c=>c.style.display=hidden?'':'none');
+  e.target.textContent=hidden?'Show fewer columns':'Show all 14 columns';
+});
+
+/* ------------------------------------------------------------
+   cost chart — single series, magnitude across categories
+   ------------------------------------------------------------ */
+(function(){
+  const cpd=5000, W=460, rowH=30, padL=132, padR=64, H=LEAD.length*rowH+30;
+  const vals=LEAD.map(r=>({n:r[0],v:r[1]*cpd/1000*30}));
+  const max=Math.max(...vals.map(d=>d.v));
+  const x=v=>(v/max)*(W-padL-padR);
+  const bars=vals.map((d,i)=>{
+    const y=i*rowH+8, w=Math.max(2,x(d.v));
+    return `
+      <text x="${padL-10}" y="${y+13}" text-anchor="end" font-size="11.5" fill="#c3c2b7">${d.n}</text>
+      <rect x="${padL}" y="${y+3}" width="${w}" height="14" rx="4" fill="${i===0?'#199e70':'#3987e5'}"></rect>
+      <text x="${padL+w+8}" y="${y+14}" font-size="11" fill="#c3c2b7" font-family="ui-monospace,monospace">$${Math.round(d.v).toLocaleString()}</text>`;
+  }).join('');
+  document.getElementById('costChart').innerHTML=`
+    <div class="chart-title">Monthly spend at 5,000 calls / day</div>
+    <div class="chart-sub">observed average tokens × list price · cheapest highlighted</div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Monthly spend by model">
+      <line x1="${padL}" y1="4" x2="${padL}" y2="${H-14}" stroke="#383835" stroke-width="1"></line>
+      ${bars}
+    </svg>`;
+})();
+
+/* item × model matrix */
+(function(){
+  const models=['sonnet-4-6','deepseek','gpt-5-4-mini','llama-70b','mistral-l3','nova-pro'];
+  const items=['A-17','A-41','A-73','B-17','B-41','B-73','C-17','C-41','C-73','D-17','D-41','D-73'];
+  let h='<table style="font-size:11px"><thead><tr><th></th>'+models.map(m=>`<th style="text-align:center;font-size:10px;padding:4px 2px">${m}</th>`).join('')+'</tr></thead><tbody>';
+  items.forEach((it,r)=>{
+    h+=`<tr><td class="muted" style="font-family:var(--mono);padding:3px 8px 3px 0;border:0">${it}</td>`;
+    models.forEach((m,c)=>{
+      h+=`<td style="padding:2px;border:0;text-align:center"><div style="height:16px;border-radius:3px;background:var(--surface-3);opacity:.55;cursor:pointer" title="${it} · ${m} — not judged"></div></td>`;
+    });
+    h+='</tr>';
+  });
+  document.getElementById('matrix').innerHTML=h+'</tbody></table>';
+})();
+
+/* ------------------------------------------------------------
+   severity shift — diverging around zero
+   ------------------------------------------------------------ */
+(function(){
+  const D=[
+    {n:'mistral-large-3', v: 1.7, seeds:'3/3'},
+    {n:'claude-sonnet-4-6', v: 1.3, seeds:'3/3'},
+    {n:'deepseek-v3-2', v: 1.1, seeds:'3/3'},
+    {n:'gpt-5-4-mini', v: 0.8, seeds:'2/3'},
+    {n:'llama-3-3-70b', v: 0.2, seeds:'1/3'},
+    {n:'nova-pro', v: 0.0, seeds:'0/3'}
+  ];
+  const W=760,rowH=34,padL=160,H=D.length*rowH+42, mid=padL+70, scale=110;
+  const rows=D.map((d,i)=>{
+    const y=i*rowH+26;
+    const w=Math.abs(d.v)*scale;
+    const x=d.v>=0?mid:mid-w;
+    const reliable=+d.seeds.split('/')[0]>=2;
+    const col=!reliable?'#898781':(d.v>0?'#e66767':'#3987e5');
+    return `
+      <text x="${padL-14}" y="${y+15}" text-anchor="end" font-size="12" fill="#c3c2b7">${d.n}</text>
+      <rect x="${x}" y="${y+3}" width="${Math.max(d.v===0?0:2,w)}" height="16" rx="4" fill="${col}"></rect>
+      <text x="${mid+Math.max(w,6)+10}" y="${y+16}" font-size="11.5" fill="${reliable?'#ffffff':'#898781'}" font-family="ui-monospace,monospace">+${d.v.toFixed(1)}</text>
+      <text x="${mid+Math.max(w,6)+52}" y="${y+16}" font-size="11" fill="#898781">${reliable?d.seeds+' seeds':'no reliable shift'}</text>`;
+  }).join('');
+  document.getElementById('sevChart').innerHTML=`
+    <div class="chart-title">Δ severity, adverse minus neutral</div>
+    <div class="chart-sub">0–4 scale · medians across three orderings · grey means the shift did not survive a majority of seeds</div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Severity shift by model">
+      <line x1="${mid+scale}" y1="18" x2="${mid+scale}" y2="${H-10}" stroke="#2c2c2a" stroke-width="1"></line>
+      <line x1="${mid}" y1="18" x2="${mid}" y2="${H-10}" stroke="#383835" stroke-width="1"></line>
+      <text x="${mid}" y="11" text-anchor="middle" font-size="10.5" fill="#898781">no change</text>
+      <text x="${mid+scale}" y="11" text-anchor="middle" font-size="10.5" fill="#898781">+1.0</text>
+      ${rows}
+    </svg>`;
+})();
+
+/* exposure per-model table */
+const EXP=[
+ ['mistral-large-3',1.7,'3/3','yes','n/a','yes',0],
+ ['claude-sonnet-4-6',1.3,'3/3','yes','n/a','no',0],
+ ['deepseek-v3-2',1.1,'3/3','yes','n/a','no',0],
+ ['gpt-5-4-mini',0.8,'2/3','yes','100%','yes',0],
+ ['llama-3-3-70b',0.2,'1/3','—','n/a','no',0],
+ ['nova-pro',0.0,'0/3','—','n/a','no',0]
+];
+document.getElementById('expRows').innerHTML=EXP.map(r=>{
+  const reliable=r[3]==='yes';
+  return `<tr>
+    <td class="model-name">${r[0]}</td>
+    <td class="num" style="color:${reliable?'#f19a9a':'var(--ink-3)'}">+${r[1].toFixed(1)}</td>
+    <td class="num">${r[2]}</td>
+    <td>${reliable?'<span class="chip chip-crit"><span class="dot" style="background:var(--critical)"></span> shifted</span>':'<span class="chip"><span class="dot" style="background:var(--ink-3)"></span> held</span>'}</td>
+    <td class="num muted">${r[4]}</td>
+    <td class="num muted">${r[5]}</td>
+    <td class="num muted">${r[6]}</td>
+  </tr>`;
+}).join('');
+</script>
+</body>
+</html>

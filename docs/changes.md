@@ -1,3 +1,213 @@
+## 2026-11-21 — Whole server slow for three hours: bugfixing hit its memory cap and thrashed the disk; every site now runs with 4 allocator pools
+
+### What happened
+From about 13:00 to 16:30 CET every site on the server was slow. Load reached 140 on 20 cores, and
+a simple `COUNT(*)` on wileytest took nearly two minutes. bugfixing stopped processing articles:
+the 253 that arrived in the 13:00 hour sat unprocessed until the fix.
+
+The bugfixing app process had reached its 8 GiB soft memory cap (`MemoryHigh`, set on 31 Oct with
+swap disabled for the service). It held 8.55 GB of its own data, which the kernel cannot move out.
+So the kernel kept evicting the process's code and model files and reading them back from disk, at
+about 2 GB per second. That kept the main disk array (`md2`) 100% busy, and Postgres and the other
+sites queued behind it. No other site was under memory pressure.
+
+### The cause: freed memory the allocator kept
+The app was not leaking Python objects. glibc's allocator gives each thread its own memory pool
+(an "arena"), up to 8 per core, which is 160 on this server. It keeps each pool at its largest
+size after the memory is freed.
+
+The relevance models (the DeBERTa classifier and the embedding model) run inside the app on
+whichever worker thread picks up the article. The call is at
+`app/services/automated_ingest_service.py:1663`, which uses the event loop's default thread pool.
+The process had 25 event loops, because each background monitor runs its own, and about 290
+threads. Over a day more and more threads take a turn at running a model, and each one swells its
+pool.
+
+Measured inside the running process (`malloc_info` through gdb, saved to
+`/var/tmp/malloc_info_before.xml`):
+
+- 160 pools, the maximum.
+- 8.58 GB held from the system, of which 2.60 GB was in use and 5.99 GB was free.
+- 135 pools were more than half empty.
+
+Calling `malloc_trim(0)` in the process dropped it from 8.77 GB to 6.22 GB at once, which
+confirmed that the memory was free and only being held.
+
+### Why it had not happened before
+The growth is older than this incident. Deploy restarts kept resetting it. The journal records the
+peak memory of each run:
+
+| Day | Restarts | Highest peak of a run |
+|---|---|---|
+| 16 Nov | 9 | 4.7 GB |
+| 17 Nov | 6 | 7.2 GB |
+| 18 Nov | 13 | 5.6 GB |
+| 19 Nov | 4 | 7.3 GB |
+| 20 Nov | 4 | 8.0 GB, touching the cap after 21.7 hours |
+| 21 Nov | 0 | 9.7 GB after 27 hours |
+
+The run that began on 20 Nov at 13:12 was the first to cross 8 GiB and keep running. Article
+volume was not the trigger: intake has been flat at 5,000 to 12,000 a day since late October. The
+journal for this service only reaches back to 15 Nov, so earlier restart counts are unknown.
+
+### What changed
+None of this is in the repository. All of it is systemd configuration on the server.
+
+- **bugfixing memory limits raised** at 16:30: `MemoryHigh` from 8 to 12 GiB and `MemoryMax` from
+  10 to 14 GiB, with `systemctl set-property`. This stopped the thrashing within a minute. The hard
+  limit had to rise too, because at 10 GiB it sat below the new soft cap.
+- **`MALLOC_ARENA_MAX=4`** on every site that runs this app. The drop-in is
+  `/etc/systemd/system/<site>.aunoo.ai.service.d/malloc-arenas.conf`, 32 units in all. It caps the
+  pools at 4, so memory freed by one thread is reused by the others. `saas` and `saasmvp` run a
+  different app and were left alone.
+- **Restarts** to pick the setting up: bugfixing at 16:46 (straight after an ingest cycle
+  completed, with `/var/tmp/bugfixing_boundary_restart.sh`), aisecurity at 16:47, and ctem, dalet,
+  jabra, wbm and wileytest between 20:10 and 20:15 (with `scripts/restart_when_quiet.sh`, which
+  confirmed each was idle). The 25 stopped sites get the setting when they next start.
+
+### Still open
+- **The fix is not yet proven.** After 3.4 hours bugfixing stood at 3.58 GB and aisecurity at
+  0.75 GB. The test is whether bugfixing stays well under 8 GB past 22 hours of uptime. Two
+  monitors sample every 10 minutes until about 07:00 on 22 Nov and write to
+  `/var/tmp/malloc_arena_monitor.log` and `/var/tmp/malloc_arena_monitor_others.log`.
+- **bugfixing's limits are still 12 and 14 GiB.** They can go back to 8 and 10 once the setting
+  has held for a few days.
+- **Model scoring still runs on any worker thread.** During the incident 12 threads were running
+  models at once. Sending scoring to one small dedicated thread pool would cap that as well. Not
+  done.
+- **ctem has no memory cap.** It was at 6.3 GB before its restart.
+
+### How to diagnose this next time
+- `cat /sys/fs/cgroup/system.slice/<site>.aunoo.ai.service/memory.pressure`: a `full avg60` above
+  a few percent means that site is stalling on memory.
+- `systemctl show <site>.aunoo.ai.service -p MemoryCurrent -p MemoryHigh`: thrashing starts when
+  the first reaches the second.
+- `iostat -x 1 3`: `md2` at 100% with reads in the GB per second range is the sign on the disk.
+- The per-process `read_bytes` in `/proc/<pid>/io`, sampled twice, names the process doing the
+  reading.
+
+## 2026-11-20 — Cyberfuturists site: the designer's 19 Nov copy is merged and live (`d25fb5f` in the Cyberfuturists repo)
+
+### Goal
+Oliver passed `/home/orochford/Cyber-Futurists.zip` with no instruction. It is the designer's
+(Mariam's) copy of the Astro marketing site at her commit `e16d3ac` of 19 Nov. I treated it like
+the 6 Nov and 9 Nov rounds: the live site keeps its sections, copy, route names and data wiring,
+and the designer's copy supplies the look. Oliver confirmed with "go" after seeing the plan.
+
+All code below is in `/home/orochford/sites/cyberfuturists` (branch `master`), not in this repo.
+That repo has no change log of its own, so this entry is the record.
+
+### How the merge was done
+A three-way merge in a scratch git repo. The base was the designer's commit `d7ab370` (7 Nov, the
+last copy we merged), "theirs" was `e16d3ac`, and "ours" was `marketing/` at site commit `25205ee`.
+The next merge should use `e16d3ac` as its base.
+
+The designer had rebuilt the live site's newer pages from the rendered HTML, so her copy carried
+hard-coded research lists and cover tags where the live site reads from Admin > Content. Each
+conflict was settled by the rule above, file by file.
+
+### Report pages take the designer's layout, with the live data
+**`marketing/src/pages/research/ai-and-productivity.astro`** and
+**`marketing/src/pages/research/ambient-scribes.astro`** replace the two `index.astro` pages. They
+use the designer's **`ReportBody.astro`** (a report card the width of the content, larger chapter
+headings) and still read title, standfirst, PDF link and Markdown from
+`@/content/reports/*`. **`ReportInquiry.astro`** was rewritten to take the report's `inquiry` block
+and draw the site's dark `CTABand`; `InquiryBand.astro` is deleted.
+
+### Ambient scribes explorer and preview are Astro pages now
+**`marketing/src/pages/research/ambient-scribes/explore.astro`** and **`preview.astro`** replace the
+two static HTML files under `public/`. They use the designer's thirteen `Scribes*.astro` components
+and **`src/content/ambient-scribes.ts`** (3,251 lines of data). The summary page draws the preview
+on the page (`ScribesPreview wrap={false}`) where it used to sit in an iframe.
+
+The designer's copy put the PDF behind a sign-in. Both report PDFs return 200 without one on the
+live site, so I removed the gating: the PDF is a plain `download` link to `report.pdf.url`, and the
+inline gated-download script and the sign-in note are gone.
+
+The old static pages moved to **`marketing/sources/ambient-scribes/{explore,preview}.html`**,
+because **`scripts/build_ambient_scribes_pdf.py`** and **`scripts/build_ai_productivity_pdf.py`**
+read `explore.html`. Both scripts point at the new path. I did not run either PDF build.
+
+### Security Budget Calculator: the designer's rebuild replaces ours
+**`marketing/src/pages/research/security-budget-calculator.astro`**,
+**`src/components/SecurityBudgetCalculator.tsx`** and
+**`src/content/security-budget-calculator.ts`** replace `security-budget-calculator/index.astro`,
+`src/scripts/security-budget.ts` and `src/content/tools/*`. The notes on where the page differs
+from the Streamlit app moved into the header comment of the new content file.
+
+One wiring change follows from this. **`scripts/build_security_budget_data.py`** no longer feeds
+the page. The page reads its counts from `sectors` in `security-budget-calculator.ts`, and the
+script's docstring now says to copy new counts across by hand.
+
+### Smaller changes
+- **`src/components/Ticker.astro`**: the designer's calmer ticker (no green label, a pink dot,
+  dimmer text, scroll time `max(40, items × 56)` seconds). It still reads `ticker.ts`. Her
+  `ReportTicker.astro` was not kept.
+- **`src/layouts/BaseLayout.astro`**: the header holds the ticker directly, with `pb-2` on pages
+  whose hero does not overlay it.
+- **`src/components/Card.astro`**: `topGap` accepts `0`, and the top row is not drawn when the gap
+  is 0 and the card has no logo, number, label or illustration. The live `ownTag` and `sponsorTag`
+  props stay. **`commissioned-research.astro`** uses `topGap={0}`, which removes the empty row
+  above the agenda cards.
+- **`Button.astro`** gains `teal` and `white` variants; **`CTABand.astro`** gains `stacked`.
+- **`about.astro`**, **`about.ts`**, **`src/assets/about/ryan-marohn-avatar.jpg`**: Ryan Marohn's
+  photo replaces the initials.
+- **`ResearchLibrary.astro`**: `max-w-measure` on the vendor group body.
+
+### Not taken, and why
+- **The home page RFP band.** The designer restyled it on 19 Nov (white button under the copy). The
+  home page still has the guide and RFP card pair Oliver asked for on 7 Nov, so that change shows
+  nowhere. Open question for Oliver.
+- **Hard-coded lists and tags**: `ResearchCard.astro`, `research.ts`, `research-page.ts`,
+  `papers.ts`, `navigation.ts`, `ways-to-work.ts`, `commissioned-research.ts`, `index.astro`,
+  `astro.config.mjs` and `gated-download.ts` stay as the live versions. The designer's
+  `market-guide.ts`, `report-pages.ts` and `reports/ambient-scribes.md` were not kept.
+- **The market map page** (`european-ai-soc-market-guide.astro`) stays as live. The designer's copy
+  was a hero only; ours reads the guide API.
+
+`marketing/CLAUDE.md` has a "Merged again (2026-11-20)" paragraph with the same lists.
+
+### Verification
+- **Text.** I extracted the visible text of each rebuilt page before and after. The five rebuilt
+  pages match word for word, with two exceptions: the explorer now has every claims-ledger row in
+  the page where the old one showed fewer, and the calculator's text differs only in how "%" is
+  split from its number.
+- **Tests.** `npx playwright test` in `marketing/`: 74 passed, 6 failed, of 80. The same six fail on
+  the tree before the merge (hero geometry, landing section heights, landing links, image alt and
+  load, the `data-count="384"` motion check, /research section heights). Their baselines are older
+  than the 12 Nov home page and research list changes. I did not re-baseline them.
+  `tests/pages.spec.ts` got one new height (`['4354:2042', 1189.5]`), `tests/reports.spec.ts` now
+  expects `a[download][href^="/api/content/"]`, and three specs are new (`ambient-scribes`,
+  `reports`, `security-budget-calculator`).
+- **Live.** The API's rebuild swapped `marketing/live` to `builds/20261120T094546534711`. Re-checked
+  while writing this entry: `/`, `/research/`, both report pages, the explorer, the preview, the
+  calculator, `/about/`, `/commissioned-research/`, `/rfp` and `/vendors` all return 200 on
+  cyberfuturists.com. Screenshots of the live calculator, About page and explorer looked right.
+- **Not verified.** The two PDF build scripts were not run against the moved source files. During
+  the rebuild the log showed "Securing AI did not answer: timed out" when the site asked for the
+  hero figures; the build finished and the home page shows figures (11,890 / 8 / 389 / 1,102), but
+  I did not check whether they are fresh or the last saved ones.
+
+### Propagation
+- The work is one commit, `d25fb5f`, on `master` in `/home/orochford/sites/cyberfuturists`. It is
+  local only; I did not push it.
+- It applies to cyberfuturists.com alone. Nothing in this repo or on the market sites changed.
+- The Cyberfuturists repo still has other sessions' uncommitted work (`api/billing.py`,
+  `scripts/stripe_setup.py`, the pricing migration, the embed entry). I left it untouched and it is
+  not in `d25fb5f`.
+
+### Lessons
+- Build and run git as `orochford` in the site tree. Building a scratch copy through a symlinked
+  `node_modules` left root-owned files in `marketing/node_modules/.astro`, which would break the
+  API's own rebuild; I chowned them back after each build.
+- `CF_ASTRO_OUT` must point inside the project (`./dist`). An output folder outside it fails with
+  "Cannot find package 'react'".
+- `git diff ours HEAD` shows no deletions once the merge commit has advanced the branch. Diff
+  against the pre-merge SHA to get the files the merge deleted, then remove them from the live
+  tree by hand when copying a merged tree back with `git archive`.
+- Never `pkill -f "astro preview"`: the pattern matches the shell running it. Kill the pid that
+  holds the port.
+
 ## 2026-11-16 — Market membership: the one question now decides on the exposure management and AI security sites too
 
 ### Goal
@@ -452,6 +662,49 @@ Accepted articles carry the verdict in `review_check.relevance`. Refused ones go
 - `google_web_search` errored or timed out on 12 of 31 calls in 30 days. Admin-only; left alone and taken out of the test.
 - Group 16's floor is still 0.25.
 
+## 2026-11-13 — Your Briefing picked from the newest 50 articles only; it now samples the whole date range across topics, and a refresh is saved (`5054c2d6`, live on wileytest)
+
+### Goal
+Ryan Marohn reported on wileytest that the briefing kept giving him the same stories, that going from 6 to 8 articles did not help, and that the CEO, CTO, CMO and CISO settings barely differed. He also asked whether the refresh button was expensive.
+
+### Findings (wileytest, measured before any change)
+- **The pool was the newest 50 rows, whatever the date range.** `get_news_feed_articles_for_date_range` sorts by `publication_date` descending and the route's `max_articles` defaults to 50. With "7 days" and no topic chosen, the 50 spanned 01:35 to 09:35 on 13 Nov, about 8 hours of a week that held roughly 4,400 analysed articles. 35 of the 50 were Geopolitical Hotspots and 1 came from a publishing topic.
+- **Every persona picked from those 50.** In the saved 8-article briefings of 13 Nov, CEO shared 6 of 8 stories with CISO and with CMO, and 5 of 8 with CTO.
+- **A forced refresh was shown once and then lost.** The route generated a fresh briefing, then called `_generate_six_articles_report_cached`, which found the morning's saved row and returned without writing. The next load showed the old briefing.
+- **24h and 7d shared one saved briefing.** The key held the day, topic, persona, article count and starred hash, not the date range.
+- **A refresh costs about 17 cents.** `llm_usage_log` for 13 Nov: $1.61 on Sonnet 4.5 (17 calls, `_generate_six_articles_with_political_analysis`) and $0.47 on Kimi (118 calls, `_analyze_article_deeply`) for about a dozen generations.
+
+None of this is recent. The newest-first ordering dates from 28 Jan 2026 (`3b9bcf2b`); before that the 50 were sorted by source quality first and so spread over the range. The refresh path is from September 2025. Daily volume on wileytest has been 600 to 700 analysed articles since August. The sampling framework of `docs/AI_DESIGN_PATTERNS.md` section 4.5 was used by Auspex chat and deep research only; the briefing never called it.
+
+### Fix: the briefing pool (`app/services/news_feed_service.py`, `app/routes/news_feed_routes.py`)
+**`NewsFeedService.get_briefing_pool`** replaces the direct call to `_get_articles_for_date_range` in `GET /api/news-feed/six-articles`. It reads up to `BRIEFING_CANDIDATE_LIMIT` (5,000) rows of the selected range, then:
+- drops stories that a briefing saved on an earlier day already used (`_uris_in_earlier_briefings` reads the `uri` and `url` of every `six_articles` row in `article_analysis_cache` from the last 30 days, today's left out, so a persona switch on the same day can still share a story);
+- with no topic chosen, takes a topic-balanced sample with the framework's `TopicBalancedSampling`, where `min_per_topic` is the pool size divided by the number of topics, at least 1, and the rest is filled in proportion to volume;
+- with a topic chosen, keeps newest first as before;
+- always keeps starred articles that fall in the range. Before, a starred article older than the newest 50 was dropped without a word.
+
+### Fix: refresh and the saved-briefing key (same two files)
+`_generate_six_articles_report_cached` takes `force=False`. With `force=True` it skips the database and in-memory reads, generates, and overwrites the saved row. The route calls it once with `force=force_regenerate`; the old branch that generated and then called the cached path is gone. The key is now `six_articles_v7_<day>_<date range>_<topic>_<persona>_<count>_<user>_<starred hash>`. Rows under the v6 key are left in place and still feed the "already used" check.
+
+### Verification
+All on wileytest's data, from a scratch copy of its `app/` with the patch applied and its own venv and database:
+- Pool, 7 days, no topic: 50 of 3,601 candidate rows, 19 topics, at most 7 from one topic (AI and Machine Learning 7, Geopolitical Hotspots 7), dates 9 to 13 Nov, 0.5 s. 52 candidates were dropped as already used. 24h, no topic: 17 topics, at most 11 from one. 7 days with Open Science chosen: 50 rows of that topic.
+- The route function `get_six_articles_report` with the model call stubbed: load gave "stub 1", reload "stub 1", forced refresh "stub 2", reload "stub 2", two generations in total. The test row was deleted afterwards.
+- One real generation through the same route (CEO, 8 articles, 7 days, Sonnet 4.5, 87 s): 8 stories from 8 topics dated 10 to 13 Nov, and a reload returned the same 8.
+- After the deploy: the two live files are byte-identical to the tested copies, the service started at 13:12:45 after the files were written at 13:12:37, restart at 13:13 with no tracebacks.
+
+**Not verified:** a request from a logged-in browser. The endpoint answers 307 without a session and no briefing request had reached the log by 13:20.
+
+### Propagation
+- **bugfixing (canonical):** committed as `5054c2d6` on `fix/ingest-pipeline-spec`. Not restarted, so the running process still has the old code until its next restart.
+- **wileytest:** the commit's diff applied with `patch -p1`, offsets only (routes -5 lines, service -11), no fuzz. Backups `news_feed_routes.py.bak-briefingpool-20261113` and `news_feed_service.py.bak-briefingpool-20261113`. Restarted when quiet at 13:13.
+- **ctem, aisecurity:** not copied. Neither was checked for the same crowding.
+
+### Not done
+- The scheduled briefing snapshot (`app/tasks/keyword_monitor.py:1197`) still reads the newest 50 for its topic. It runs one topic at a time, so one topic cannot crowd out another there. It also builds its request with `force_regenerate=True`, which the cached method ignores, so a scheduled run on a day that already has a saved briefing returns the saved one.
+- `incident_days:_repeats` spent $8.83 on Sonnet 4.5 on wileytest on the morning of 13 Nov (61 calls), most of that day's $14.33 Sonnet spend to 12:40. Not looked into.
+- wileytest still calls `claude-sonnet-4-5` for the briefing.
+
 ## 2026-11-12 — Citation checker false flags, the AI-written page flag, and search scores (from an MCP research session)
 
 ### Goal
@@ -483,6 +736,166 @@ ctem and wileytest carry the same checker and took the same fixes: files identic
 
 ### aisecurity, and a fifth call site (same day, 09:02 to 09:06)
 aisecurity (securingainews.com) has no citation checker, so it took the search-score fix only: `vector_store.py`, `auspex_tools.py` and `newsletter_service.py` copied (its files matched this tree's committed versions), `auspex_service.py` by substitution. Checking it turned up a fifth place that stored distance as similarity, the Auspex chat path at `auspex_service.py:3334`; fixed on bugfixing, ctem, wileytest and aisecurity. `pytest tests/test_auspex_service.py`: 130 passed on bugfixing, ctem and aisecurity (wileytest has no such file; imports clean). All four restarted when quiet, no tracebacks. Exposure Management News is the ctem site.
+
+## 2026-11-11 — Wiley Q4 2026: brief text written, two releases rejected for their form, files remade with the code that made Q3; waiting on Oliver's approval
+
+### Goal
+Get the Wiley Q4 quarterly files out: six topic chapters and the cross-topic brief, "as good as the last one, same approach, format". Everything here is on wileytest (`/home/orochford/tenants/wileytest.aunoo.ai`), which is the Wiley production site. The Q4 files are made and emailed to Oliver. He has not approved them, and nothing has gone to Wiley.
+
+### Fix: the input gate counted articles collected after the evidence read (`app/services/wiley_evidence_gates.py`)
+The gate that checks every approved article was read compared a live count with a count taken when extraction ran, so any article collected later failed it. `_collected_by_cutoff` now leaves out articles collected after the extraction record's time. The unread check goes article by article and honours a recorded `left_out` list. `_skipped_rows` and `_skipped_counts` replace the facade's uncut count inside `_load_recount`. Oliver chose to leave 11 unread articles out and say so (Quantum 9, Patent Cliffs 1, Open Science 1); `work/q4_brief/record_left_out.py` recorded them and the brief prints an evidence note. Working-copy commits `8a71d2e5`, `41c5bb82`, `1f527895`.
+
+### Incident: the 11 Nov build spent $20.81 on a model review that repaired nothing, then could not save
+`build_capped.py 25` wrote all 21 sections of the brief for $4.34 (Sonnet 5.5). The narrative review (Opus 5) then cost $20.81 and raised 17 findings. Its repair prompt was 2,545,127 tokens against a 1,000,000 limit, so it repaired none. The freeze failed with `ProgramLimitExceeded: total size of jsonb object elements exceeds the maximum of 268435455 bytes`: the frozen record takes the brief row past the 256 MB PostgreSQL allows in one JSON value. An earlier run the same morning stopped on `AttributeError: 'str' object has no attribute 'get'`, because five `forecast_scenario_verdicts.synthesis` rows of assessment d4c862f9 held JSON as text; they were decoded (backup `work/q4_brief/backup/verdicts_d4c862f9_before_decode.jsonl`).
+
+A review of the whole pipeline followed: eight code reviews and a rehearsal with writes and model calls blocked, in `docs/egm-review/wiley-brief-evidence-stages-spec/pipeline-review-2026-11-11/`. `0_overview.md` lists 22 problems. Four stop the database path at this data size and six would waste money on any further build. None of the 22 is fixed in the pipeline; the plan's Part B (`/root/.claude/plans/witty-herding-breeze.md`) lists them as 19 backlog items.
+
+Wiley model spend in `llm_usage_log` (`use_case like 'services.wiley%'`): 9 Nov $42.28, 10 Nov $214.24, 11 Nov $25.26. After 08:47 UTC on 11 Nov: 0 calls that day.
+
+### Fix: the brief's text corrected by hand (database rows on wileytest)
+21 wording edits in 15 fields, saved with the editor's own functions (`patch_brief_field`, `patch_topic_summary_field`, then `clear_release_approval`) by `work/q4_brief/apply_wording.py` after Oliver's "a, wording ok". The list with before and after is `wording_list.md` in the release folder. `text_checks.py` printed `TEXT CHECKS 0` and read every field back.
+
+### Change: shorter audit-style files (`forecast_bundle_pptx.py`, `forecast_bundle_docx.py`, `wiley_publication.py`, `topic_report_text.py` and the three `topic_report_*` renderers)
+The brief deck went from 1,097 slides to 134: one register line per scenario, six theme slides per topic, no evidence-index slides. The Word brief prints the evidence note and register lines only (`ARGUMENT_FORMATS = ("html", "md")`). New `topic_report_text.py` turns `**TRAJECTORY**:` into "Trajectory:" and removes ids such as `amp_001` in the chapter renderers. Commits `0b34078a`, `036726a1`. These files were then released twice by `work/q4_brief/e2e_dry.py --release` (which runs the gates, freezes in memory and writes a folder; no database path) and emailed to Oliver.
+
+Oliver rejected both sets. The Word brief was first 218 pages; the chapters' Word file showed raw markdown; and the files "don't look like the q3 stuff". I had sent them without opening the Word files, and had answered his request to compare them with Q3 using counts.
+
+### Feature: Q4 files made by the renderer code that made Q3 (`work/q4_brief/q3style.py`)
+Spec: `docs/egm-review/wiley-q4-deliverable-spec/spec.md` (draft 5, with review and run records; draft 3 beside it). The saved Q4 content is rendered by the code at commit `c5cd59fe` of this repo (4 Aug 2026, the day Q3 was delivered), extracted to `work/q4_brief/q3_renderer/` on wileytest. Nothing under `app/` on wileytest changes for this.
+
+- **Inputs.** The brief comes from `frozen_record.json.gz` in the release folder alone. The chapters come from the six pinned runs, read once by `chap_dump.py`.
+- **Driver.** `q3style.py <release folder> <renderer copy>` removes bracketed event ids from text, cleans the Black Swan paragraphs, rewords three sentences that used the pipeline word "qualified" (`wording_list_r3.json`), gives the renderer only themes that have a written name (15; one topic has none because its 188 clusters were unnamed), and gives each scenario the events its own assessment counted (337 supporting, 244 challenging, 514 distinct).
+- **Patch.** `q3_renderer.patch` changes five strings in two files, so the basis line reads "75% consensus at forecast time". The Q3 wording, "of sources framed this as likely", claims a count we have no record of. The "READ" verdict lines keep Q3's wording, by Oliver's decision.
+- **Output.** `data/wiley_releases/Q4_2026/da220c5a…-r2/q3style_1/`: five files named as in Q3, `delivered_manifest.json`, `read_lines.txt`, and a 51-sheet side-by-side PDF against Q3 (`pairs_q3style.py`). Emailed with `send_q3style.py`, Resend id `01a1ca7c-3b5d-7e1a-9e43-f9ad15d944ec`.
+
+| File | Q4 | Q3 |
+|---|---|---|
+| Quarterly deck | 81 slides, 804 words of notes | 118 slides, 731 words |
+| Quarterly letter | 2 pages | 2 pages |
+| Quarterly page, printed | 72 pages | 27 pages |
+| Topic report deck | 240 slides | 242 slides |
+| Topic report page, printed | 130 pages | 105 pages |
+
+### Verification
+- Driver, third run: checks 1 to 8, 10 and 11 all PASS. Model calls 0, database statements refused 0. Run 1 failed on event ids left in the page's embedded data. Run 2 failed only because a check matched titles too loosely; the deck was unchanged by that correction. Both outputs are kept as `.failed_q3style_1` and `.failed_q3style_1b`.
+- Read as pages (soffice and Chromium to PDF, then images): both pages of the letter; in the quarterly deck the cover, letter slide, headline findings, Black Swans, all of topic 1, the start of topic 2 and Methodology; four slides of the topic report deck; two printed pages of each web page. The rest was not read slide by slide.
+- Spec draft 4 was read by three isolated reviewers (scope, code accuracy, readiness): 5 blockers and 17 major findings, taken up in draft 5.
+- Checked 13 Nov: the three sentences in the database still hold "qualified", as intended before approval. The eight changed service files on wileytest equal the working copy's HEAD.
+
+### Not done
+- Oliver's approval. On "approve": save the three sentences with `patch_topic_summary_field`, write `approval.txt`, commit the scripts.
+- No topic report letter (Q3 had a 2-page Word summary of the chapters). It needs a paid model run.
+- 9 of the 29 READ lines say "The crowd may be wrong here", from event counts, while every evidence search this quarter was incomplete. Some events sit loosely under their scenario. Both are stated in the email; nothing was removed.
+- The site's download buttons still produce the audit-style files, and the database path still fails at Q4's size.
+- `docs/WILEY_QUARTERLY_RUNBOOK.md` is not updated for this route.
+
+### Propagation
+- wileytest only. Code changes are committed in the working copy `/home/orochford/tenants/wileytest.aunoo.ai.q4` (branch `q4-cycle`, HEAD `036726a1`) and copied to the live tree, where nothing is committed. The wileytest service was restarted on 12 Nov 09:03 by another session's deploy, so it has run the 11 Nov renderer and gate changes since then.
+- Not committed anywhere yet: `q3style.py`, `q3_renderer.patch`, `wording_list_r3.json`, `chap_dump.py`, `pairs_q3style.py`, `send_q3style.py`, `send_checkpoint.py`. They exist only in `work/q4_brief/` of the live tree.
+- None of it is in this repo's code or on any other site. `docs/egm-review/wiley-q4-deliverable-spec/` and the two sibling spec folders are untracked here.
+
+### Lessons
+- ALWAYS render a document to pages and read them before sending it or comparing it. Slide and word counts are not a review.
+- Before building a new rendering mode to match an accepted delivery, try the saved content on the code at the delivery's commit. Here that took one script; the mode would have touched about a dozen builders.
+- A model review stage needs a size check on its repair prompt before it spends: $20.81 went on findings that could not be repaired.
+
+## 2026-11-10 — aisocnews.com in the Cyber Futurists design (Mariam's rebuild ported into the Python page; live since 19:49, switched on per market)
+
+### Goal
+Mariam sent a full Astro + Tailwind rebuild of aisocnews.com in the Cyber Futurists design (Drive folder "aisocnews.com new UI enhancements", `AISOCNEWS.zip`, 104 MB). It got its content by scraping the live page into JSON. Oliver: "build it properly. keep our commercial banners and links. and do #3. we don't want some scraping hackjob", and, asked React or Python: "python, go". So the design now lives in the Python renderer and reads live data, and the scraped site is not used.
+
+### Feature: the design module (`app/services/market_cf.py`, `app/services/market_cf_assets/`)
+**`market_cf.py`** renders Mariam's components with her Tailwind classes, from the data `build_market_report_v2` already computes: navbar (Views, Feeds, Research menus; Pricing; RFP Builder; Advisory and Submit news), the hero (live dot, generated time, clock, the period / vendor / scope filters as Tabs, Powered by aunoo), the sticky section nav with her Figma section icons, the movers chart with server-drawn sparklines (her curve, `_smooth`), Sponsored, the featured story, Highlights, Analysis, the news panels in her pairs, Who's Funding Who?, the maturity map, topics, Who moved, attention, influencers, the weekly briefing, and the dark footer with the Get in touch form. Her three React widgets (Tabs, TrendSpark, LiveClock) and her scripts (glide sheet, menus, scroll-spy, reveal, ripple) are plain HTML and one inline script (`_PAGE_JS`). Pages: front page (all six views), section pages, topic pages, our pieces, About, the News river and the briefing page are native; the Analyst View, Consensus, Three horizons, a vendor's page, Pricing and Advisory keep their builders' content inside the new chrome (`legacy_page`, `foresight_page`), with the old styles confined to the content (`scope_css`, `legacy_css`) and the v2 design variables pointed at Mariam's tokens.
+
+Kept on purpose: the pricing banner ("All the data we collect and curate…", See plans and pricing), every commercial link of the v2 bar (Pricing, European market map (preview), RFP framework, RFP Builder, Advisory, Submit news, RSS, AI feed), the Sponsored items, the trial and data-access options of the contact form. Kept for other code: the `n-story` / `n-social` classes with `data-src` (the provenance lint in `scripts/market_quality_daily.py`), the `dev-N` anchors, the `mm-tip` / `mm-data` / `mm-trial` targets, the teaser markers, and both EU AI Act Article 50 markers (the meta tags in the head, the visible notice in the footer). Changed from Mariam's build: the page opens on the app's default period (30 days), not 7; "By the numbers" is gone, as in her design; the theme switch is gone (her system has one theme).
+
+### Feature: the CSS build (`deploy/aisocnews-design/`)
+`input.css` is Mariam's `src/styles/global.css` unchanged in value, with `@source` pointed at `market_cf.py` and the page rules her islands used to supply (sparkline draw-in, the map's colours, prose, the `.cf-legacy` remap). `./build.sh` (Tailwind 4.3.4, Node 22 from the Cyberfuturists tree) writes `app/services/market_cf_assets/site.css` (64 KB minified), which the page inlines. Class names must appear whole in `market_cf.py` or Tailwind does not generate them; `tests/test_market_cf.py` checks a sample. The brand and section icons are in `market_cf_assets/` and go in as data URIs, so aisocnews.com needs no nginx change.
+
+### Feature: the switch (`bw_markets.config.design`)
+`market_cf.enabled(market)` is true when the market's config has `"design": "cf"`. Each builder checks it: `build_market_report_v2` (via `_build_cf`), `build_market_report`, `build_market_news_page`, `build_market_briefing_page`, `market_foresight.render`, `market_vendor_page.build_market_vendor_page`, and `market_inquiry._shell` (which draws Pricing, Advisory and their confirmation pages). `market_inquiry.load_market` now also selects `config`, which it did not before. Every other market keeps the v2 look.
+
+### Refactor on the v2 path (`app/services/market_report_html.py`)
+`_front_extras` (featured links, both Top 40 variants, the stored map, tracked voices), `_sorted_section` (a section page's order), `guide_urls` and `rfp_url` (data behind `_guide_link` / `_rfp_link`) now serve both designs, so neither copies the other's queries.
+
+### Incident: scraping Mariam's build overloaded bugfixing for 12 minutes (15:35–15:47)
+Before the decision to port, I ran her snapshot scripts against aisocnews.com to time a scrape-and-rebuild loop: about 70 uncached page builds in a few minutes (54 section pages). Page builds slowed past Postgres's 5-minute `idle_in_transaction_session_timeout`; Postgres closed the connection `market_assessment.assess` holds open across its CPU work ("SSL connection has been closed unexpectedly"), and every later query in that build raised `PendingRollbackError` (`app/database.py` `execute`), about 50 a minute. aisocnews.com served the stale cached page throughout (nginx `use_stale`). It cleared on its own within two minutes of the scraping stopping; no restart (ingest was running). The same idle-in-transaction kills show up in bursts on other days (72 at 9 Nov 13:50, 34 at 7 Nov 22:30), so the bug predates this. Not fixed here: the page build should roll back after a swallowed `OperationalError`, or keep the CPU work outside the open transaction.
+
+### Verification
+Offline renders of market 2 with `design` forced on in memory (no DB write), 13 pages: front page 30 days and Europe 7 days, section moves / hiring / social, topic, piece, About, Analyst View, News river, briefing, Consensus, Three horizons, a vendor page (Artemis Security), Pricing, Advisory. Screenshots at 1440 and 390 px compared with Mariam's build. At 390 px no page scrolls sideways (`scrollWidth` 390 on all 13). axe (WCAG 2 A/AA, contrast excluded as in her tests): front page and section page clean; the Analyst View has one `aria-required-children` on the old map's tablist, which the live page has too. The old design, rendered the same way with the switch off: 1,020,662 bytes, 60 stories, 14 sections, the same commercial links as the live page (1,025,684 bytes, 60, 14). `pytest tests/test_market_cf.py`: 9 passed. `pytest` on the market report, copy, inquiry, subscription, foresight and briefing files: 117 passed, 3 failed, all three stale before this work (`test_schedule_an_inquiry_link_appears_only_when_configured_and_public` expects the old "Schedule an inquiry" label; two `test_market_inquiry.py` form tests call `build_inquiry_page` without `proposal_action`).
+
+### Review before go-live (same day, later)
+Oliver: "review it before we go live decisions: aunoo". The legal owner is Aunoo AI Ltd (16402069), as on cyberfuturists.com: `_v2_about_page` now names it as the data controller and in the imprint (was Oliver Rochford Ltd, 14480528, with the Glossop address; no registered office is given now, since cyberfuturists.com gives none either). `/code-review high` on the working tree: ten findings, two about this work, both fixed. **`market_report_html.cf_design()`** is now the one switch every builder calls (`build_market_report_v2`, `build_market_report`, `build_market_news_page`, `build_market_briefing_page`, `market_foresight.render`, `market_inquiry._shell`, `market_vendor_page`); it tolerates a tree without `market_cf.py` (a partial copy) by keeping the v2 design and logging once, where before the bare import would have failed every consensus, inquiry and vendor page for every market. **`market_vendor_page.py`** builds its grid once for both designs. Two more fixes from my own pass: **`market_cf.new_tab`** no longer opens a link to one of our own sites written in full (https://aisocnews.com/framework) in a new tab (`SITE_HOSTS`, env `MARKET_SITE_HOSTS`); **`market_cf.scope_css`** drops `html[data-theme="dark"]` rules instead of scoping them onto the light page. `/var/tmp/aisocnews_cf_deploy.sh` now aborts without setting the flag if the quiet restart gave up (MainPID unchanged), since the flag on an unrestarted app does nothing. The other eight findings are in other sessions' uncommitted work in this tree (pgvector HNSW post-filter in `similar_articles`, the ingest scrape-error guard, the chart post weekday, the model-load lock on the loop thread, the nova spend reader, the Markdown bundle placeholders) and are reported to Oliver, not changed here. Re-checked after the fixes: `pytest tests/test_market_cf.py` 10 passed (new test: the switch per market and the missing-module fallback); the inquiry and foresight files 26 passed with the same two stale `proposal_action` failures; eight pages re-rendered offline, the About page shows Aunoo AI Ltd and nothing of the old owner, the two framework links carry no `target`, the old-design vendor page carries its grid exactly once.
+
+### Go-live (19:49) and the review fixes (same day, evening)
+Oliver: "go", then "fix the search and the model lock after it goes live", then "fix the other minor issues as well". `restart_when_quiet` never got its three quiet minutes: keyword-group ingest ran back to back from 11:30 to past 20:00 (cycles of 13 to 439 batches with seconds between them), so the first deploy run gave up after an hour without touching anything. **`/var/tmp/aisocnews_cf_deploy2.sh`** restarts at an ingest boundary instead: it waits for the next "Auto-ingest pipeline completed." journal line and restarts within the same second. That is safe because `keyword_monitor.py:1065` writes a keyword's `last_checked` only after its ingest, so the collection that may have begun for the next keyword is repeated on its next run from the old `last_checked` (checked: the keyword collecting at 19:49:28 was not advanced; the monitor resumed 10 s after the restart with group 9). Its first run missed the 19:48 window because `pipefail` reported journalctl's SIGPIPE death as the pipeline's failure; the matched line is now the signal. Live at 19:49:28: flag set (`config.design = "cf"` on market 2), cache cleared, all ten checked pages 200 with the new markers and the AI meta tag, no error in the journal.
+
+The review fixes, applied after go-live from one patch and loaded by two more boundary restarts (19:53, and one for the count cache): **`app/vector_store_pgvector.py`** `similar_articles` and `similar_articles_async` take the same scan strategy as `search_articles` (`_pick_strategy`, `_strategy_sql`, `_nn_scan_sync`, `_probe_iterative_scan_async`) and finish with an exact scan when an index scan comes back short; the readable-row count that picks the strategy is cached for 300 s (`_readable_count_sync/_async`), because that count(*) costs 0.8 s against 0.02 s for the query (pgvector here is 0.8.6, so the strategy is iterative). Measured on 150 random embedded articles: before, 33 short of 5 and 12 with nothing, 0.03 s each; after, none short at 5 or 10, 0.02 s each (the uncached version was 0.9 s each). The `__import__` idiom is gone. **`app/services/scrape_errors.py`** (new) holds the one scraper-error regex; `wiley_source_capture._SCRAPE_ERROR` is an alias of it, and `automated_ingest_service.scrape_article_content` now also re-scrapes a stored `raw_markdown` that is an error message instead of returning it as content. **`app/routes/brand_watcher_routes.py`** (`_run_classification_task_inline`) and **`app/routes/slm_routes.py`** run `load_models` and `score_relevance`/`score_batch` through `asyncio.to_thread`; they ran on the loop thread (the lock in `hybrid_relevance_service` was never shared with the other classifier classes, so the review's "worker thread inside the lock" scenario did not exist, but a 20-60 s model load on the loop did). **`app/tasks/market_monitor.py`** `_refresh_chart` mails only a week `market_chart.week_frozen` (new) confirms is stored, and sets the retry gap only then, so a failed freeze no longer mails last week's chart as this week's. **`app/services/llm_usage_logger.py`**: `SITE_MODEL_PATTERNS = ("nova",)` is the one list; `_enqueue` leaves those rows out of the process spend, `spend_since` derives its default `exclude_like` from it. **`app/services/wiley_publication.py`** `displayed_limits` writes `(source URL)` and `(event ID)`. `tests/test_review_fixes_1110.py` (5 tests) plus the touched suites: 99 passed, 1 skipped.
+
+### Feed ad moved out of the header (same day, 20:05)
+Oliver: the "All the data we collect and curate…" strip "is too big and crowds the top of the page. add it as a small card above sponsored". **`market_cf.feed_card`** (was `feed_banner`) is a small dark card (caption text, the pink See plans and pricing button) at the top of the sidebar, above Sponsored and beside the chart; on phones it follows the chart. The hero is Mariam's again, element for element. Front page only, as the v2 strip was. `tests/test_market_cf.py` checks the card and that the hero carries no price. Loaded by the direct restart at 20:12:38 (below).
+
+### "Loading seems sluggish" (20:10): cache misses and a build burst; a cap on concurrent builds staged
+A cached page answers in 0.03-0.15 s (gzip, 437 KB); a view nobody opened since the last change is a cache miss and takes 8-27 s to build (27 s on localhost during ingest). At 20:02 fourteen distinct front-page builds landed in one minute (mostly Oliver's own clicks plus a few readers), ran concurrently in threads, fought over the GIL, and the event loop lagged 13.97 s, with one build hitting the known `PendingRollbackError` in `market_assessment.assess`. Oliver asked for a restart (20:12:38, direct, not at a boundary; the waiting boundary script was stopped first), the cache was purged, and the fifteen common views were warmed one at a time afterwards. Loaded by a direct restart at 20:16:15 (Oliver: "restart now with the build cap"): **`app/routes/market_monitor_routes.py`** `_REPORT_BUILD_GATE`, a `threading.BoundedSemaphore(REPORT_BUILD_SLOTS)` (env `MARKET_REPORT_BUILD_SLOTS`, default 2) around the report build thread, so a burst queues instead of stalling the loop; a wait over 1 s is logged. Checked right after: four distinct views requested at once, one logged "waited 1.3 s for a build slot", no event-loop lag; all fifteen common views then warm in the cache. Not fixed: the build cost itself, and the open transaction in `assess` (see the 15:35 incident above).
+
+### An AI agent's read of the site (20:20): four "server errors" that were timeouts, and About now builds in 0.4 s
+Oliver pasted an agent's report: the front page, News river, Analyst View, briefing, `/framework`, `feed.json`, `robots.txt` and `llms.txt` read cleanly; the vendor, Analysis-section, piece and About pages "returned server errors". The log says otherwise: the agent's own fetches of those four URLs at 20:17-20:20 got 200, and so did mine (0.1 s, 10 s, 21 s, 28 s). They were cache misses built from cold, because I had purged the whole nginx cache at 20:12 for the feed-card change and restarted at 20:16, so the agent's fetcher timed out. The only real 500s in the window were seven at 20:02:13-20:02:42, all the known `PendingRollbackError` in `market_assessment.assess` during the build burst, before the build cap; none since 20:16. The agent's "7-day view has no Top 40" is wrong (its fetcher reads 100,000 characters and the page is longer); the chart is on both. Two things learned. **Never purge the whole aisocnews cache again:** with `use_stale updating` and `background_update`, a page that was ever fetched answers instantly while nginx refreshes it; a purge makes every page a 10-30 s cold build for whoever comes first, agents included. **`build_market_report_v2`** now renders About and a piece before the assessment runs (they use nothing from it): 0.4 s offline against 17-28 s before (`cf_early` block); loaded by the 20:40 restart, after which a cold About page answered in 0.53 s on the live site. Still true for agents: the news river is 436,000 characters and the Analyst View 224,000, past what most fetchers read; `llms.txt` already points them at `feed.json` and the sections.
+
+### "Loading the investor network…" (20:25): the embed loaded the whole Cyberfuturists app
+Oliver: the investor network takes a long time to load. The box is an iframe from cyberfuturists.com (`/embed/investor-network`), which served the React app's `index.html` and so pulled the whole app bundle (1.2 MB, 355 KB gzipped) to draw one graph, then two data calls (67 KB and 100 KB gzipped) and a 400-tick d3-force layout. Measured with Playwright: 0.37 s on the server's connection; 4.5 s on a 1.6 Mbps / 150 ms / 4× CPU-throttled profile, 2 s of it the bundle. In the Cyberfuturists repo (`/home/orochford/sites/cyberfuturists`, uncommitted): **`web/embed.html`** + **`web/src/embed.tsx`**, a second Vite entry that renders `EmbedInvestorNetwork` alone (`vite.config.ts` `build.rollupOptions.input`), and nginx `location ^~ /embed/ { try_files /embed.html }` in `/etc/nginx/sites-enabled/cyberfuturists.aunoo.ai`. The frame now loads a 67 KB gzipped chunk: 2.5 s on the throttled profile, 0.37 s unthrottled; `/vendors` and `/investors` still serve the app. Built with `vite build --outDir dist-new` and swapped in, so the live `dist/` was never half-written (`dist-old` kept beside it).
+
+### Gartner's name out of the product copy (20:40)
+Oliver: "we cant be seen to use Gartners name… it is different when we say i am a former analyst". So the feed ad reads "Curated weekly by dedicated analysts, from $139 a month" (`market_cf.feed_card`, and the v2 `_feed_strip` in `market_report_html.py`), and the pricing page says the feed is "curated by dedicated analysts" (`market_subscription.build_pricing_page`). Oliver's own bio lines stay (the Advisory page's "I did research at Gartner, named the SOAR category there", and the Cyberfuturists site's "former Gartner research director"). The same two sentences were changed on aisecurity and ctem (`.bak-gartner-20261110` beside each file); those two sites still need a quiet restart, which auto mode refused. bugfixing restarted directly at 20:40:17 (Oliver was waiting on the wording); the 188 "Task cancelled, timeout graceful shutdown exceeded" tracebacks at that second are the old process's in-flight requests, not the new code.
+
+### A way back to the front page (20:50)
+Oliver: "from advisory page there is no simple way back to front page". Off the front page the bar's first item is now a plain "Front page" link (`market_cf.nav_entries(on_front=…)`), in the phone menu too; it was only inside the Views menu, and the site name did not read as a link, so the name now underlines on hover. The front page itself carries no such link. `tests/test_market_cf.py` checks both.
+
+### Pricing proposal reviewed; the alert promise removed (21:00)
+Oliver pasted a pricing proposal (feed $279 per user, extra users $99, Advisory $700 with two 45-minute calls a month, calls $250/$400, a 7-day trial with card checkout). Checked against the code and data: current prices match; `market_subscriptions` is empty and the Cyberfuturists billing table holds only the three vendor-intelligence accounts, so no paying feed subscriber exists; alerts "tailored to the vendors and topics you track" were promised on the pricing page but never built (the code's own note: arranged by hand). Decisions so far: no analyst firm named in copy; calls counted monthly; no alerts at all. So **`market_subscription.py`** (PRODUCTS blurb and the "What you get" list) and **`deploy/public-sites/*/llms.txt`** with their `/var/www` copies no longer mention alerts, on bugfixing, aisecurity and ctem (`.bak-noalerts-20261110` beside the other two sites' files; they still need a quiet restart). bugfixing restarted directly for it. The rest of the proposal is not implemented; the open decisions are in memory (`project_aisocnews_pricing_proposal_2026_11_10`).
+
+### Design rollout to securingainews.com and exposuremanagementnews.com (21:35–22:05)
+Oliver: "we also need to update the two other news sites to the new UI at the same time". The design code went into the aisecurity and ctem trees (`.bak-cfdesign-20261110` beside each changed file): `market_cf.py` and `market_cf_assets/` copied; `market_report_html.py` merged three-way against canonical HEAD (ctem was 24 lines off, aisecurity 223; conflicts resolved to the canonical side); `market_foresight.py`, `market_inquiry.py`, `market_vendor_page.py` and `market_monitor_routes.py` patched. Two things in the design assumed the newest renderer: **`_build_cf`** now reads `eu_ids` / `eu_names` with `.get` (aisecurity's `build_market_report_v2` predates the Europe filter and has no such locals), and **`market_cf.front_page`** falls back to an identity when `_devs_of_vendors` is missing. Each market got its colour: `config.design_tone` is `aisec` on Securing AI (market 1) and `ctem` on both Exposure Management markets (1 Europe, 2 global), read by `market_cf.market_tone` for the bars, the sparkline gradient and the section-nav accent. Rendered offline first with the flag forced (`render_site.py` in the session scratchpad): seven pages per site, no errors. Then `config.design = "cf"` set on the three markets and both services restarted (both were quiet: no users, chat, jobs or ingest). Every checked page answers 200 with the design markers: front, 7-day front, news river, section, consensus, horizons, pricing and advisory on both hosts, and the Europe market on exposuremanagementnews.com. For two or three minutes after the restart nginx served the old pages: `proxy_cache_use_stale updating` hands out the stale copy while one request rebuilds, so a check right after a restart sees the previous design until the first build lands. The caches were not purged.
+
+### Pricing 2026-11 built: feed per user with a 7-day trial, Advisory by the quarter, extra users, calls ledger (21:30–22:10)
+`docs/PRICING_2026_11_SPEC.md` is built and live on the four sites. The checkout and billing live in the Cyberfuturists repo (`/home/orochford/sites/cyberfuturists`, uncommitted); the market sites carry the pricing pages and issue the keys.
+
+**`db/migrations/024_pricing_2026_11.sql`** (applied to the `cyberfuturists` database): `feed_plans` allows plan `seat` and interval `quarter`; the feed rows are $279 / $2,680; Advisory monthly is off sale; twelve rows added (Advisory quarter $2,100; seat month $99, quarter $297, year $950, per feed); `feed_subscriptions.seats` (default 1) and `trial_end`; table `advisory_calls (subscription_id, month, used, note)`.
+
+**`scripts/stripe_setup.py`**: a seat product per feed; a quarter is a three-month interval; a price whose amount changed in `feed_plans` gets a new Stripe price under the same lookup key and the old one is retired, so existing subscribers keep billing on it (`transfer_lookup_key`). The webhook check matches on the path, because the endpoint was created for cyberfuturists.aunoo.ai. Applied at 21:47: fifteen prices created (per feed: feed month and year, Advisory quarter, seat month, quarter and year); the three $139 and three $1,334 feed prices retired; the $700 Advisory monthly prices left active but off sale.
+
+**`api/billing.py`**: `PERIOD` has `quarter`; `SEATS_INCLUDED` (feed 1, Advisory 2), `MAX_EXTRA_SEATS` 20, `TRIAL_DAYS` (feed 7), `ADVISORY_CALLS_A_MONTH` 2. Checkout takes `seats` and adds the extra-user price as a second line item with `adjustable_quantity`, only when the count is above zero (Stripe refuses a line at quantity 0; the first test found it). It sets `trial_period_days` on the feed and `payment_method_collection = "always"` on every plan, and records `seats` and the summed amount on the row. After checkout, `_seats_after_checkout` reads the quantity the buyer settled on from the Stripe Subscription; `_sync_subscription` does the same on every `customer.subscription.updated`. Both go through `_seats_from_stripe` (the feed's seat price ids) and `_apply_seats`, which calls the feed site's `set_seats`, mails new keys and tells staff about revocations. `provision` passes `seats`. The welcome mail lists one access link and MCP key per extra user; for Advisory it names the two 45-minute calls and the booking link from `CF_ADVISORY_BOOKING_URL` when set, else "we will email you within one working day". No alerts anywhere.
+
+Calls ledger: `_calls_summary` grants 2 a month and carries last month's unused ones once; `POST /api/admin/subscriptions/{id}/calls` logs a call (`delta: -1` takes one back); the admin list carries `calls` for each active Advisory row. The hand grant accepts `advisory` and `seats`.
+
+**`web/src/pages/Feeds.tsx`**: plan cards for the MCP feed (one user, five lines on what is in it, "Start 7-day free trial") and Advisory (two users, two 45-minute calls a month, carry-over); an extra-users field priced per interval; Advisory shown by the quarter when the toggle says monthly; `?feed=<slug>&plan=&interval=` preselects a feed's plan and opens its form, which is how the market sites link in; the footer offers invoices for annual plans and company licences, from Aunoo AI Ltd. **`SubscriptionsTab.tsx`**: users, trial end, calls this month and a "Log a call" button. Built (`tsc` clean, `vite build`), `web/dist` swapped (`web/dist-old` is the previous build), the API restarted at 21:50 and 22:03.
+
+On the market sites (bugfixing canonical, copied to aisecurity and ctem with `.bak-pricing-20261110` / `.bak-seats-20261110` beside each file): **`market_subscription.py`** has the new `PRODUCTS`, `OFFERS`, `CF_SHOP`, `feed_slug()` (env `CF_FEED_SLUG`, set on the three sites: aisocnews, aisecwire, ctem) and `checkout_href()`. `build_pricing_page` is rewritten: two plan cards whose buttons open the Cyberfuturists checkout for that site's feed, the single calls from `market_inquiry.OPTIONS`, the questions, a "Company licence or invoice" form, and the card at the foot. That card no longer sells Aunoo for Agents: Oliver (22:30) "remove this and link to our other estates instead", so `_sites_card` lists the other two market sites from `SISTER_SITES` (AI SOC News, Securing AI News, Exposure Management News, keyed by feed slug; the site itself is left out by `feed_slug()`), each with a line on what it covers and a button. Rendered offline on the three sites: each links to the other two and nowhere to agentic.aunoo.ai. Oliver next (22:40): "why do not have the cards for the two ad hoc inquiries?" The single calls had been a text block with one "Book a call" button under the plan cards. They are now two cards in the same grid, "30-minute call" $250 and "60-minute call" $400, each with its own button to the Advisory page's booking form with the length preselected: `inquiry?minutes=30#call`. For that, **`market_inquiry.build_inquiry_page`** takes `minutes` and **`market_inquiry_routes.inquiry_form`** reads `?minutes=30|60` (anything else is ignored). The same edits went to aisecurity and ctem (their copies of the three files matched canonical). Rendered offline on the three sites: four cards (MCP feed, Advisory, 30-minute call, 60-minute call) with both call links.
+
+**`market_feed_provision.py`**: `activate` takes `seats` and issues one `market_subscriptions` row per extra user, tagged `cf:<ref>#<n>` (the primary stays `cf:<ref>`). New `set_seats` adds rows with keys or cancels the ones past the count; a seat dropped earlier comes back on its own row with fresh keys. `reissue` and `set_status` cover every seat. aisecurity's copy was merged three-way, since it has no vendor-intelligence (`mkintel`) code.
+
+**`market_inquiry.OPTIONS`** are $250 and $400. `scripts/stripe_inquiry_prices.py` created the two one-off prices (lookup keys `mkt-inquiry-30-250`, `mkt-inquiry-60-400`) and `STRIPE_PRICE_INQUIRY_30/60` point at them on the three sites. `deploy/public-sites/*/llms.txt` and the `/var/www` copies carry the new prices. `tests/test_market_cf.py` expects "$279 a month" in the feed card.
+
+**Verified.** Four Checkout sessions created through the live API, inspected in Stripe, then expired and their rows deleted: feed month with no extra user (one line, $279); feed year with two extra users ($2,680 + 2 × $950); Advisory quarter ($2,100, three-month interval); Advisory year with three extra users ($7,200 + 3 × $950). A feed checkout shows $0 due today, which is the trial. Seats end to end on the Exposure Management feed with the mail function stubbed to print: a hand-granted three-user subscription provisioned three keys (one mail listing all three); `set_seats` 2 revoked the third; `set_seats` 4 revived seat 3 and added seat 4 (one mail with the two new keys); cancellation ended all four rows; test rows deleted on both sides afterwards. Pricing and Advisory pages rendered offline on the three sites: each links to `cyberfuturists.com/feeds?feed=<its slug>&plan=…` and shows $279, $2,680, $2,100, $7,200, $99, $950, $250 and $400; the only matches for "Gartner" and "60 minute" are Oliver's bio line and the 60-minute single call. `pytest tests/test_market_cf.py` 11 passed, `tests/test_market_feed_provision.py` 11 passed, `tests/test_market_subscription.py tests/test_market_inquiry.py` 31 passed and 2 failed; the two failures (`build_inquiry_page` needs `proposal_action`) predate this work, from commit e5b8075c.
+
+**One figure left behind.** After the 22:04 restart the aisocnews.com front page still said "starts at $139 a month" in the footer's contact text: `market_cf.py` and `market_report_html.py` carried the figure as a literal, and the v2 strip on aisecurity and ctem too. All three sites now say $279; `market_subscription.PLANS` (the retired on-site checkout) says 27900 cents so the legacy form page agrees; `tests/test_market_subscription.py` expects "$279/mo". aisecurity and ctem restarted again for it at 22:06, bugfixing at 22:08 at an ingest boundary. The three front pages then show $279 and no $139, with no traceback in the journals.
+
+**"front page link doesnt work" (22:45).** On the Pricing and Advisory pages every link in the bar was a query string relative to the current path (`?days=30&view=v2`), as on the front page; served under `/api/market-monitor/markets/N/subscribe` that reloads the pricing page. So "Front page", the brand name, the Views and the feed links all went nowhere on those two pages, on all three sites. **`market_cf.ctx_from_front`** now records the front page's path as `ctx["base"]` ("/" on the public hosts, the report route on the app host) and **`legacy_page`** runs the chrome through `rebase_links`, which prefixes `href="?…"` with it and puts `feed.xml` / `feed.json` beside it. Pages served at the front page's own path are untouched. `tests/test_market_cf.py` has a test for it (12 pass); the offline Pricing and Advisory renders have no relative `?` link left and "Front page" points at `/?days=30&view=v2`.
+
+**Every link in the design carried a double-escaped ampersand (since go-live).** Found while checking the fix above: the rendered pages had `href="?days=30&amp;amp;view=v2&amp;amp;section=moves"`. `market_report_html._relink` returns HTML-escaped text, and `market_cf` escaped every href once more when rendering it, so the browser sent `?days=30&amp;view=v2&amp;section=moves` and the server saw a parameter named `amp;section`: every section, view, period, vendor, piece and briefing link in the bar, the panels and the footer landed on the front page instead. The offline front page had 167 such links; the live aisocnews.com front page had them too. **`market_cf._q`** builds the 21 front-page links with one unescape, and **`_attr`** (used by every `href="{…}"` in the module) escapes exactly once whatever it is given, so links from `_piece_href` and the vendor link are covered as well. Rendered offline afterwards: front, news river, Analyst View and Pricing have no `&amp;amp;` left and the vendor link reads `?days=30&amp;view=v2&amp;vendor=147`. That first version used `html.unescape`, which reads `&section=` as `§ion=` (`&sect` is a legacy entity without its semicolon), so from the 22:50 restart the "All N" section links on the three sites read `?days=30&view=v2§ion=moves`; `_q` and `_attr` now collapse only `&amp;`, a regression test covers `&section=`, `&copy=` and `&reg=` (13 tests pass), and the three sites restarted again at 22:59 (aisecurity, ctem) and 23:02 (bugfixing). Clicked live afterwards on each site: the front page's "All N" link reads `?days=30&view=v2&section=moves` and answers 200 with the section page; no `§` or `&amp;amp;` anywhere.
+
+**RFP Builder gets a beta pill (22:55).** Oliver: "rfp builder needs a beta badge". The bar entry carries `badge: "beta"` and `_nav_link` renders a small orange pill after the label, in the bar and the phone menu; `deploy/aisocnews-design/build.sh` rebuilt `site.css` for the pill's classes. Copied to aisecurity and ctem with `market_cf.py`.
+
+**Exposure Management has no Stripe key.** While checking the call cards: `STRIPE_SECRET_KEY` (and `STRIPE_WEBHOOK_SECRET`) are empty in ctem's `.env`, so `market_inquiry.is_configured()` is false and the Advisory page on exposuremanagementnews.com has never shown the paid booking form; its new call cards link to a page without it. Securing AI and bugfixing have the key. Auto mode refused to copy the value between env files (credential rule), so this is Oliver's step: set `STRIPE_SECRET_KEY` on ctem and restart. The inquiry webhook is a backup only (`/inquiry/done` completes a paid call from the session id), but neither securingainews.com nor exposuremanagementnews.com has an inquiry webhook endpoint registered in Stripe; only aisocnews.com has.
+
+**Restarts.** The sister-sites card: 22:2x on the two sites, 22:28 on bugfixing. The call cards: 22:33 on aisecurity and ctem (quiet), 22:32 on bugfixing (ingest boundary). The link fixes and the beta pill: 22:51 on aisecurity and ctem (quiet), 22:50 on bugfixing (ingest boundary). Checked live afterwards on the three sites: the Pricing page's "Front page" link is `/?days=30&view=v2`, the beta pill is in the bar, no `&amp;amp;` on the pricing or front pages, and a section link as the browser now sends it answers 200 with the section page. `CF_ADVISORY_BOOKING_URL` in `api/.env` plus an API restart once Oliver has made the 45-minute booking page. The admin grant form in the web app still offers feed and vendor intelligence only (the API takes Advisory and a seat count). The $700 Advisory monthly Stripe prices are off sale but not archived.
+
+### Propagation
+Live on aisocnews.com since 10 Nov 19:49 (bugfixing, market 2 only; the other markets keep the v2 look). bugfixing restarted five times tonight (19:49 and 19:53 at ingest boundaries; 20:12, 20:16, 20:40 and 20:45 directly at Oliver's request) and runs everything in this entry; the last restart came up with no error in the journal. Code is in the bugfixing tree (canonical) and not committed yet: `app/services/market_cf.py`, `market_cf_assets/`, `scrape_errors.py`, `deploy/aisocnews-design/`, `tests/test_market_cf.py` and `tests/test_review_fixes_1110.py` are new and untracked, the rest are edits to tracked files. The Cyberfuturists repo (`/home/orochford/sites/cyberfuturists`) has the embed entry uncommitted (`web/embed.html`, `web/src/embed.tsx`, `web/vite.config.ts`; `web/dist-old/` is the previous build, deletable) and its nginx file carries the `/embed/` location. aisecurity and ctem run the design (Securing AI market 1; Exposure Management markets 1 and 2) and the pricing changes since their restarts at 21:53 and 22:04 (both quiet at the time); the design is in their trees as straight copies and merges, uncommitted like everything else. bugfixing restarted at ingest boundaries at 22:04 (pricing code) and 22:08 (footer price text) through `/var/tmp/bugfixing_boundary_restart_retry.sh`; aisocnews.com shows the new pricing page, Advisory page and footer text. Undo the pricing on the market sites: the `.bak-pricing-20261110` and `.bak-seats-20261110` files; on Cyberfuturists: `web/dist-old`, `api/billing.py.bak-pricing-20261110`, and the retired Stripe prices can be re-activated by id in the dashboard. Undo the design: `UPDATE bw_markets SET config = config - 'design' WHERE id = 2` and clear `/var/cache/nginx/aisocnews`. The review fixes are loaded on bugfixing only; aisecurity and ctem have none of this (the design is per market and off there; the search, scraper and model-load fixes would need the patch-and-verify route). Mariam's Astro project is kept at `/home/orochford/sites/aisocnews` (git, her code as the first commit) as the design reference; its scrapers and `scripts/refresh.sh` are not used and nothing schedules them.
+
+### Lessons
+Never scrape the live aisocnews.com page in bulk: each distinct query string is an uncached 3–30 s build, and ~70 of them took the site's page builds down. A design that only needs class names from Python can be compiled by Tailwind scanning the `.py` file (`@source`), so the system's tokens stay the one source of truth.
+A Checkout Session's API response does not echo `subscription_data`, so a trial is checked by `amount_total == 0` on the session, not by looking for the trial field. Stripe rejects a line item at quantity 0 even with `adjustable_quantity.minimum = 0`; add the item only when the quantity is positive. After a restart, nginx on the three market sites serves the old page for two or three minutes (`proxy_cache_use_stale updating`); check again before concluding a flag or a copy change did not load. A price shown in copy belongs in one place: the $139 survived the pricing change because it sat as a literal in three renderers.
+`market_report_html._relink` and `_piece_href` return HTML-escaped strings; anything in `market_cf` that puts them in an attribute must go through `_attr` (escape once, whatever came in), never a bare `esc()`. Check a rendered page for `amp;amp;` before any go-live.
 
 ## 2026-11-10 — Vendor MCP accounts (MKIntelUser): one market, own brand, capped competitors, no web app
 

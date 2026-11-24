@@ -1,0 +1,23 @@
+# EGM Stage 9: Codebase Details (fifth cut)
+
+Reviewer: `egm:egm-codebase-details`, isolated; every reference in §4, §5 and Appendix C checked against the wileytest tree. Date: 9 Nov 2026, 17:50. Verdict: not implementation-ready as cut; every item has a one-line or one-paragraph correction that reuses an existing function.
+
+## Blocker
+- **B1. Appendix C crashes after the first judge:** `spend_since` takes a datetime or ISO text, not a float. Use `datetime.now(timezone.utc)`.
+- **B2. `bad()` cannot see the window judge's failures** (flat dict; `failed_batches`, `missing_verdicts`, `apply_failed` at the top level; `_call_agent` returns `{}` on a model failure, so a failed batch surfaces as `missing_verdicts`). Reuse the job's rule: `_stage_failed(out) or bool(stage_limits(out))` (`wiley_event_extraction.py:3163–3198`; wrapped as `judge_result_failed`), and print `stage_limits(out)`.
+
+## Major
+- M1. Step 6.4 does half of the build's pre-assessment step; reuse `_decide_open_pairs(cadence, period_label)` (decider, then the Opus link judge when any pair merged; otherwise carried countering links are silently lost and no gate catches it).
+- M2. Step 6.3's stale map call is unspecified: `items = _load_inputs("quarterly", "Q4 2026")["items"]`; `actx = await _assessment_context(db, "quarterly", "Q4 2026", items)` (read-only); print `actx["stale"]` and `actx["freshness_checked"]` (False means the evidence could not be read, not that nothing is stale).
+- M3. Step 7.2's topic unlock is the wrong method: `toggle_topic_summary_lock(assessment_id=, path=, locked=False)` (`database_query_facade.py:10215`), not `patch_topic_summary_field` (which rewrites the field). Assessment ids from `_load_inputs(...)["items"]`, each `a["id"]`.
+- M4. Step 7.6's per-finding override does not exist: `override_reviewer` is one boolean on `approve_release(cadence, period_label, approved_by, *, publication_hash=None, manifest_hash=None, override_reviewer=False)` that approves over all open `error` findings at once and records them in `approved_over_reviewer_errors`.
+- M5. The §4 link-judge row understates what reaches Opus: every *counters* answer with 0.3 ≤ p < 0.6 is sent as a `missed_counter_check` (`_MISSED_COUNTER_MIN`), reversals are judged in a second Opus round in the same call, and only undecided or changed-text links go. Print `proposed`, `missed_counter_checks`, `judged`, `reversals_judged` in 4.1.
+- M6. Step 3: three intents, so 87 Bright Data queries planned; the bound is `WILEY_EVIDENCE_BRIGHTDATA_CALLS` (default 60); raise to 90 if all three intents should reach Bright Data.
+- M7. Step 2: extraction batches are 8 articles (`_BATCH_SIZE`), not 18 (430 batches, concurrency 4); and `_estimate` counts every window article above the alignment floor without subtracting checkpoints, so 3,434 is the current window corpus and $4.54 an upper bound.
+- M8. The controller can rebuild a protocol (none, `stale_prompt`, or a failed check), after which the scope gate demands extraction again; in-build `_refresh_after_controller` re-runs extraction for those topics before rewriting coverage. Never `--stages extraction --force`: `run_evidence_job` resets every later stage to pending when a stage runs.
+
+## Nit
+The window result has no batch key (`events`, `skipped_unchanged`, `retried_rows`, `failed_batches`, `missing_verdicts`, `applied`, `proposed_only`); `BudgetWatch` interval defaults to 60 s (the assess script uses 30), `over_cap` is strict, and a trip SIGTERMs the process so `finally` does not run (the advisory lock drops with the session); `BudgetWatch(cap, spend_fn, *, since=None, interval_s=60, on_cap=None, kill=True)`, `.start()` returns self; `period_lock` is a context manager yielding a bool; `STATE_WORDS` at 58–60, `WHY_WORDS` 63–64; `judge_event_links_for_topic` runs to about 4988; 6.4 is made without the period lock, as the build does.
+
+## Verified correct
+Resume semantics, `_stage_extraction`, `ev_010`; `_LINK_MIN`, `_LINK_JUDGE_BATCH`, the three agents on Opus 5 with 8,000/6,000 tokens; `_JUDGE_BATCH_RECORDS = 20`; window judge batch 15, concurrency 5, deck-included rows only, skip rule; `_coverage_stage_gate`, `_protocol_ledger_gate`; `_prepare_assessments`, `ASSESS_MAX_PASSES = 3`, `WILEY_ASSESS_IN_BUILD` from `os.environ`; `_stale_map`; `_refresh_after_controller`; `bundle_state_from`; `frozen_stale_problems` does not fire on `missing`; `topic_version` legacy for a topic with no record; `clear_release_approval`; `reviewed_hash`; the download routes and `X-Publication-Hash`; `generate_bundle` signature; `toggle_brief_lock`; `DEFAULT_BUDGET` 8/4/1; `WILEY_PRECEDENCE_APPLY`; `RATES`; assess-script exit codes; the restart script; every Appendix A file exists.

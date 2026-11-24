@@ -1,9 +1,11 @@
 # The model that writes your reports is changing, and two report failures are fixed on the way
 _2026-10-09 · Daily briefings, topic reports, Auspex, and every model picker · bugfixing only, not yet serving_
 
-**Status note.** Live on the bugfixing site only, since 22:19 on 9 October. No customer site
-has it; wiley and wileytest wait until bugfixing has run a day of real briefings and chats on
-the new model. Do not send the release notes until the "Propagation" section of
+**Status note.** Live on the bugfixing site only, since 22:19 on 9 October. The first 22 real
+calls (the emerging-topics run) went to Sonnet 5.5 and all succeeded; one of them wrote more
+than the old output limit allowed, so the raise paid for itself on the first night. No customer
+site has it; wiley and wileytest wait until bugfixing has run a day of real briefings and chats
+on the new model. Do not send the release notes until the "Propagation" section of
 `docs/changes.md` for this date lists the customer sites.
 
 ## What shipped

@@ -66,6 +66,13 @@ Each pattern states: the **problem** it solves, the **mechanism** (with diagram 
   - 7.4 Reasoning-Model Call Hygiene
   - 7.5 Global Concurrency Gate
   - 7.6 Robust JSON-from-LLM Extraction
+  - 7.7 Flag and Escalate (cheap pass, a judge marks the broken parts, the expensive pass redoes only those)
+- [Part 8 — Agent-built reports with code as the gate](#part-8--agent-built-reports-with-code-as-the-gate)
+  - 8.1 Agents Draft, Code Checks, Blind Agents Review, Fix Until Clean
+  - 8.2 Declared Fields Map to Dispositions (no model verdict decides)
+  - 8.3 Review of Record Adapter (a reviewer's verdicts become approval rows; a person confirms)
+  - 8.4 Reconciled Reader Budget (the limit follows what the reader will see)
+  - 8.5 Semantic-Unit Export Pagination (never split a sentence; labels never leak)
 - [Appendix A — Threshold & parameter reference](#appendix-a--threshold--parameter-reference)
 - [Appendix B — Model inventory](#appendix-b--model-inventory)
 
@@ -1102,7 +1109,161 @@ stateDiagram-v2
 
 **Spec-reuse notes.** Never write a new inline JSON-extraction regex — `enrichment_service.py:428` has a `re.search(r'\{[^}]+\}')` that breaks on nested objects (surviving only because its payload is flat), and `keyword_suggestion_service.py:303` has a greedy `re.search(r'\{[\s\S]*\}')` variant. Specs should say "parse via `extract_json_response`" and, when JSON mode matters, note it's only set on OpenAI-family targets.
 
+## 7.7 Flag and Escalate
+
+Added 20 November 2026. Not built here yet; the idea comes from a post by John Friedman (x.com/johngfriedman,
+20 Nov 2026), who uses it for document parsing.
+
+**Problem.** An expensive model run over a whole set of records costs the full price even when most of the records
+were already fine. The Wiley Q4 build's link judge, for example, rewrote about 60 rows per topic in one pass.
+
+**Mechanism.**
+1. A cheap step processes everything (a cheap parser, a small model, or plain code).
+2. A judge model (Jev or similar) reads the cheap output and returns which parts look wrong. It only picks parts;
+   it does not write or approve anything.
+3. Only the flagged parts go to the expensive step.
+4. Each part is small, so the expensive model is asked to return the whole part corrected rather than a patch to a
+   long document. That is easier for it to get right, and it cuts input tokens, because the source (a PDF page, an
+   image) is cut down to the flagged part too.
+
+**Spec-reuse notes.**
+- The judge only routes work, which keeps the pattern within the Part 8 rule: models may find problems, code decides.
+  Accepting the expensive step's output without a check would break that rule. Check each fix in code against the
+  source: character or word counts, table cell counts, figures and names that must appear in the stored text.
+- Parts the judge passes are never looked at again, so the result is only as good as the judge's misses. Measure them
+  before relying on it: run the expensive step on a random sample of passed parts and count how many come back
+  different. Record that miss rate next to the judge's threshold.
+- Cut the input on boundaries the cheap step already knows (pages, sections, table blocks), so a flagged part can be
+  swapped back in without re-joining text by hand.
+
 ---
+
+
+---
+
+# Part 8 — Agent-built reports with code as the gate
+
+Added 30 October 2026 from the Open Science Q4 repair (wileytest; `docs/TOPIC_REPORT_AGENT_STAGES_SPEC.md`,
+`docs/TOPIC_REPORT_FROZEN_BATCH_TEST_SPEC.md` section 11). The rule behind every pattern here: a model may find
+problems and draft text; code decides whether a thing is acceptable; a person confirms. No model verdict approves
+anything.
+
+## 8.1 Agents Draft, Code Checks, Blind Agents Review, Fix Until Clean
+
+**Problem.** A single large structured-output call writes a whole report; one over-long field or one unsupported
+sentence fails the whole call, and the only remedy is another paid call (the native writer refused an agent plan on
+29 Oct 2026 after one Opus call because six fields were over their word caps).
+
+**Mechanism.** Headless agent jobs (`claude -p` on Bedrock) draft units from the full source text into files in a job
+folder. Code checks every quote (exact substring of the stored source), every identity, every limit and every
+citation datapoint, and the whole-document word count. Separate reviewer agents read the units blind, in a stripped
+copy of the job folder with uniform anonymised unit ids, and return findings with exact quotes. Fix agents correct
+the drafts. The loop runs until no finding survives, then code installs the result into the record. Cost per round is
+cents, and a failure costs one small agent run, not the whole report.
+
+**Key parameters.** Rounds max (plan 3, section 2, extendable under the same rule); per-agent cap in USD; review
+batch size 15 units; writer model and reviewer model recorded per receipt.
+
+**Where.** `app/services/topic_report_agent_stages.py` (`assemble_plan`, `check_section`, `export_units`,
+`install_plan`, `install_section`); `scripts/topic_report_agent_job.py` (`plan_job`, `section_job`,
+`blind_review_round`, `fix_round`); prompts in `app/services/topic_report_agent_prompts/`.
+
+**Gotchas.** The page button that ran the old one-call writer stayed visible after the agent path shipped and burned
+a paid call; disable or relabel replaced paths before handing a step to the owner. A record created from a root shell
+is root-owned and the web service cannot lock it; give it to the service user after every command-line step.
+
+## 8.2 Declared Fields Map to Dispositions
+
+**Problem.** A drafting model writes "the scenario continues" while its own text says the sources do not test it.
+
+**Mechanism.** Every unit declares a `proposition`, an `evidence_relation` (supports, challenges, mixed, context_only,
+untested), its `unknowns`, and per quote a `bearing` and `event_date`. A fixed mapping turns the relation into the
+allowed dispositions (untested and context_only give unresolved only; supports gives continues or strengthened;
+challenges gives weakened or superseded; mixed needs at least one supporting and one challenging quote). Code refuses
+any unit whose disposition does not follow from its declaration. Partial support must be stated in words.
+
+**Where.** `topic_report_agent_stages.py` (`declared_fields`, `plan_rules`, `event_date_rule`, `TIMING_UNKNOWN`);
+METHOD.md rules 15 to 18.
+
+**Gotcha.** A date in a finding's text is often the reporting date; the rule never treats it as the event date.
+
+## 8.3 Review of Record Adapter
+
+**Problem.** The approval page wants one meaning decision per rendered unit (212 for a section), with a quoted
+passage each. Filling that by hand is not a review, it is typing; a model filling it would be a model approving.
+
+**Mechanism.** Code builds the rows from what the record already holds: fresh prose maps to the writing groups a
+blind reviewer read with no finding kept, with an exact passage from the plan's evidence rows for every cited source;
+current-quarter assessments map to the plan review of record, keeping supported / qualified / unresolved and the
+declared unknowns; historical text maps to the pinned Q3 original; tracker facts to their pinned record fields;
+proposed actions to the profile line or Q3 item the plan named. Any unit that cannot be mapped, any changed hash,
+missing coverage or kept finding blocks the submission. The reviewer's kind (person or AI) is recorded in words and
+never shown as a human signature; the owner's confirmation on the page or by named command is the human step.
+
+**Where.** `approval_rows` / `review_rows` (plan) and `section_review_rows` (section) in
+`topic_report_agent_stages.py`; runner stages `--close-with-review`, `approve`, `approve-section`.
+
+## 8.4 Reconciled Reader Budget
+
+**Problem.** The calibrated reader limit reserved a fixed number of words per Q3 item; reviewed assessments that are
+longer than that ate the writer's allowance until nothing readable fit, and the install refused the plan.
+
+**Mechanism.** The limit is rebuilt from what the reader will see: the retained composition as rendered plus the
+narrative allowance, counted with the same renderer and method, references excluded. Per-field maxima become advisory
+targets (a field over its cap is a note, not an error); the readability minimum per finding stays; the whole document
+is counted against the reconciled limit by `candidate_checks`, the one word authority. Both the calibrated and the
+reconciled figures are recorded. Open Science Q4: 8,281 + 3,413 = 11,694 words against a calibrated 10,513.
+
+**Where.** `topic_report_engine.reader_budget` (`budget_reconciliation`), `topic_report_engine_plan.writer_limits`
+(`per_field_limits_advisory`), `topic_report_agent_stages.check_section` (`advisory_word_notes`).
+
+## 8.5 Semantic-Unit Export Pagination
+
+**Problem.** The deck pager took the longest word span that fit a slide. It preserved every character and no
+meaning: sentences cut mid-way, two-word continuation slides, headings describing the previous section, and stored
+item fields printed as "type: h1 / body: …" (all 103 slides inspected by the owner's reader, 29 Oct 2026).
+
+**Mechanism.** A paragraph is the unit. It moves whole to a fresh slide when it would not fit the rest of the current
+one, carrying a heading left above it; it is split only when taller than a slide on its own, and then only at a
+sentence end plus its following whitespace (still an existing boundary, so the lossless span checks hold); a split
+never leaves fewer than two lines on the next slide; a single sentence taller than a slide falls back to word
+boundaries. Stored items are printed as cards (title line, body, one labelled metadata line), never key by key.
+Headings that name a comparison baseline take the date from the record ("since the forecast of 21 September 2026"),
+not the period label. Word carries the same horizon views as the deck and the HTML, as tables built from the pinned
+titles.
+
+**Where.** `topic_report_pptx._reader_pptx_pages`, `topic_report_engine._content_text`, `_forecast_date_label`,
+`topic_report_docx._reader_horizon_maps`, `_reader_card_runs`.
+
+**Composed cards (30 Oct 2026).** Stored items with internal labels (the delivered executive cards: forecast, minority
+view, primary signal, decision fork, action windows; wild cards: trajectory, mechanism, endpoint) are parsed into
+labelled parts and composed on their own slides in reading order, each part one unsplit fragment with its label in
+bold. Sentence boundaries alone cannot keep a label with its content, because the label is just another line.
+`topic_report_pptx._reader_card_segments`, `_reader_card_pages`.
+
+**Composed units (30 Oct 2026).** Beyond the cards, every unit of the report (a finding, a tracked scenario, a Q3
+register entry) is composed on its own slides from rows of columns of parts: heading; analysis beside what changed
+and limits; the action band. A part is never split; a row moves whole; a too-tall row is laid out column by column,
+then part by part; a part taller than a slide returns the group to the ordinary pager. A slide never carries two
+subjects, so the running header is always right. `topic_report_pptx._reader_group_rows`, `_compose_rows`.
+
+**Renderer labels (30 Oct 2026).** A reader can see a paragraph's position but not its role: the monitoring trigger under
+"Implication for Wiley" read as a second implication. When the document is frozen (publication.json pins the blocks), the
+label cannot come from the engine without a new record, so the renderer adds a derived heading block before the paragraph
+and marks it as its own (`renderer_label: true`, an id suffix of its own, no content hash). The paragraph is never rewritten,
+and every check of the deck against the shared text can set the label aside by its marker. The rule: name a role the
+layout leaves implicit, and keep anything the renderer adds distinguishable from what the author wrote.
+
+**Proven and attested checks (30 Oct 2026).** A release checklist mixed two kinds of box: facts the app could prove
+from its own files and receipts (the cached copy equals the rebuilt one, every block is on a slide, every link is in
+every file) and judgments only a reader can make (nothing looks wrong, the three files say the same thing). Asking a
+person to tick the first kind invites a tick without a look, and an AI operating the account ticked them for him. The
+repair: code proves what it can and shows its evidence, the server recomputes those checks on submission and refuses
+when one fails whatever the page sent, and the person is asked only the two questions code cannot answer. The rule:
+never ask a human to attest a fact the system can check; never let code tick a box that needs a reader's eyes.
+
+**Gotcha.** The record's document view is frozen in `publication.json` once the section review is submitted, so a
+composition fix reaches an existing record only through a new continuation; layout fixes reach it on rebuild.
 
 # Appendix A — Threshold & parameter reference
 

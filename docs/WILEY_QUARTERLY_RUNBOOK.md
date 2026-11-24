@@ -217,6 +217,71 @@ cache. After re-running stages by hand, call `invalidate_render_cache("quarterly
 2026")` from `app/services/wiley_delivery_service.py` (or re-run the full bundle, which
 rebuilds it) before anyone downloads.
 
+### 4a. Regenerating a reviewed bundle (the workflow since 17 Oct 2026)
+
+The Q4 2026 bundle on wileytest is reviewed and every narrative key is locked: the five bundle
+keys (`strategic_overview`, `cross_cutting_themes`, `executive_decision_framework`,
+`exec_summary`, `expert_commentary`) and the three topic keys (`topic_briefing`,
+`strategic_recommendations`, `next_steps`) on all six topics. What you do next depends on what
+changed.
+
+**Nothing changed, you want the files again.** Deliverables panel, cadence `quarterly`,
+"updates only" on, generate. With everything locked the build skips the planner and the writers
+(log line "bundle fully locked: planner and writers skipped, re-export only") and only the
+reviewer and the render run; on 17 Oct this took 95 seconds. Download the deck, the HTML and
+the docx from the same panel (`/api/forecast/deliverables/bundle.pptx`, `.html`, `.docx`).
+The three files are built from the same stored text, so they agree by construction.
+
+**A sentence needs a different wording.** Edit it in the Quarterly Brief Editor. The edit is
+recorded with your name in the edit history and the key stays locked, so a rebuild keeps it.
+Then generate as above. The narrative review does not run on a fully locked bundle, so an
+edit that introduces a date, a figure or a count the records do not support is not caught;
+keep hand edits to wording.
+
+**An evidence record changed** (an event re-dated, moved to historical, merged, re-linked, or
+its subject corrected). The narrative was written against the old record, so it has to be
+reviewed again:
+
+1. Make the record change in the Events editor or in SQL, and put the reason in `edited_by`
+   starting with "hand": the window and precedence judges skip rows marked that way.
+2. Unlock the bundle keys and the topic keys (editor lock toggles, or set `locked_keys` and
+   `summary_locked_keys` to `[]`).
+3. Run the narrative review: `review_and_repair("quarterly", "Q4 2026", max_rounds=2)` from
+   `app.services.wiley_narrative_review`. It rebuilds the ledger from the records, runs the
+   deterministic checks and the judge, and repairs only the sentences a record contradicts.
+   Read its findings. A repair that reads worse than the original is undone by hand from the
+   last sent file.
+4. Lock the keys again, then generate.
+5. Before sending, diff the deck text against the last sent deck (every slide's text boxes
+   and notes) and confirm only the slides you expected changed. The round scripts do this;
+   it is what caught the planner rewrite on 17 Oct.
+
+**A section should be rewritten by the model** (new evidence changed the story, not just a
+record). Unlock only that key, generate, and the planner reruns that writer; the in-pipeline
+narrative review then checks and repairs the fresh text before the reviewer sees it. Read the
+result, then lock it. Expect the planner to be non-deterministic about which other stages it
+reruns; anything still locked is restored.
+
+**A new quarter.** Sections 1 to 4 above. Nothing from this section applies until the new
+bundle exists and has been reviewed once.
+
+**Sending.** The approval stamp in the Quarterly Brief Editor must be renewed after any
+change; a rebuild clears it. Sending to the customer's recipients goes through the
+Deliverables panel's deliver action, and only on the user's say-so. For a review copy, email
+the three files by hand. Check first that the served deck (`/tmp/wiley_bundle_render_cache_
+wileytest/quarterly_q4_2026_u.pptx`) is the file you inspected.
+
+**After a code change on the site.** Restart only when quiet
+(`scripts/restart_when_quiet.sh --check wileytest`, then without `--check`); an interrupted
+ingest is never retried. The auto-run that fires on a wileytest restart does not touch a
+locked bundle.
+
+**Reference implementation.** The hand-run sequence (unlock, review, lock, build, checks,
+send) is `round16_final.py` in the 17 Oct session scratchpad
+(`/tmp/claude-0/-home-orochford-tenants-bugfixing-aunoo-ai/0baf2df9-7ef2-4a93-a53e-d47becb1ae5c/scratchpad/`,
+modes `R16_BUILD_ONLY=1` and `R16_SEND=1`). It is not in the repo; a repo script that does the
+same is the obvious next step.
+
 ### 5. Topic report deck
 
 Topic Reports panel → tick the topics, period label such as `Q4 2026` → generate, with the

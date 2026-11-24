@@ -1,5 +1,5 @@
 # Market pages now report incidents, check press stories, and count hiring honestly
-_7 October 2026 · Market Monitor pages (customer sites such as Oviva, and aisocnews.com)_
+_7 October 2026 · Market Monitor pages on every site that has one: Oviva, abm, Panaya, Sunstar and aisocnews.com_
 
 ## What shipped
 - Data breaches, outages, lawsuits, regulator action and recalls now appear as developments, marked "Incident".
@@ -10,6 +10,12 @@ _7 October 2026 · Market Monitor pages (customer sites such as Oviva, and aisoc
 - Hiring figures leave out the large incumbents and count each job once.
 - Clinical jobs get their own group in the hiring breakdown.
 - Several sentences on the page that were wrong now read correctly.
+- Vendor websites that block our reader are now read another way, so their blog and news posts come in.
+- An advertising campaign no longer counts as a product launch.
+- Social figures no longer count news articles as social posts.
+- Customer market pages carry the Aunoo name throughout; aisocnews.com keeps its own.
+- Panaya's market page now reads trade press, so press-only stories and outside confirmation of vendor announcements appear there.
+- Sunstar's oral care market now collects the vendors' news it was missing.
 
 ## Why it matters
 
@@ -32,6 +38,18 @@ Each job now counts once, the large incumbents are listed separately, and Oviva'
 
 **Correct sentences.** The acquisitions highlight on aisocnews read "Leidos acquired Leidos". It now reads "Leidos acquired Analogic". Smaller slips such as "1 vendors" and a summary printed twice are also fixed.
 
+**Sites that block us.** Some vendor websites refuse our reader outright. HelloBetter, Voy, Juniper and BlinkOps all did. Their own blogs and news posts never reached the page. Now we read those sites through an outside fetching service, and only when a site refuses us. HelloBetter's blog feed is now collected on Oviva, and BlinkOps's blog feed on aisocnews works again after stopping in July.
+
+**Ad campaigns.** Noom's new ad campaign, covered by Adweek, was listed as a product launch. A campaign is marketing, not a product. It no longer counts as a development.
+
+**Social figures.** Some social figures counted news articles as social posts. On aisocnews, 34 of 223 "social mentions" in the last 30 days were really news articles. They are now counted as news.
+
+**One name per site.** The market pages were written for aisocnews.com, which the Cyberfuturists publish. Customer sites carried that byline and an About page with the Cyberfuturists' legal details. Now each site has a setting, and Oviva, abm, Panaya and Sunstar show the Aunoo name with no About page. aisocnews.com is unchanged.
+
+**Press on Panaya.** Panaya's page only read the vendors' own posts. It now reads trade press too. On the first run, outside articles confirmed 5 vendor announcements, and UiPath's Test Cloud launch is now marked as reported by several independent sources.
+
+**Sunstar's missing news.** Sunstar's oral care market used phrases written for the security market, so most articles naming Colgate, Oral-B or Haleon were set aside. With oral care phrases, the news it keeps about those vendors went from 6 to 46 articles in 30 days.
+
 ## Release notes (copy-ready)
 - New: incidents (data breaches, outages, lawsuits, regulator action, recalls) appear as developments on market pages.
 - New: stories reported only by the press now appear, under the publisher's headline.
@@ -42,6 +60,12 @@ Each job now counts once, the large incumbents are listed separately, and Oviva'
 - Fixed: customer market pages no longer show aisocnews branding or an empty Analysis section.
 - Fixed: the acquisitions highlight names the right buyer and target.
 - Fixed: social posts from TikTok, Instagram, YouTube and Facebook name their platform.
+- New: vendor websites that block our reader are read through an outside service, so their blogs and news posts come in.
+- Changed: advertising and marketing campaigns are no longer counted as product launches.
+- Fixed: social mention figures no longer include news articles.
+- Changed: customer market pages show the Aunoo name and no About page.
+- New: Panaya's market page reads trade press.
+- Fixed: Sunstar's market collects news about its vendors that a wrong phrase list had set aside.
 
 ## Demo / walkthrough
 1. Open Oviva's market page: Market Monitor → Report (`/api/market-monitor/markets/1/report.html`).
@@ -56,9 +80,9 @@ Each job now counts once, the large incumbents are listed separately, and Oviva'
 - Feeds on private markets make the product usable in a customer's own reader or AI assistant, not only in our UI.
 
 ## Limits and what's next
-- The second check agreed that Noom's ad campaign is a "product launch", though with low confidence. It is still listed under Product launches; it just cannot lead.
 - Zanadio has no LinkedIn figures. Its parent company's page was linked by mistake and has been removed, and no Zanadio page of its own could be found.
-- HelloBetter's, Voy's and Juniper's own websites block our reader, so their news comes only from the press and LinkedIn.
-- Oviva's page fixes were patched into its copy by hand. Other customer sites (Sunstar, Panaya and others) do not have them yet.
-- "Second Nature: other 8" in the hiring breakdown has not been looked into.
-- Seven more queries share the bug that labelled news as social. They have not been checked yet.
+- Reading blocked sites costs money for each page read. Voy and Juniper publish no feed, so for them we read one page each (Juniper's media centre) rather than a blog.
+- Sunstar's new phrases also bring in consumer posts, such as people asking which toothbrush to buy. Our checks filter most of them, but some will reach the Social section. Worth a look after a day or two.
+- Panaya and Sunstar run older copies of the code, so today's fixes were patched into each by hand. New fixes will need the same care.
+- A new customer site set up from our template will need its brand setting and its key for blocked sites added by hand.
+- Second Nature shows 8 roles as "other" because LinkedIn itself labels them "Other".

@@ -1,0 +1,61 @@
+
+=== 1. Gates on the saved brief (input gates, link audit, code checks on the text) ===
+PASS in 73 s
+
+=== 2. Publication freeze (in memory; the write is captured, not made) ===
+frozen in 20 s | refrozen True | state qualified {'qualified': 29}
+held: [] | qualified because: []
+evidence note: Evidence note: 11 approved articles in the evidence window were approved after the evidence read and are not covered by this brief (Open Science Transition 1, Patent Cliffs 1, Quantum Advantage 9); the read covered 8,087 articles.
+writer omissions: 0 | older locked text: 0
+
+=== 3. Size against PostgreSQL's limit for one JSON object (256 MB) ===
+brief row payload now: 77.5 MB | snapshot: 114.7 MB
+      72.4 MB  events_by_topic
+      12.1 MB  bundle
+       8.3 MB  scenario_rows
+       6.0 MB  explorer_events
+       4.1 MB  coverage
+       3.8 MB  scenarios
+       3.6 MB  theme_events
+       3.2 MB  limits
+       0.9 MB  items
+   inside bundle: duplicate_review 0.0 MB | inside events: retrieval 48.2 MB over 17763 events
+   as built: after freeze 192.2 MB ok | after approval (second copy) 306.9 MB OVER
+   without the duplicate log copy: after freeze 192.2 MB ok | after approval (second copy) 306.9 MB OVER
+   without the duplicate log copy and event retrieval records: after freeze 144.0 MB ok | after approval (second copy) 210.5 MB ok
+
+=== 4. Render every format from the frozen copy ===
+   full    pptx  OK      4.1 MB in 16 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_full.pptx
+   full    html  OK      7.7 MB in 1 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_full.html
+   full    docx  OK      0.3 MB in 3 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_full.docx
+   full    md    OK      1.1 MB in 1 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_full.md
+   full    audit OK      7.4 MB in 1 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_full.audit
+   full    cross-format check: 0 problems
+   full    manifest hash edd24a5d47c88237
+   updates pptx  OK      4.1 MB in 16 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_updates.pptx
+   updates html  OK      7.7 MB in 1 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_updates.html
+   updates docx  OK      0.3 MB in 2 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_updates.docx
+   updates md    OK      1.1 MB in 1 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_updates.md
+   updates audit OK      7.4 MB in 1 s  -> /home/orochford/tenants/wileytest.aunoo.ai/work/q4_brief/out_dry/Wiley_Q4_2026_brief_updates.audit
+   updates cross-format check: 0 problems
+   updates manifest hash 5c611bce6cf3df7f
+
+=== 5. What the files contain ===
+   PPTX slides: 1097
+   html: 7,666,856 characters, 3,428 lines, evidence note present: True
+   md: 1,123,037 characters, 4,016 lines, evidence note present: False
+   events frozen for the deck: 17763 | limit lines: 11819 | scenario rows: 29
+   events per topic: {'Patent Cliffs': 1419, 'Quantum Advantage': 3953, 'Scientific Publishing': 710, 'Open Science Transition': 3677, 'U.S. Federal R&D Pullback': 2862, 'Attacks on Expertise & Peer Review': 5142}
+
+=== 6. Approval's checks (nothing is approved) ===
+   bundle state: qualified (approval refuses only 'blocked')
+   reviewer row: under_review | reviewer errors on record: 0 (approval is held when status is revision_requested or errors > 0, unless overridden)
+   frozen assessments older than their evidence: 0
+   model review of the text on record: {'verdict': 'blocked', 'rounds': 2, 'errors': 17, 'warnings': 17}
+
+=== Guards ===
+   database writes attempted and refused: 0
+   sections captured instead of written: {'publication_snapshot': '114.7 MB'}
+   model calls attempted and refused: 0 []
+
+[exited with code 0]
