@@ -2507,13 +2507,19 @@ def _rfp_link(market: Dict[str, Any]) -> str:
     """The "RFP Builder" link for the top bars, on a public market that has one.
     MARKET_RFP_BUILDER_URLS maps market ids to the builder, e.g. "2=https://cyberfuturists.com/rfp".
     The builder (Cyberfuturists, beta since 6 Nov 2026) has an AI SOC question bank only."""
+    url = rfp_url(market)
+    return f'<a href="{esc(url)}">RFP Builder</a>' if url else ""
+
+
+def rfp_url(market: Dict[str, Any]) -> Optional[str]:
+    """The market's RFP Builder address from MARKET_RFP_BUILDER_URLS, on a public market only."""
     if not market.get("is_public"):
-        return ""
+        return None
     for part in (os.environ.get("MARKET_RFP_BUILDER_URLS") or "").split(","):
         mid, _, url = part.strip().partition("=")
         if mid.strip() == str(market.get("id")) and url.startswith("https://"):
-            return f'<a href="{esc(url.strip())}">RFP Builder</a>'
-    return ""
+            return url.strip()
+    return None
 
 
 def _guide_link(market: Dict[str, Any]) -> str:
@@ -2521,15 +2527,20 @@ def _guide_link(market: Dict[str, Any]) -> str:
     MARKET_GUIDE_URLS maps market ids to "url|label" pairs, e.g.
     "2=https://cyberfuturists.com/research/european-ai-soc-market-guide|European guide" (aisocnews.com, 7 Nov 2026).
     A market can have several entries; each becomes a link, in the order listed (the RFP framework, 7 Nov 2026)."""
+    return "".join(f'<a href="{esc(url)}">{esc(label)}</a>' for url, label in guide_urls(market))
+
+
+def guide_urls(market: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """(url, label) for each MARKET_GUIDE_URLS entry of a public market, in the order listed."""
     if not market.get("is_public"):
-        return ""
+        return []
     links = []
     for part in (os.environ.get("MARKET_GUIDE_URLS") or "").split(","):
         mid, _, rest = part.strip().partition("=")
         url, _, label = rest.partition("|")
         if mid.strip() == str(market.get("id")) and url.strip().startswith("https://"):
-            links.append(f'<a href="{esc(url.strip())}">{esc(label.strip() or "Market guide")}</a>')
-    return "".join(links)
+            links.append((url.strip(), label.strip() or "Market guide"))
+    return links
 
 
 def _pricing_link(market: Dict[str, Any]) -> str:
@@ -2563,7 +2574,7 @@ def _feed_strip(market: Dict[str, Any]) -> str:
         return ""
     return (_FEED_STRIP_CSS + '<aside class="n-feed" aria-label="Intelligence feed">'
             "<span><strong>All the data we collect and curate, in your AI tools.</strong> "
-            "Curated weekly by former Gartner analysts, from $139 a month.</span>"
+            "Updated daily, checked weekly by our analysts, from $279 a month.</span>"
             f'<a href="{msub.subscribe_href(market["id"])}">See plans and pricing</a></aside>')
 
 
@@ -2574,7 +2585,7 @@ def _data_line(market_id: int) -> str:
 
     return ('<p>Everything here is open to read. If you want the data in your own tools, '
             f'the <a href="{msub.subscribe_href(market_id)}">intelligence feed</a> starts at '
-            '$139 a month, or <a href="#mm-data">ask about data access</a> below.</p>')
+            '$279 a month, or <a href="#mm-data">ask about data access</a> below.</p>')
 
 
 def _contact_panel(market_id: int, market_name: str, *, trial: bool,
@@ -2975,6 +2986,12 @@ def massess_min_openings() -> int:
     return MIN_OPENINGS_FOR_HIRING
 
 
+def _development_summary_for_display(dev: Dict[str, Any], summary: str, limit: int) -> str:
+    if dev.get("approved_claim_version"):
+        return summary
+    return _clip(summary, limit)
+
+
 def _summary_unless_duplicate(dev: Dict[str, Any]) -> str:
     """The development's summary, or nothing when it repeats the headline.
 
@@ -3060,7 +3077,7 @@ def _render_developments(devs: List[Dict[str, Any]], *,
         out.append(f'<h3>{esc(d["headline"])}</h3>')
         summary = _summary_unless_duplicate(d)
         if summary:
-            out.append(f'<p class="n-story-sum">{esc(_clip(summary, 320))}</p>')
+            out.append(f'<p class="n-story-sum">{esc(_development_summary_for_display(d, summary, 320))}</p>')
         bits = [_vendor_line(d, logos) if logos else esc(vendors),
                 esc(_dev_date(d)), esc(_dev_sources(d)), esc(d["provenance_label"])]
         out.append('<div class="n-byline">' + " · ".join(b for b in bits if b) + "</div>")
@@ -3205,6 +3222,13 @@ def build_market_news_page(conn, market: Dict[str, Any], *, days: int = 30,
     except Exception:                                              # noqa: BLE001
         period_txt = f"last {days} days"
 
+    market_cf = cf_design(market)
+    if market_cf is not None:
+        rendered = market_cf.news_page(
+            market_cf.lite_ctx(market, days=days, link_params=link_params, feed_params=feed_params,
+                               period_txt=period_txt), clustered, n_rows=len(rows))
+        rendered = ent.enforce_no_withheld(rendered, [], context=f'market {market["id"]} news river')
+        return rendered.encode("utf-8")
     periods = "".join(
         f'<a href="?{_relink(link_params, days=d, view="news")}"'
         + (' aria-current="page"' if d == days else "")
@@ -4522,7 +4546,7 @@ def _v2_about_page(market: Dict[str, Any], link_params: Optional[Dict[str, Any]]
         'on them. This notice is given under Article 50 of the EU AI Act.</p></section>'
 
         '<section id="privacy"><h2>Privacy</h2>'
-        '<p>The data controller is Oliver Rochford Ltd, trading as Cyberfuturists (see Contact '
+        '<p>The data controller is Aunoo AI Ltd, which owns Cyberfuturists (see Contact '
         'and imprint below).</p>'
         '<p><strong>Reading the page.</strong> The site has no accounts and sets no cookies. '
         'Our web server keeps a standard access log of your IP address, browser string and the '
@@ -4568,11 +4592,11 @@ def _v2_about_page(market: Dict[str, Any], link_params: Optional[Dict[str, Any]]
         'them.</p></section>'
 
         '<section id="contact"><h2>Contact and imprint</h2>'
-        '<p>Cyberfuturists is the trading name of Oliver Rochford Ltd, a private limited '
-        'company registered in England and Wales, company number '
-        '<a href="https://find-and-update.company-information.service.gov.uk/company/14480528">'
-        '14480528</a>. Registered office: 7 High Street East, Glossop, Derbyshire, SK13 8DA, '
-        'United Kingdom. Website: <a href="https://cyberfuturists.com/">cyberfuturists.com</a>.</p>'
+        # Owner: Aunoo AI Ltd, as on cyberfuturists.com (Oliver, 10 Nov 2026; was Oliver Rochford Ltd).
+        '<p>Cyberfuturists is owned by Aunoo AI Ltd, a private limited company registered in '
+        'England and Wales, company number '
+        '<a href="https://find-and-update.company-information.service.gov.uk/company/16402069">'
+        '16402069</a>. Website: <a href="https://cyberfuturists.com/">cyberfuturists.com</a>.</p>'
         '<p>For this page, the forms on the <a href="' + front + '">front page</a> reach the '
         'editors directly.</p></section>'
         '</article>')
@@ -4622,7 +4646,7 @@ def _v2_lead(dev: Dict[str, Any], images: Optional[Dict[str, str]] = None,
            f'<h2>{esc(dev.get("headline") or "")}</h2>']
     summary = _summary_unless_duplicate(dev)
     if summary:
-        out.append(f'<p class="n-story-sum">{esc(_clip(summary, 480))}</p>')
+        out.append(f'<p class="n-story-sum">{esc(_development_summary_for_display(dev, summary, 480))}</p>')
     why = dev.get("why_it_matters") or ""
     # A press-reported event has no reading of its own, so its "why it
     # matters" can be the summary again, clipped: Noom's Adweek story printed
@@ -5418,7 +5442,7 @@ def _v2_moved(devs: List[Dict[str, Any]], limit: int = 8,
                     f'<div class="n-row-label">{esc(_v2_tag(d))} · {esc(_dev_date(d))}</div></div>'
                     '</summary><div class="v2-mv-body">'
                     f'<p class="v2-mv-head">{headline}</p>'
-                    + (f'<p class="n-story-sum">{esc(_clip(summary, 220))}</p>' if summary else "")
+                    + (f'<p class="n-story-sum">{esc(_development_summary_for_display(d, summary, 220))}</p>' if summary else "")
                     + _dev_evidence_links(d) + "</div></details>")
     return '<div class="v2-moved">' + "".join(rows) + "</div>"
 
@@ -5588,6 +5612,159 @@ def _safe_list(fn, *args, **kwargs) -> List[Dict[str, Any]]:
         return []
 
 
+def _build_cf(conn, market: Dict[str, Any], v: Dict[str, Any]) -> bytes:
+    """The same page in the Cyber Futurists design (``market_cf``, config.design = "cf"). ``v`` is
+    build_market_report_v2's working state: the assessment, the buckets and everything else it has
+    computed by the time the chrome would be drawn. The same checks run on the finished page."""
+    from app.services import market_cf
+    from app.services import market_entitlements as ent
+    from app.services import market_topics as mt
+
+    section, piece_row, page, topic = v["section"], v["piece_row"], v["page"], v["topic"]
+    teaser, link_params, days = v["teaser"], v["link_params"], v["days"]
+    ctx = {k: v.get(k) for k in (
+        "market", "days", "section", "piece_row", "page", "sort", "topic", "topics", "link_params",
+        "feed_params", "market_switch", "region", "region_filter", "eu_ids", "eu_names", "teaser",
+        "assessment", "devs_by_id", "buckets", "parts", "hiring", "sov_rows", "sov_prev", "top_voices",
+        "period_txt", "pieces", "lead_piece", "images", "logos", "generated")}
+    ctx["shared_note"] = (_shared_view_note(conn, market["id"], v["allowed_brand_ids"])
+                          if teaser else "")
+    if page == "about":
+        rendered = market_cf.about_page(ctx)
+    elif piece_row is not None:
+        rendered = market_cf.piece_page(ctx)
+    elif topic is not None:
+        topics = v["topics"]
+        cluster = mt.topic_by_id(topics, topic) or {}
+        uris = cluster.get("uris") or []
+        ctx["cluster"] = cluster
+        ctx["topic_rows"] = v["mcorp"].articles(conn, market["id"], limit=max(len(uris), 1), uris=uris,
+                                                require_signal_for_social=False)
+        ctx["topic_kind"] = ("Emerging" if topic in (topics.get("emerging") or []) else "Being discussed")
+        rendered = market_cf.topic_page(ctx)
+    elif section:
+        items = _sorted_section(section, v["buckets"][section], v["sort"])
+        ctx["section_items"] = items
+        ctx["section_count"] = len(items) + (len(v["parts"]["highlights"]) if section == "social" else 0)
+        rendered = market_cf.section_page(ctx)
+    else:
+        from app.services import market_chart as mch
+        allowed_names = v.get("allowed_names") or set()
+        # .get: a site whose builder predates the Europe filter has no eu_ids / eu_names locals.
+        extras = _front_extras(conn, market, images=v["images"], teaser=teaser,
+                               allowed_brand_ids=v["allowed_brand_ids"], allowed_names=allowed_names,
+                               eu_ids=v.get("eu_ids"), eu_names=v.get("eu_names") or set())
+        ctx.update(featured=extras["featured"], images=extras["images"], horizon=extras["horizon"],
+                   tracked=extras["tracked"])
+        map_href = "?" + _relink(link_params, days=days, view="report") + "#mm-horizon"
+
+        def company_href(bid: int) -> str:
+            return "?" + _relink(link_params, days=days, view="v2", vendor=bid)
+        for key, chart in (("chart_html", extras["chart"]), ("chart_inc_html", extras["chart_inc"])):
+            ctx[key] = market_cf.movers_chart(chart, ctx["logos"], map_href=map_href, vendor_href=company_href,
+                                              title=mch.title(market, len(chart.get("rows") or [])),
+                                              heading="h2" if key == "chart_html" else "h3",
+                                              tone=market_cf.market_tone(market))
+        ctx["briefing_html"] = market_cf.briefing(conn, market, restricted=teaser, link_params=link_params)
+        rendered = market_cf.front_page(ctx)
+    if teaser:
+        rendered = _apply_teasers(rendered)
+    rendered = ent.enforce_no_withheld(rendered, [], context=f'market {market["id"]} front page')
+    return rendered.encode("utf-8")
+
+
+def _sorted_section(section: str, items: List[Any], sort: Optional[str]) -> List[Any]:
+    """A section page's entries, newest first (user, 2 Sep 2026); ``sort="rank"`` keeps the front
+    page's order. The sort is stable, so equal dates keep their rank order."""
+    if sort == "rank":
+        return list(items)
+
+    def _item_day(it: Any) -> str:
+        if section == "research":
+            payload = it[1] if isinstance(it, tuple) else (it if isinstance(it, dict) else {})
+            return str(payload.get("latest") or payload.get("published") or "")
+        if section == "analysis":
+            stamp = it.get("published_at") or it.get("updated_at")
+            return stamp.isoformat() if hasattr(stamp, "isoformat") else str(stamp or "")
+        if section in ("voices", "social"):
+            return str(it.get("published") or "")
+        return str(it.get("date") or "")
+    return sorted(items, key=_item_day, reverse=True)
+
+
+def cf_design(market: Dict[str, Any]):
+    """The Cyber Futurists design module when this market uses it (``config.design == "cf"``), else None.
+    Tolerant of a tree without ``market_cf.py`` (a partial copy): the page then keeps the v2 design and
+    the gap is logged once, instead of every page of every market failing on the import."""
+    global _CF_MISSING
+    try:
+        from app.services import market_cf
+    except ImportError as exc:                                    # noqa: BLE001
+        if not _CF_MISSING:
+            _CF_MISSING = True
+            logger.error("market_cf is missing from this tree; pages keep the v2 design: %s", exc)
+        return None
+    return market_cf if market_cf.enabled(market) else None
+
+
+_CF_MISSING = False
+
+
+def _front_extras(conn, market: Dict[str, Any], *, images: Dict[str, str], teaser: bool,
+                  allowed_brand_ids: Optional[List[int]], allowed_names: set,
+                  eu_ids: Optional[List[int]], eu_names: set) -> Dict[str, Any]:
+    """What the front page reads beyond the assessment: the featured links (and the images
+    without their covers), the weekly Top 40 in both variants reduced to the vendors the
+    reader may see, the stored maturity map with its movement, and the tracked voices.
+    Shared by the v2 page and the Cyber Futurists design (market_cf)."""
+    from app.services import market_chart as mch
+    from app.services import market_entitlements as ent
+    from app.services import market_featured as mfe
+    from app.services import market_horizon as mh
+
+    featured = _safe_list(mfe.active, conn, market["id"])
+    covers = mfe.image_urls(featured)
+    if covers:
+        images = {u: img for u, img in images.items() if img not in covers}
+    # The weekly Top 40, first in the main column. A metric surface, so a
+    # restricted reader sees only the vendors they may see. Rolled back on
+    # failure: a failed query leaves the transaction aborted, and every read
+    # after it on this page then fails too (a 500 on 9 Oct 2026 while the
+    # table's columns were changing). The second variant ranks large
+    # incumbents in; the reader switches to it, start-ups first.
+    charts = {}
+    for name, variant in (("chart", None), ("chart_inc", "incumbents")):
+        try:
+            got = mch.chart(conn, market["id"], variant=variant) if variant else mch.chart(conn, market["id"])
+        except Exception as exc:                                  # noqa: BLE001
+            conn.rollback()
+            logger.warning("front page %s failed: %s", name, exc)
+            got = {}
+        if teaser and got.get("rows"):
+            got = dict(got, rows=ent.filter_rows(got["rows"], allowed_brand_ids, allowed_names))
+        if eu_ids is not None and got.get("rows"):
+            got = dict(got, rows=ent.filter_rows(got["rows"], eu_ids, eu_names))
+        charts[name] = got
+    try:
+        stored = mh.latest(conn, market["id"], n=2) or []
+    except Exception as exc:                                      # noqa: BLE001
+        logger.warning("front page input latest failed: %s", exc)
+        stored = []
+    horizon = (mh.with_movement(stored[0], stored[1] if len(stored) > 1 else None)
+               if stored else None)
+    return {"featured": featured, "images": images, "chart": charts["chart"],
+            "chart_inc": charts["chart_inc"], "horizon": horizon,
+            "tracked": _safe_list(_v2_tracked_voices, conn, market["id"])}
+
+
+def _mark_publication(document: bytes, assessment: Dict[str, Any]) -> bytes:
+    digest = assessment.get("publication_digest")
+    if digest:
+        return document.replace(b"<head>", b'<head><meta name="market-publication" content="'
+                                + digest.encode("ascii") + b'">', 1)
+    return document
+
+
 def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
                            section: Optional[str] = None,
                            piece: Optional[int] = None,
@@ -5661,6 +5838,24 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
         feed_params = {}
     teaser = allowed_brand_ids is not None
     withheld = ent.withheld_names(conn, market["id"], allowed_brand_ids)
+
+    cf_early = cf_design(market)
+    if cf_early is not None and (page == "about" or piece_row is not None):
+        # About and a piece carry nothing from the assessment, which is the 10-30 s of this build; an
+        # agent reading the site timed out on About (10 Nov 2026). The chrome needs only the market.
+        try:
+            pc_early = man.period_comparison(conn, market["id"], days=days)
+            period_early = _fmt_range(*pc_early["current_range"]) if pc_early else f"last {days} days"
+        except Exception:                                         # noqa: BLE001
+            period_early = f"last {days} days"
+        ctx = cf_early.lite_ctx(market, days=days, link_params=link_params, feed_params=feed_params,
+                                period_txt=period_early, teaser=teaser)
+        ctx.update(page=page, piece_row=piece_row, pieces=pieces,
+                   shared_note=_shared_view_note(conn, market["id"], allowed_brand_ids) if teaser else "")
+        rendered = cf_early.about_page(ctx) if page == "about" else cf_early.piece_page(ctx)
+        if teaser:
+            rendered = _apply_teasers(rendered)
+        return ent.enforce_no_withheld(rendered, [], context=f'market {market["id"]} front page').encode("utf-8")
 
     def _safe(fn, *args, **kwargs):
         try:
@@ -5817,6 +6012,9 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
             return _v2_voices(items, parts["highlights"]) if (items or parts["highlights"]) else ""
         return _v2_stories(items, images, logos)
 
+    if cf_design(market) is not None:
+        return _mark_publication(_build_cf(conn, market, locals()), assessment)
+
     # ---- chrome shared by the front page and a section page
     jump = "".join(
         f'<a href="{section_href(k)}"'
@@ -5888,19 +6086,7 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
         # ``?sort=rank`` keeps the front page's order — importance bands for
         # the development sections, biggest recruiters for hiring. The sort
         # is stable, so equal dates keep their rank order.
-        if sort != "rank":
-            def _item_day(it: Any) -> str:
-                if section == "research":
-                    payload = it[1] if isinstance(it, tuple) else {}
-                    return str(payload.get("latest") or payload.get("published") or "")
-                if section == "analysis":
-                    stamp = it.get("published_at") or it.get("updated_at")
-                    return (stamp.isoformat() if hasattr(stamp, "isoformat")
-                            else str(stamp or ""))
-                if section in ("voices", "social"):
-                    return str(it.get("published") or "")
-                return str(it.get("date") or "")
-            items = sorted(items, key=_item_day, reverse=True)
+        items = _sorted_section(section, items, sort)
         count = len(items) + (len(parts["highlights"]) if section == "social" else 0)
         body.append('<header class="v2-mast"><div>'
                     f'<div class="n-kicker">{esc(market["name"])} · {esc(period_txt)}</div>'
@@ -5951,42 +6137,13 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
         # carrying the same picture (the vendor's post about the paper)
         # shows without it, so the cover prints once.
         from app.services import market_featured as mfe
-        featured = _safe_list(mfe.active, conn, market["id"])
-        covers = mfe.image_urls(featured)
-        if covers:
-            images = {u: img for u, img in images.items() if img not in covers}
-        # The weekly Top 40, first in the main column. A metric surface, so
-        # a restricted reader sees only the vendors they may see.
         from app.services import market_chart as mch
-        # Rolled back on failure: a failed query leaves the transaction
-        # aborted, and every read after it on this page then fails too (a
-        # 500 on 9 Oct 2026 while the table's columns were changing).
-        try:
-            chart = mch.chart(conn, market["id"])
-        except Exception as exc:                                  # noqa: BLE001
-            conn.rollback()
-            logger.warning("front page vendor chart failed: %s", exc)
-            chart = {}
-        # The Top 40 with large incumbents ranked in, when the market
-        # tracks them; the reader switches to it, start-ups first.
-        try:
-            chart_inc = mch.chart(conn, market["id"], variant="incumbents")
-        except Exception as exc:                                  # noqa: BLE001
-            conn.rollback()
-            logger.warning("front page incumbents chart failed: %s", exc)
-            chart_inc = {}
-        if teaser:
-            if chart.get("rows"):
-                chart = dict(chart, rows=ent.filter_rows(
-                    chart["rows"], allowed_brand_ids, allowed_names))
-            if chart_inc.get("rows"):
-                chart_inc = dict(chart_inc, rows=ent.filter_rows(
-                    chart_inc["rows"], allowed_brand_ids, allowed_names))
-        if eu_ids is not None:
-            if chart.get("rows"):
-                chart = dict(chart, rows=ent.filter_rows(chart["rows"], eu_ids, eu_names))
-            if chart_inc.get("rows"):
-                chart_inc = dict(chart_inc, rows=ent.filter_rows(chart_inc["rows"], eu_ids, eu_names))
+        extras = _front_extras(conn, market, images=images, teaser=teaser,
+                               allowed_brand_ids=allowed_brand_ids,
+                               allowed_names=allowed_names if teaser else set(),
+                               eu_ids=eu_ids, eu_names=eu_names)
+        featured, images = extras["featured"], extras["images"]
+        chart, chart_inc = extras["chart"], extras["chart_inc"]
         map_href = "?" + _relink(link_params, days=days, view="report") + "#mm-horizon"
         # Each name opens the company's own page (market_vendor_page).
         def company_href(bid: int) -> str:
@@ -6049,10 +6206,8 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
         side_card = _v2_featured_card(mfe.for_placement(featured, "side"), logos)
         if side_card:
             body.append(piece_slot(side_card))
-        from app.services import market_horizon as mh
-        stored = _safe(mh.latest, conn, market["id"], n=2) or []
-        if stored:
-            horizon = mh.with_movement(stored[0], stored[1] if len(stored) > 1 else None)
+        horizon = extras["horizon"]
+        if horizon:
             # Names every rated vendor, as the report does by decision; rendered
             # apart and put back after the withheld-names check.
             horizon_html = _v2_horizon(
@@ -6071,7 +6226,7 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
         motion = _v2_motion(sov_rows, logos, prev=sov_prev)
         if motion:
             body.append('<div class="v2-card"><h2>Who got attention</h2>' + motion + "</div>")
-        tracked = _safe_list(_v2_tracked_voices, conn, market["id"])
+        tracked = extras["tracked"]
         voices_card = _v2_voices_card(tracked, top_voices, teaser=teaser)
         if voices_card:
             body.append('<div class="v2-card"><h2>Influence and Influencers</h2>' + voices_card + "</div>")
@@ -6182,6 +6337,18 @@ def build_market_briefing_page(conn, market: Dict[str, Any], *,
     if not briefing or briefing.get("status") != "approved":
         briefing = None
 
+    market_cf = cf_design(market)
+    if market_cf is not None:
+        others = ([b for b in mbr.approved_listing(conn, market["id"]) if b["id"] != briefing["id"]]
+                  if briefing and not restricted else [])
+        card = (market_cf.briefing(conn, market, restricted=True, link_params=link_params)
+                if briefing and restricted else "")
+        rendered = market_cf.briefing_page(
+            market_cf.lite_ctx(market, days=days, link_params=link_params,
+                               feed_params={} if market.get("is_public") else None, teaser=restricted),
+            briefing, restricted=restricted, others=others, card_html=card)
+        rendered = ent.enforce_no_withheld(rendered, withheld, context=f'market {market["id"]} briefing page')
+        return rendered.encode("utf-8")
     nav = ('<div class="n-top">' + _brand_line()
            + '<nav class="n-pages" aria-label="Pages">'
            f'<a href="?{_relink(link_params, days=days, view="v2")}">Front page</a>'
@@ -6427,23 +6594,30 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     # ================================================================
     # The lead
     # ================================================================
-    body.append('<div class="mm-news mm-v2">')
-    body.append('<div class="n-top">'
-                + _brand_line()
-                + '<nav class="n-jump" aria-label="Jump to section">'
-                '<a href="#mm-horizon">Maturity Map</a>'
-                '<a href="#mm-assessment">Assessment</a>'
-                '<a href="#mm-moved">Who moved</a>'
-                '<a href="#mm-developments">Developments</a>'
-                '<a href="#mm-analysis">Evidence</a>'
-                '<a href="#mm-registry">Vendors</a>'
-                '<a href="#mm-method">Method</a></nav>'
-                '<nav class="n-pages" aria-label="Pages">'
-                f'<a href="?{_relink(link_params, days=days, view="v2")}">Front page</a>'
-                f'<a href="?{_relink(link_params, days=days, view="news")}">News river</a>'
-                + _feed_links(days, feed_params)
-                + _pricing_link(market) + _guide_link(market) + _rfp_link(market) + _book_link(market) + _theme_toggle() + '</nav>'
-                f'<span class="n-market">{esc(market["name"])}</span></div>')
+    market_cf = cf_design(market)
+    cf = market_cf is not None
+    if cf:
+        # The site's own chrome (market_cf.legacy_page) replaces the bar, the masthead and the foot.
+        # Its stylesheet block goes too: legacy_page brings the scoped copy.
+        body = [b for b in body if not b.startswith(_FONT_LINK_V2)]
+    body.append('<div class="mm-news mm-v2">' if not cf else "")
+    if not cf:
+        body.append('<div class="n-top">'
+                  + _brand_line()
+                  + '<nav class="n-jump" aria-label="Jump to section">'
+                  '<a href="#mm-horizon">Maturity Map</a>'
+                  '<a href="#mm-assessment">Assessment</a>'
+                  '<a href="#mm-moved">Who moved</a>'
+                  '<a href="#mm-developments">Developments</a>'
+                  '<a href="#mm-analysis">Evidence</a>'
+                  '<a href="#mm-registry">Vendors</a>'
+                  '<a href="#mm-method">Method</a></nav>'
+                  '<nav class="n-pages" aria-label="Pages">'
+                  f'<a href="?{_relink(link_params, days=days, view="v2")}">Front page</a>'
+                  f'<a href="?{_relink(link_params, days=days, view="news")}">News river</a>'
+                  + _feed_links(days, feed_params)
+                  + _pricing_link(market) + _guide_link(market) + _rfp_link(market) + _book_link(market) + _theme_toggle() + '</nav>'
+                  f'<span class="n-market">{esc(market["name"])}</span></div>')
 
     body.append('<main class="n-main"><span id="mm-overview"></span>')
     periods = "".join(
@@ -6452,20 +6626,21 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         + f'>{d} days</a>' for d in (7, 30, 90))
     question = (market.get("question") or "").strip()
     scope_text = (market.get("market_scope_description") or "").strip()
-    body.append('<div class="n-head"><div>'
-                # The publisher's line, then the period; the page is the
-                # rating, and it carries the publisher's name the way a
-                # named research product does.
-                f'<div class="n-kicker">{esc(_v2_kicker(market))} · {esc(period_txt)}</div>'
-                f'<h1>{esc(market["name"])} Market Maturity Map</h1>'
-                + (f'<p class="n-sub"><strong>{esc(question[:400])}</strong></p>'
-                   if question else "")
-                + f'<p class="n-sub">{esc(scope_text[:500]) + " " if scope_text else ""}'
-                f'{vendor_count} vendors, {esc(period_txt)}.</p></div>'
-                f'<div><nav class="n-periods" aria-label="Reporting period">'
-                f'{periods}</nav>'
-                f'<div class="n-period">Generated '
-                f'{generated.strftime("%d %B %Y, %H:%M UTC")}</div></div></div>')
+    if not cf:
+        body.append('<div class="n-head"><div>'
+                  # The publisher's line, then the period; the page is the
+                  # rating, and it carries the publisher's name the way a
+                  # named research product does.
+                  f'<div class="n-kicker">{esc(_v2_kicker(market))} · {esc(period_txt)}</div>'
+                  f'<h1>{esc(market["name"])} Market Maturity Map</h1>'
+                  + (f'<p class="n-sub"><strong>{esc(question[:400])}</strong></p>'
+                     if question else "")
+                  + f'<p class="n-sub">{esc(scope_text[:500]) + " " if scope_text else ""}'
+                  f'{vendor_count} vendors, {esc(period_txt)}.</p></div>'
+                  f'<div><nav class="n-periods" aria-label="Reporting period">'
+                  f'{periods}</nav>'
+                  f'<div class="n-period">Generated '
+                  f'{generated.strftime("%d %B %Y, %H:%M UTC")}</div></div></div>')
 
     # 1. Executive assessment
     # ---- Market Horizon first: the map is the page's opening picture
@@ -6554,8 +6729,9 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     body.append('<aside class="n-aside">')
     body.append(_render_observation(observation))
     body.append("</aside></div></main>")
-    body.append('<div class="n-foot">' + _brand_line()
-                + f'<span>{esc(market["name"])} · {esc(period_txt)}</span></div>')
+    if not cf:
+        body.append('<div class="n-foot">' + _brand_line()
+                    + f'<span>{esc(market["name"])} · {esc(period_txt)}</span></div>')
     # The panel stays open: the trial ask and the drawers below sit inside
     # it as content boxes, and the page closes it at the end.
     body.append(f"<script>{_NEWS_JS}</script>")
@@ -7219,10 +7395,28 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
 
     if allowed_brand_ids is not None:
         body.append(_shared_view_note(conn, market["id"], allowed_brand_ids))
-    body.append("</div>")   # closes .mm-news.mm-v2
+    if not cf:
+        body.append("</div>")   # closes .mm-news.mm-v2
 
-    rendered = v2_document(f'{market["name"]} Market Maturity Map',
-                           "".join(body))
+    if cf:
+        ctx = market_cf.lite_ctx(market, days=days, link_params=link_params, feed_params=feed_params,
+                                 period_txt=period_txt, teaser=teaser)
+        rendered = market_cf.legacy_page(
+            ctx, "".join(body), active="report", title=f'{market["name"]} Market Maturity Map',
+            eyebrow=f"{_v2_kicker(market)} · {period_txt}", sub=question[:400],
+            note=(scope_text[:500] + " " if scope_text else "") + f"{vendor_count} vendors, {period_txt}.",
+            corner="Generated " + generated.strftime("%-d %B %Y, %H:%M UTC"),
+            filters=[("Reporting period", market_cf.tab_links(
+                [(f"{d} days", "?" + _relink(link_params, days=d, view="report"), d == days) for d in (7, 30, 90)],
+                "Reporting period"))],
+            nav_html=market_cf.jump_nav([("Maturity Map", "#mm-horizon"), ("Assessment", "#mm-assessment"),
+                                         ("Who moved", "#mm-moved"), ("Developments", "#mm-developments"),
+                                         ("Evidence", "#mm-analysis"), ("Vendors", "#mm-registry"),
+                                         ("Method", "#mm-method")]),
+            doc_title=f'{market["name"]} Market Maturity Map')
+    else:
+        rendered = v2_document(f'{market["name"]} Market Maturity Map',
+                               "".join(body))
     if teaser:
         rendered = _apply_teasers(rendered)
 

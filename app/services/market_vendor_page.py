@@ -369,9 +369,19 @@ def build_market_vendor_page(conn, market: Dict[str, Any], brand_id: int, *, day
                      'Who invests in this market</a>')
     side.append('<section class="v2-card"><h2>Elsewhere</h2><p>' + " · ".join(links) + '</p></section>')
 
-    body.append('<main class="v2-grid"><div class="v2-main vp-main">' + "".join(main) + '</div>'
-                '<aside class="v2-side">' + "".join(side) + '</aside></main>')
+    grid = ('<main class="v2-grid"><div class="v2-main vp-main">' + "".join(main) + '</div>'
+            '<aside class="v2-side">' + "".join(side) + '</aside></main>')
     generated = datetime.now(timezone.utc)
+    from app.services.market_report_html import cf_design
+    market_cf = cf_design(market)
+    if market_cf is not None:
+        ctx = market_cf.lite_ctx(market, days=days, link_params=link_params, feed_params=feed_params)
+        content = grid
+        return market_cf.legacy_page(
+            ctx, content, title=name, eyebrow=" · ".join(x for x in (market["name"], "Company profile", segment) if x),
+            sub=desc[:400], corner="Generated " + generated.strftime("%-d %B %Y, %H:%M UTC"),
+            doc_title=f'{name} — {market["name"]}', extra_css=_CSS).encode("utf-8")
+    body.append(grid)
     body.append('<div class="n-foot">' + _brand_line()
                 + f'<span>{esc(market["name"])} · {esc(name)} · generated '
                 f'{generated.strftime("%d %B %Y, %H:%M UTC")}</span></div>')

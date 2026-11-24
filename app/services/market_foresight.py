@@ -369,6 +369,15 @@ def render(conn, kind: str, market: Dict[str, Any], *, run_id: Optional[str] = N
                                    public=not show_advice(market))
     html = blob.decode("utf-8") if isinstance(blob, bytes) else str(blob)
     html = _restyle(html)
+    from app.services.market_report_html import cf_design
+    market_cf = cf_design(market)
+    if market_cf is not None:
+        # The site's own chrome; the report's styles are confined to its content.
+        page = market_cf.foresight_page(market, kind, _LABELS[kind], html + f"<style>{_REPORT_CSS}</style>",
+                                        run=run, history=history, front_href=front_href)
+        if kind == "consensus":
+            page = page.replace("</body>", f"<script>{_FOLD_JS}</script></body>", 1)
+        return page.encode("utf-8")
     head_extra, top, foot = _chrome(market, kind, run, history, front_href)
     html = html.replace("</head>", head_extra + "</head>", 1)
     html = html.replace('<html lang="en">', '<html lang="en" data-theme="light">', 1)

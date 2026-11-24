@@ -37,12 +37,12 @@ INQUIRIES_PER_IP_PER_DAY = 10   # checkout attempts, its own counter, not the ti
 SESSION_TTL_SECONDS = 30 * 60   # Stripe's minimum for a Checkout session
 
 OPTIONS: Dict[int, Dict[str, Any]] = {
-    30: {"label": "Analyst inquiry, 30 minutes", "cents": 40000,
+    30: {"label": "Analyst inquiry, 30 minutes", "cents": 25000,
          "env_price": "STRIPE_PRICE_INQUIRY_30",
          "env_booking": "MARKET_INQUIRY_BOOKING_URL_30",
          "blurb": "One vendor, one question. Enough to sanity-check a shortlist entry, "
                   "a claim in a press release, or a pricing conversation."},
-    60: {"label": "Analyst inquiry, 60 minutes", "cents": 70000,
+    60: {"label": "Analyst inquiry, 60 minutes", "cents": 40000,
          "env_price": "STRIPE_PRICE_INQUIRY_60",
          "env_booking": "MARKET_INQUIRY_BOOKING_URL_60",
          "blurb": "The market, a shortlist, or a strategy question. Time to compare "
@@ -94,7 +94,7 @@ def conn():
 
 def load_market(c, market_id: int, *, public_only: bool = True) -> Optional[Dict[str, Any]]:
     row = c.execute(text(
-        "SELECT id, name, is_public FROM bw_markets WHERE id = :m"
+        "SELECT id, name, is_public, config FROM bw_markets WHERE id = :m"
     ), {"m": market_id}).mappings().first()
     if not row or (public_only and not row["is_public"]):
         return None
@@ -319,6 +319,15 @@ def _shell(market: Dict[str, Any], *, title: str, kicker: str, h1: str, sub: str
            inner: str, front_href: str, about_href: str) -> str:
     from app.services.market_report_html import (
         _brand_line, _theme_toggle, v2_document, _FONT_LINK_V2, EXTRA_CSS, NEWS_CSS, DARK_CSS, V2_CSS)
+    from app.services.market_report_html import cf_design
+
+    market_cf = cf_design(market)
+    if market_cf is not None:
+        # The site's chrome; these pages carry their own form, so the footer has none.
+        return market_cf.legacy_page(
+            market_cf.ctx_from_front(market, front_href), f'<article class="v2-about v2-inq">{inner}</article>',
+            title=h1, eyebrow=kicker, sub=sub, doc_title=title, contact_form=False, extra_css=INQUIRY_CSS,
+            active="pricing" if "subscribe" in title.lower() or "feed" in title.lower() else None)
 
     body = (f"{_FONT_LINK_V2}<style>{EXTRA_CSS}{NEWS_CSS}{DARK_CSS}{V2_CSS}{INQUIRY_CSS}</style>"
             '<div class="mm-news mm-v2"><div class="n-top">' + _brand_line()
@@ -352,7 +361,7 @@ def _field(name: str, label: str, value: str, *, kind: str = "text", required: b
 def build_inquiry_page(market: Dict[str, Any], *, front_href: str, about_href: str,
                        action: str, proposal_action: str, error: Optional[str] = None,
                        error_for: str = "call",
-                       values: Optional[Dict[str, Any]] = None) -> str:
+                       values: Optional[Dict[str, Any]] = None, minutes: Optional[int] = None) -> str:
     """The Advisory page: what advisory for buyers covers, a form asking
     for a proposal (no price, no payment), and below it the paid 30 or 60
     minute call when Stripe and the calendar are configured."""
@@ -383,7 +392,7 @@ def build_inquiry_page(market: Dict[str, Any], *, front_href: str, about_href: s
 
     call = ""
     if is_configured():
-        chosen = int(cv.get("minutes") or 30)
+        chosen = int(cv.get("minutes") or minutes or 30)   # ?minutes=30|60 from the pricing page's call cards
         opts = []
         for minutes, opt in OPTIONS.items():
             opts.append(

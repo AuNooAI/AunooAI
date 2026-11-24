@@ -1,0 +1,1582 @@
+/*
+ * aisocnews.com design: the Cyber Futurists system from Mariam's AI in the SOC rebuild
+ * (/home/orochford/sites/aisocnews, src/styles/global.css, 10 Nov 2026), unchanged in value.
+ * Differences from her file: Tailwind scans the Python renderer, not .astro files; Geist comes from Google Fonts
+ * (the page links it) rather than @fontsource; the page-specific rules at the end replace her React islands.
+ * Build: ./build.sh  (writes app/services/market_cf_assets/site.css, which market_cf.py inlines).
+ */
+@import 'tailwindcss' source(none);
+@source "../../app/services/market_cf.py";
+
+/*
+ * Design tokens, from the Figma file c2MFkNGIeRMrfENRyUsKVp, page CyberFuturists.
+ * Names follow the Figma variables / text styles; docs/step-2-token-plan.md maps every one.
+ * Tailwind's default colours, radii, text sizes, fonts and breakpoints are cleared so only Figma values exist.
+ */
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --text-*: initial;
+  --breakpoint-*: initial;
+  --font-*: initial;
+  --shadow-*: initial;
+
+  /* Fonts */
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+
+  /* Colours: surfaces */
+  --color-surface-page: #c5c6d1; /* color/surface/page */
+  --color-surface-card: #d1d2de; /* color/surface/card */
+  --color-surface-card-alt: #e2e3eb; /* color/surface/card-alt */
+  --color-surface-dark: #212225; /* color/surface/dark */
+  --color-surface-hero: #050809; /* color/surface/hero-base */
+  --color-surface-card-dark: #25262b; /* Aunoo Marketing/Surface/Card dark — footer cells (4420:2688) */
+  --color-line-divider-dark: #343543; /* Aunoo Marketing/Line/Divider dark — dashed rules on dark */
+  --color-surface-tile-dark: #27282c; /* Aunoo Marketing/Surface/Tile dark — dropdown footer (4422:4264) */
+  --color-surface-hover-dark: #2c2d33; /* open nav trigger and hovered dropdown item (4422:4172, 4422:4191) */
+  --color-marker-idle: #4a4b57; /* dropdown item marker at rest (4422:4220) */
+  --color-marker-active: #86ead4; /* dropdown item marker, hovered or current (4422:4348) */
+  --color-accent-pink: #d84898; /* Aunoo Marketing/Accent/Pink — footer CTA fill */
+  --color-accent-pink-text: #de63a8; /* the one light pink (= button-primary, 2026-11-06), for text on dark: 4.6:1 on card-dark */
+
+  /* Colours: text */
+  --color-heading: #16191a; /* color/text/heading */
+  --color-primary: #212225; /* color/text/primary */
+  --color-on-dark: #c5c6d1; /* color/text/on-dark */
+  --color-nav-hover: #f5f5f7; /* Nav item hover label + 6% fill (not a variable) */
+
+  /* Colours: accent and lines */
+  /* Primary accent = the footer pink since 2026-11-05 (user; was Figma mint #7ecfbd / #4cbba5 / #86ead4).
+     Text on accent/accent-marker fills uses surface-hero (5.07:1); on accent-highlight, primary is fine (4.88:1). */
+  --color-accent: #d84898; /* fills: story cards */
+  --color-button-primary: #de63a8; /* every primary (pink) button fill (user, 2026-11-06); near-black labels 5.6:1 */
+  --color-accent-marker: #d84898; /* markers, CTA band, dots */
+  --color-accent-highlight: #de63a8; /* the one light pink (= button-primary, 2026-11-06): badges, glow, markers on dark */
+  --color-line-dashed: #afadb6; /* color/line/dashed */
+  --color-button-fill: #babbc9; /* outline button fill on the page background (user spec 2026-11-03, not in Figma) */
+  --color-white: #ffffff; /* color/white */
+  --color-eu-blue: #0e39a8; /* hero eyebrow EU badge (not a variable) */
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Spacing (Tailwind's 4px scale stays for everything else) */
+  --spacing-page-x: 300px; /* space/page-x */
+  --spacing-section-y: 120px; /* space/section-y */
+  --spacing-panel: 24px; /* space/panel-padding (Figma 22, snapped to the scale 2026-11-06) */
+  --spacing-grid: 16px; /* space/grid-gap */
+  --container-measure: 34rem; /* body text measure: ~65 characters of 16px Geist (Square One, 2026-11-06) */
+  --container-content: 1200px; /* narrower, user 2026-11-05 (was 1280, before that 1400; Figma: 1320 = 1920 − 2 × page-x) */
+
+  /* Radii */
+  --radius-button: 6px; /* every control: buttons, fields, tabs, nav items and menu rows (one radius, user 2026-11-06; was 2px) */
+  --radius-xs: 2px; /* inner square of the small nav icon tile */
+  --radius-sm: 4px; /* small nested surfaces (search card panel); not for controls */
+  --radius-nav: 6px; /* images, badges, popovers (nav items use radius-button since 2026-11-05) */
+  --radius-md: 8px; /* every card and panel (one radius, user 2026-11-06) */
+  --radius-lg: 10px; /* privacy lists */
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-full: 9999px; /* tag pills, dots, avatars, EU badge (not clickable) */
+
+  /* Shadows: every drop shadow on the CyberFuturists page (count of uses) */
+  --shadow-card: 0 12px 32px -8px rgb(33 34 37 / 0.06); /* 15× — reason cards, leadership card */
+  --shadow-card-strong: 0 12px 32px -8px rgb(33 34 37 / 0.12); /* leadership photo */
+  --shadow-soft: 0 10px 28px -8px rgb(33 34 37 / 0.06); /* 3× */
+  --shadow-lift: 0 16px 40px -10px rgb(33 34 37 / 0.07); /* 1× */
+  --shadow-raised: 0 24px 48px -12px rgb(33 34 37 / 0.25); /* 3× — mission card */
+  --shadow-glow: 0 0 8px rgb(222 99 167 / 0.8); /* status dot (pink since 2026-11-05) */
+
+  /* Motion (stageshow motion rules): arrival from nowhere settles long; travel has a soft departure and arrival. */
+  --ease-arrive: cubic-bezier(0.16, 1, 0.3, 1); /* entrance ease-out (micro-interaction skill) */
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1); /* small, tasteful overshoot for tiny marks */
+  --ease-travel: cubic-bezier(0.45, 0, 0.1, 1);
+
+  /* Breakpoints: base = 390 mobile; Figma desktop frames are 1920 */
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1440px;
+  --breakpoint-2xl: 1920px;
+
+  /* Text styles: one class sets size, line-height, tracking and weight.
+     Mono styles also set the family (see @utility below). */
+  --text-code: 160px; /* The 404 page's status code (beui not-found Spotlight, user 2026-11-07; not in Figma) */
+  --text-code--line-height: 1;
+  --text-code--letter-spacing: -0.02em;
+  --text-code--font-weight: 600;
+
+  --text-display: 72px; /* Cyber Futurists/Display */
+  --text-display--line-height: 76px;
+  --text-display--letter-spacing: -0.02em;
+  --text-display--font-weight: 600;
+
+  --text-h1: 50px; /* Aunoo Marketing/H1 */
+  --text-h1--line-height: 51px;
+  --text-h1--letter-spacing: -0.02em;
+  --text-h1--font-weight: 600;
+
+  --text-h2: 40px; /* Cyber Futurists/H2; one step under the 50px page title (Square One hierarchy, 2026-11-06) */
+  --text-h2--line-height: 1.1;
+  --text-h2--letter-spacing: -0.02em;
+  --text-h2--font-weight: 600;
+
+  --text-subtitle: 28px; /* Aunoo Marketing/H2 */
+  --text-subtitle--line-height: 31px;
+  --text-subtitle--letter-spacing: -0.01em;
+  --text-subtitle--font-weight: 400;
+
+  --text-heading-l: 40px; /* Newsletter title, unstyled in Figma (Geist 600 40/normal) */
+  --text-heading-l--line-height: normal;
+  --text-heading-l--letter-spacing: -0.02em;
+  --text-heading-l--font-weight: 600;
+
+  --text-heading-m-strong: 36px; /* About "Research at the intersection…", unstyled (Geist 600 36/115%) */
+  --text-heading-m-strong--line-height: 1.15;
+  --text-heading-m-strong--letter-spacing: -0.02em;
+  --text-heading-m-strong--font-weight: 600;
+
+  --text-heading-m: 36px; /* "Research and advisory partners", unstyled in Figma (Geist 500 36/115%) */
+  --text-heading-m--line-height: 1.15;
+  --text-heading-m--letter-spacing: -0.02em;
+  --text-heading-m--font-weight: 500;
+
+  --text-title: 28px; /* Card titles, unstyled in Figma (Geist 400 28/120%) */
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.01em;
+  --text-title--font-weight: 400;
+
+  --text-statement: 24px; /* "Other topics" callout, unstyled in Figma (Geist 400 24/125%) */
+  --text-statement--line-height: 1.25;
+  --text-statement--letter-spacing: -0.01em;
+  --text-statement--font-weight: 400;
+
+  --text-question: 22px; /* FAQ questions, unstyled in Figma (Geist 500 22/normal, 5×) */
+  --text-question--line-height: normal;
+  --text-question--letter-spacing: -0.01em;
+  --text-question--font-weight: 500;
+
+  --text-h3: 24px; /* Cyber Futurists/H3 */
+  --text-h3--line-height: 1.2;
+  --text-h3--letter-spacing: -0.01em;
+  --text-h3--font-weight: 500;
+
+  --text-h3-tight: 24px; /* Aunoo Marketing/H3 */
+  --text-h3-tight--line-height: 28px;
+  --text-h3-tight--letter-spacing: -0.01em;
+  --text-h3-tight--font-weight: 500;
+
+  --text-h4: 20px; /* Aunoo Marketing/H4 */
+  --text-h4--line-height: 24px;
+  --text-h4--letter-spacing: -0.01em;
+  --text-h4--font-weight: 500;
+
+  --text-input: 18px; /* Vendor lookup field, offer prices, initials (live site) */
+  --text-input--line-height: 1.5;
+
+  --text-feed: 20px; /* "Latest from the markets" card titles (live site) */
+  --text-feed--letter-spacing: -0.01em;
+  --text-feed--line-height: 1.25;
+  --text-feed--font-weight: 500;
+
+  --text-snippet: 14px; /* Vendor lookup descriptions (live site) */
+  --text-snippet--line-height: 1.35;
+  --text-snippet--font-weight: 400;
+
+  --text-hint: 13px; /* Investor network hover label (live site) */
+  --text-hint--line-height: normal;
+
+  --text-meta: 12px; /* Mono meta lines, chart legends (live site) */
+  --text-meta--line-height: 1.5;
+
+  --text-micro: 10px; /* Mono counts in the vendor lookup (live site) */
+  --text-micro--line-height: normal;
+
+  --text-cover: 20px; /* Generated research cover title (live site, not in Figma) */
+  --text-cover--line-height: 1.1;
+  --text-cover--letter-spacing: -0.01em;
+  --text-cover--font-weight: 600;
+
+  --text-cover-l: 26px; /* Generated research cover title from md */
+  --text-cover-l--line-height: 1.1;
+  --text-cover-l--letter-spacing: -0.01em;
+  --text-cover-l--font-weight: 600;
+
+  --text-stat: 42px; /* Cyber Futurists/Stat */
+  --text-stat--line-height: 1.2;
+  --text-stat--letter-spacing: -0.02em;
+  --text-stat--font-weight: 500;
+
+  --text-body-l: 20px; /* Aunoo Marketing/Body L */
+  --text-body-l--line-height: 28px;
+  --text-body-l--letter-spacing: -0.01em;
+  --text-body-l--font-weight: 400;
+
+  --text-lead: 18px; /* About research-focus paragraph, unstyled (Geist 300 18/140%) */
+  --text-lead--line-height: 1.4;
+  --text-lead--letter-spacing: 0px;
+  --text-lead--font-weight: 400;
+
+  --text-small: 14px; /* Chips, unstyled (Geist 400 14/normal, 8×) */
+  --text-small--line-height: normal;
+  --text-small--letter-spacing: 0px;
+  --text-small--font-weight: 400;
+
+  --text-body-m: 18px; /* Newsletter intro, unstyled in Figma (Geist 300 18/normal) */
+  --text-body-m--line-height: normal;
+  --text-body-m--letter-spacing: 0px;
+  --text-body-m--font-weight: 400;
+
+  --text-body: 16px; /* Cyber Futurists/Body */
+  --text-body--line-height: 1.4;
+  --text-body--letter-spacing: 0px;
+  --text-body--font-weight: 400;
+
+  --text-body-tight: 16px; /* Aunoo Marketing/Body */
+  --text-body-tight--line-height: 22px;
+  --text-body-tight--letter-spacing: 0px;
+  --text-body-tight--font-weight: 400;
+
+  --text-label: 16px; /* Aunoo Marketing/Label */
+  --text-label--line-height: 22px;
+  --text-label--letter-spacing: 0px;
+  --text-label--font-weight: 400;
+
+  --text-nav: 15px; /* Cyber Futurists/Nav */
+  --text-nav--line-height: 20px;
+  --text-nav--letter-spacing: 0px;
+  --text-nav--font-weight: 400;
+
+  --text-link: 15px; /* footer links, unstyled in Figma (Geist 400 15/22, 99 uses) */
+  --text-link--line-height: 22px;
+  --text-link--letter-spacing: 0px;
+  --text-link--font-weight: 400;
+
+  --text-body-relaxed: 16px; /* footer blurb, unstyled in Figma (Geist 300 16/24) */
+  --text-body-relaxed--line-height: 24px;
+  --text-body-relaxed--letter-spacing: 0px;
+  --text-body-relaxed--font-weight: 400;
+
+  --text-legal: 13px; /* footer legal line, unstyled in Figma (Geist 400 13/20, 33 uses) */
+  --text-legal--line-height: 20px;
+  --text-legal--letter-spacing: 0px;
+  --text-legal--font-weight: 400;
+
+  --text-menu-header: 13px; /* Aunoo Marketing/Menu/Header */
+  --text-menu-header--line-height: 18px;
+  --text-menu-header--font-weight: 500;
+  --text-menu-title: 15px; /* Aunoo Marketing/Menu/Title */
+  --text-menu-title--line-height: 20px;
+  --text-menu-title--letter-spacing: 0px;
+  --text-menu-title--font-weight: 500;
+  --text-menu-description: 13px; /* Aunoo Marketing/Menu/Description */
+  --text-menu-description--line-height: 18px;
+  --text-menu-description--font-weight: 400;
+  --text-menu-link: 13px; /* Aunoo Marketing/Menu/Link */
+  --text-menu-link--line-height: 18px;
+  --text-menu-link--font-weight: 500;
+
+  --text-caption: 14px; /* Aunoo Marketing/Caption */
+  --text-caption--line-height: 20px;
+  --text-caption--letter-spacing: 0px;
+  --text-caption--font-weight: 400;
+
+  --text-button: 14px; /* Cyber Futurists/Button (line-height auto) */
+  --text-button--line-height: normal;
+  --text-button--letter-spacing: 0px;
+  --text-button--font-weight: 600;
+
+  --text-button-snug: 14px; /* Aunoo Marketing/Button */
+  --text-button-snug--line-height: 20px;
+  --text-button-snug--letter-spacing: 0px;
+  --text-button-snug--font-weight: 600;
+
+  --text-eyebrow: 13px; /* Cyber Futurists/Eyebrow (Figma mono; regular sans since 2026-11-05) */
+  --text-eyebrow--line-height: normal;
+  --text-eyebrow--letter-spacing: 0px;
+  --text-eyebrow--font-weight: 400;
+
+  --text-eyebrow-wide: 13px; /* section-heading eyebrow, mono 13/18 +0.8 (no Figma style, 14 uses) */
+  --text-eyebrow-wide--line-height: 18px;
+  --text-eyebrow-wide--letter-spacing: 0px;
+  --text-eyebrow-wide--font-weight: 400;
+
+  --text-eyebrow-l: 22px; /* Cyber Futurists/Eyebrow L (mono) */
+  --text-eyebrow-l--line-height: 18px;
+  --text-eyebrow-l--letter-spacing: -0.01em;
+  --text-eyebrow-l--font-weight: 400;
+
+  --text-mono-s: 13px; /* Aunoo Marketing/Mono S */
+  --text-mono-s--line-height: 18px;
+  --text-mono-s--letter-spacing: 0px;
+  --text-mono-s--font-weight: 400;
+
+  --text-mono: 20px; /* Aunoo Marketing/Mono */
+  --text-mono--line-height: 26px;
+  --text-mono--letter-spacing: -0.01em;
+  --text-mono--font-weight: 400;
+
+  --text-mono-xl: 48px; /* Service row numbers, unstyled in Figma (Figma: Geist Mono 500 48/48; regular sans since 2026-11-05) */
+  --text-mono-xl--line-height: 48px;
+  --text-mono-xl--letter-spacing: -0.02em;
+  --text-mono-xl--font-weight: 500;
+
+  --text-mono-number: 20px; /* Cyber Futurists/Mono Number (line-height auto) */
+  --text-mono-number--line-height: normal;
+  --text-mono-number--letter-spacing: -0.01em;
+  --text-mono-number--font-weight: 400;
+}
+
+/* All text is regular Geist (user, 2026-11-05: no mono, no all caps). The former mono styles keep their names
+   and sizes; their tracking is reset below. */
+/*
+ * Figma dashed strokes: colour line-dashed, dash pattern [2,2] (or [4,4] with dash-4), stroke aligned INSIDE,
+ * so they take no layout space. CSS border-dashed can't match the pattern, so they are drawn as gradients.
+ * border-dash = 2px on every side; dash-t-* / dash-r-* / dash-b-* / dash-l-* / dash-x-* / dash-y-* set
+ * per-side widths in px (0, 1, 2), e.g. the hero intro row is dash-y-1 dash-x-2.
+ */
+@utility border-dash {
+  --dash-color: var(--color-line-dashed);
+  --dash-size: 2px;
+  --dash-t: 2px;
+  --dash-r: 2px;
+  --dash-b: 2px;
+  --dash-l: 2px;
+  --dash-h: repeating-linear-gradient(90deg, var(--dash-color) 0 var(--dash-size), transparent var(--dash-size) calc(2 * var(--dash-size)));
+  --dash-v: repeating-linear-gradient(180deg, var(--dash-color) 0 var(--dash-size), transparent var(--dash-size) calc(2 * var(--dash-size)));
+  background-image: var(--dash-h), var(--dash-h), var(--dash-v), var(--dash-v);
+  background-size:
+    100% var(--dash-t),
+    100% var(--dash-b),
+    var(--dash-l) 100%,
+    var(--dash-r) 100%;
+  background-position:
+    top left,
+    bottom left,
+    top left,
+    top right;
+  background-repeat: no-repeat;
+}
+/* Dash colour from the palette, e.g. dash-surface-dark for the section dividers (4354:3054). */
+@utility dash-* {
+  --dash-color: --value(--color-*);
+}
+@utility dash-4 {
+  --dash-size: 4px;
+}
+@utility dash-t-* {
+  --dash-t: calc(--value(integer) * 1px);
+}
+@utility dash-r-* {
+  --dash-r: calc(--value(integer) * 1px);
+}
+@utility dash-b-* {
+  --dash-b: calc(--value(integer) * 1px);
+}
+@utility dash-l-* {
+  --dash-l: calc(--value(integer) * 1px);
+}
+@utility dash-x-* {
+  --dash-l: calc(--value(integer) * 1px);
+  --dash-r: calc(--value(integer) * 1px);
+}
+@utility dash-y-* {
+  --dash-t: calc(--value(integer) * 1px);
+  --dash-b: calc(--value(integer) * 1px);
+}
+
+/*
+ * Glow surface — now a solid dark card (user, 2026-11-05: "solid color"): surface-card-dark #25262B, no accent wash
+ * or gradient border. Kept the 1px transparent border so layout is unchanged. Used by About › Our Mission
+ * (4354:2530), End Users › step 01 (4354:843) and the Contact profile card.
+ */
+@utility surface-glow {
+  border: 1px solid transparent;
+  background-color: var(--color-surface-card-dark);
+}
+@utility surface-glow-strong {
+  --glow-wash: 16%;
+}
+
+/*
+ * Micro-animations. Only with JS (html.js, set in BaseLayout) and only when the visitor hasn't asked for
+ * reduced motion; otherwise everything is simply in place.
+ *  - [data-reveal] inside a [data-reveal-group]: arrives whole from 12px below, staggered in reading order
+ *    (--i × 50ms, capped at 5, set by src/scripts/motion.ts) once the group scrolls into view.
+ *    Variants: data-reveal="blur" also sharpens from a 6px blur (large titles); data-reveal="zoom" settles from
+ *    104% instead of rising (photos).
+ *  - [data-marker]: the EU badge on the Home hero eyebrow pops in from 0 with a small overshoot, just after its eyebrow.
+ *  - [data-draw="v"|"h"|"x"]: crosshair strokes and dashed connectors draw out from their centre / left.
+ *  - The navbar fades down 6px on load.
+ * Only opacity, translate, scale and filter animate (compositor-friendly).
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .js [data-reveal] {
+    opacity: 0;
+    translate: 0 12px;
+  }
+  /* The reveal owns the transition only until it lands; then [data-settled] hands back to the element's own
+     hover transitions (otherwise they'd be replaced and inherit the stagger delay). */
+  .js [data-reveal='blur'] {
+    filter: blur(6px);
+  }
+  .js [data-reveal='zoom'] {
+    translate: none;
+    scale: 1.04;
+  }
+  .js [data-reveal]:not([data-settled]) {
+    transition:
+      opacity 0.4s var(--ease-arrive),
+      translate 0.4s var(--ease-arrive),
+      scale 0.5s var(--ease-arrive),
+      filter 0.4s var(--ease-arrive);
+    /* Stagger 50ms per item, capped at 5 items, so a group lands in ~0.65s (Square One, 2026-11-06). */
+    transition-delay: calc(min(var(--i, 0), 5) * 50ms);
+  }
+  .js [data-revealed] [data-reveal] {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+    filter: none;
+  }
+  .js [data-marker] {
+    transition: scale 0.4s var(--ease-pop);
+    transition-delay: calc(min(var(--i, 0), 5) * 50ms + 0.18s);
+  }
+  .js [data-reveal-group]:not([data-revealed]) [data-marker] {
+    scale: 0;
+  }
+  .js body > header {
+    animation: nav-in 0.4s var(--ease-arrive) both;
+  }
+  @keyframes nav-in {
+    from {
+      opacity: 0;
+      translate: 0 -6px;
+    }
+  }
+  .js [data-draw] {
+    transition: scale 0.5s var(--ease-travel) 0.25s;
+  }
+  .js [data-reveal-group]:not([data-revealed]) [data-draw='v'] {
+    scale: 1 0;
+  }
+  .js [data-reveal-group]:not([data-revealed]) [data-draw='h'] {
+    scale: 0 1;
+  }
+  .js [data-reveal-group]:not([data-revealed]) [data-draw='x'] {
+    scale: 0 1;
+    transform-origin: left center;
+  }
+}
+
+/*
+ * Focus ring: a 2px light-grey outline (button-fill), 2px off the element (user, 2026-11-06: "leave light grey
+ * only"; was a dark outline with a mint ring). Note: on the light cards it is low contrast (about 1.1:1 on
+ * surface-card), below WCAG 1.4.11's 3:1; on dark surfaces it reads clearly.
+ */
+@utility focus-ring {
+  outline: 2px solid var(--color-button-fill);
+  outline-offset: 2px;
+}
+
+/* Every other focusable element gets the same ring, so the browser's default (which follows the system accent
+   colour, e.g. pink on a Mac set to pink) never shows (user, 2026-11-07). Utilities such as outline-none win. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-button-fill);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * Card hover (Card, ResearchCard, StepCard): the surface eases over 300ms, the card lifts 4px with a soft shadow on
+ * --ease-arrive. Light ↔ dark text would pass through the surface's grey if both moved together, so the text
+ * flips in 80ms around the surface's midpoint (30ms delay), so the low-contrast moment is a frame or two. The
+ * lift is motion; colours stay for
+ * reduced motion.
+ */
+/* Subtle card hover (user, 2026-11-05): the card keeps its colour, gains a soft shadow and lifts 2px. */
+@utility card-hover {
+  transition:
+    box-shadow 0.25s var(--ease-arrive),
+    transform 0.25s var(--ease-arrive);
+  &:hover,
+  &:focus-within {
+    box-shadow: var(--shadow-lift);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &:hover,
+    &:focus-within {
+      transform: translateY(-2px);
+    }
+  }
+}
+
+html {
+  font-family: var(--font-sans);
+  color: var(--color-primary);
+  background: var(--color-surface-page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Reflow at 320px (WCAG 1.4.10): long words and email addresses wrap instead of pushing the page sideways.
+   Headings also hyphenate, so "Cybersecurity" at hero size fits a phone. Wider screens are unaffected. */
+body {
+  overflow-wrap: break-word;
+}
+h1 {
+  hyphens: auto;
+}
+/* Email addresses have no break points; let them break anywhere (also inside flex rows and inline-blocks). */
+a[href^='mailto:'] {
+  overflow-wrap: anywhere;
+}
+
+/* Market colours for the investor network and vendor lookup charts (live site, 2026-11-05). `static` so the
+   variables exist at runtime for the scripts that draw SVG (src/scripts/markets.ts). */
+@theme static {
+  --color-market-soc: #7ecfbd;
+  --color-market-aisec: #a5b4fc;
+  --color-market-ctem: #f0b86e;
+  --color-market-other: #8a8b96;
+}
+
+/* Chip palette: Figma "Chips" frame (4474:10929, user 2026-11-07), Radix step 8. Rule: never put chips of the same
+   colour family next to each other. Families: greens (green, jade, lime) · blues/violets (blue, cyan, indigo, iris) ·
+   pinks/purples (ruby, plum) · warm (orange, yellow, bronze) · neutral (mauve, mauve-light). */
+@theme static {
+  --color-chip-green: #5bb98b;
+  --color-chip-jade: #56ba9f;
+  --color-chip-lime: #8db654;
+  --color-chip-blue: #5eb1ef;
+  --color-chip-cyan: #3db9cf;
+  --color-chip-indigo: #8da4ef;
+  --color-chip-iris: #9b9ef0;
+  --color-chip-ruby: #e592a3;
+  --color-chip-plum: #cf91d8;
+  --color-chip-orange: #ec9455;
+  --color-chip-yellow: #d5ae39;
+  --color-chip-bronze: #c2a499;
+  --color-chip-mauve: #bcbac7;
+  --color-chip-mauve-light: #e3dfe6;
+  /* What each chip means: each market takes its card illustration's colour (AI SOC robot indigo, Securing AI green,
+     Exposure Management blue, Europe the EU stars' yellow, since blue would sit next to blue). Neighbours in
+     "Markets we track" and the vendor search: indigo · green · blue · yellow · neutral. */
+  --color-chip-soc: var(--color-chip-indigo);
+  --color-chip-aisec: var(--color-chip-green);
+  --color-chip-ctem: var(--color-chip-blue);
+  --color-chip-eu: var(--color-chip-yellow);
+  --color-chip-pink: var(--color-chip-ruby);
+  --color-chip-other: var(--color-chip-mauve-light);
+}
+
+/* shadcn colour names used by src/components/ui/* (Analytics Bento, user 2026-11-07), mapped onto the site tokens
+   so vendored shadcn components render in the system palette. Muted text is the one 70% step. */
+@theme static {
+  --color-background: var(--color-surface-page);
+  --color-foreground: var(--color-primary);
+  --color-card: var(--color-surface-card);
+  --color-card-foreground: var(--color-primary);
+  --color-muted: var(--color-surface-card-alt);
+  --color-muted-foreground: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  --color-border: var(--color-button-fill);
+  --color-popover: var(--color-surface-card-alt);
+  --color-popover-foreground: var(--color-primary);
+  --color-ring: var(--color-button-fill);
+}
+
+/* Swipe row (phones, user 2026-11-07): below md a card grid becomes one horizontal, snap-scrolling row of
+   cards at 85% of the row, so the next card peeks in. md and up it stays the grid it was. */
+@utility swipe-row {
+  @media (width < 48rem) {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    & > * {
+      flex: 0 0 85%; /* one card plus a peek of the next, whatever the frame width */
+      scroll-snap-align: start;
+    }
+  }
+}
+
+/* Tap targets (Square One principles, 2026-11-06): links that must keep their small look get an invisible hit area of
+   at least 44×44px centred on them (WCAG 2.5.8 / the 44pt touch guide). The link itself stays unchanged. */
+@utility tap-target {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    translate: -50% -50%;
+  }
+}
+
+/* Tabs on touch screens: 44px options (36px with a mouse), 52px bar. Tabs.tsx sets its size inline, hence !important. */
+@media (pointer: coarse) {
+  .site-tabs {
+    --pn-h: 52px !important;
+    --pn-inner: 44px !important;
+  }
+}
+
+/* Gliding hover sheet (src/scripts/glide.ts): once the script runs, the sheet draws the hover / open / current fill,
+   so the items drop their own. Without JS the items keep their fills. */
+[data-glide-ready='nav'] [data-glide-item='nav'],
+[data-glide-ready='menu'] [data-glide-item='menu'],
+[data-glide-ready='sections'] [data-glide-item='sections'] {
+  background-color: transparent !important;
+}
+
+/* Tabs (Tabs.tsx: React Bits PillNav, vendor styles in PillNav.css): the site's radius-nav instead of round pills,
+   like the navbar CTA pair (user, 2026-11-06). */
+.site-tabs .pill-nav__bar,
+.site-tabs .pill-nav__item,
+.site-tabs .pill-nav__glide {
+  border-radius: var(--radius-button);
+}
+
+/* Partner LogoLoop (vendor React Bits styles in LogoLoop.css): centre every logo on the row instead of the text
+   baseline, so short wordmarks like Auguria line up with taller marks. */
+.partner-loop .logoloop__item {
+  display: flex;
+  align-items: center;
+}
+
+/* Button press ripple (Button.astro): a circle in the button's text colour growing from the press point. It
+   starts at 30%, holds most of its strength while it spreads, then fades out; 600ms in all. Content stays above. */
+.btn-ripple {
+  position: absolute;
+  z-index: -1;
+  border-radius: 9999px;
+  background: currentColor;
+  pointer-events: none;
+  transform: scale(0);
+  opacity: 0.3;
+  animation: btn-ripple 600ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+@keyframes btn-ripple {
+  60% {
+    opacity: 0.22;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* A light section that follows a dark band (Section tone="dark") needs its own top padding, even when it was
+   written to follow on from a light section (padding="bottom"). */
+section[data-tone='dark'] + section:not([data-tone='dark']) > [data-reveal-group] {
+  padding-top: var(--spacing-section-y);
+}
+
+/* Rules and frames on dark bands use the footer's dark divider colour (Figma 4420:2688, user 2026-11-05):
+   BlueprintFrame dashes and crosshairs inside Section tone="dark". Cards inside keep their own colours. */
+section[data-tone='dark'] > [data-reveal-group] > .border-dash {
+  --dash-color: var(--color-line-divider-dark);
+}
+section[data-tone='dark'] > [data-reveal-group] > .border-dash > [aria-hidden='true'] > [data-draw] {
+  background-color: var(--color-line-divider-dark);
+}
+
+/* Live dot beside "Generated …" in the hero clock (user, 2026-11-07): a very slow beep, a ring that swells and fades
+   every 3s. Off for reduced motion (the dot stays, solid). */
+@media (prefers-reduced-motion: no-preference) {
+  .live-beep {
+    animation: live-beep 3s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+}
+@keyframes live-beep {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  70%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+/* Sections are 120px top and bottom at every width (layout spec, Mariam 2026-11-11; phones were 64px). */
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * Page rules for the Python renderer (app/services/market_cf.py), in place of Mariam's React islands.
+ * ------------------------------------------------------------------------------------------------------------- */
+
+/* TrendSpark: the line draws in once (1.4s), the end dot is drawn at once. Still for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .js .cf-spark-line {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: cf-spark-draw 1.4s cubic-bezier(0.3, 0.8, 0.2, 1) 0.2s forwards;
+  }
+}
+@keyframes cf-spark-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* The Market Maturity Map: the v2 arc SVG (market_report_html._horizon_svg) in the site's palette. Its fills are
+   literal hex values, remapped here; the axis legend is dropped at card width (names show on hover). */
+.cf-map {
+  position: relative;
+}
+.cf-map svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cf-map svg svg,
+.cf-map .mm-hz-legend,
+.cf-map .mm-hz-axis {
+  display: none;
+}
+.cf-map svg text {
+  font-family: var(--font-sans);
+  font-size: 26px;
+}
+.cf-map [fill='#f8fafc'] {
+  fill: var(--color-surface-card-alt);
+}
+.cf-map [stroke='#f8fafc'] {
+  stroke: var(--color-surface-card);
+}
+.cf-map [stroke='#e2e8f0'],
+.cf-map [stroke='#cbd5e1'] {
+  stroke: var(--color-button-fill);
+}
+.cf-map [fill='#64748b'],
+.cf-map [fill='#475569'],
+.cf-map [fill='#334155'],
+.cf-map [fill='#94a3b8'] {
+  fill: color-mix(in srgb, var(--color-primary) 70%, transparent);
+}
+.cf-map [stroke='#64748b'],
+.cf-map [stroke='#334155'],
+.cf-map [stroke='#0f172a'] {
+  stroke: var(--color-primary);
+}
+.cf-map [fill='#0f172a'],
+.cf-map [fill='#1e293b'] {
+  fill: var(--color-primary);
+}
+.cf-map .mm-hz-dot {
+  cursor: pointer;
+}
+.cf-map .mm-hz.mm-top .mm-hz-pt[data-tail],
+.cf-map.mm-top .mm-hz-pt[data-tail],
+.cf-map.mm-top .mm-hz-trail[data-tail] {
+  display: none;
+}
+.cf-map .mm-hz-tip {
+  position: absolute;
+  z-index: 5;
+  max-width: 18rem;
+  padding: 8px 12px;
+  border-radius: var(--radius-button);
+  background: var(--color-surface-card-alt);
+  box-shadow: var(--shadow-lift);
+  color: var(--color-primary);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+  pointer-events: none;
+}
+.cf-map .mm-hz-tip table {
+  margin-top: 4px;
+  border-collapse: collapse;
+}
+.cf-map .mm-hz-tip td {
+  padding: 0 8px 0 0;
+}
+.cf-map .mm-hz-tip .mm-src {
+  color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+}
+.cf-map-key .mm-hz-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding-top: 12px;
+  font-size: var(--text-caption);
+}
+.cf-map-key .mm-hz-seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cf-map-key .mm-src {
+  color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+}
+
+/* Long-form text (our pieces, About): the system's type steps, measure-wide paragraphs, underlined links. */
+.cf-prose {
+  font-size: var(--text-body-l);
+  line-height: var(--text-body-l--line-height);
+}
+.cf-prose > *,
+.cf-prose section > * {
+  max-width: var(--container-measure);
+}
+.cf-prose h2 {
+  margin-top: 24px;
+  font-size: var(--text-h3);
+  line-height: var(--text-h3--line-height);
+  letter-spacing: var(--text-h3--letter-spacing);
+  font-weight: 500;
+  color: var(--color-heading);
+}
+.cf-prose h3 {
+  margin-top: 16px;
+  font-size: var(--text-h4);
+  line-height: var(--text-h4--line-height);
+  font-weight: 500;
+  color: var(--color-heading);
+}
+.cf-prose p,
+.cf-prose ul,
+.cf-prose ol {
+  margin-top: 12px;
+}
+.cf-prose ul {
+  list-style: disc;
+  padding-left: 1.25em;
+}
+.cf-prose ol {
+  list-style: decimal;
+  padding-left: 1.25em;
+}
+.cf-prose a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.cf-prose strong {
+  font-weight: 600;
+}
+.cf-prose blockquote {
+  margin-top: 12px;
+  padding-left: 16px;
+  border-left: 2px solid var(--color-button-fill);
+}
+
+/* The forms' honeypot field stays out of sight and out of the tab order. */
+.mm-hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+/* A withheld figure in the shared view: digits are already scrubbed; the blur is the visible cue. */
+.n-blur {
+  filter: blur(4px);
+  user-select: none;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * The other views (Analyst View, News river, briefing, Consensus, Three horizons, vendor pages, Pricing, Advisory):
+ * their v2 markup inside .mm-news.mm-v2.cf-legacy, on this system's tokens. The v2 variables are pointed at the
+ * tokens first, so most of the old rules follow without edits; then cards, headings, tables, drawers, stories and
+ * buttons take the system's shapes (Panel, DrawerPanel, StoryItem, Button). Unlayered on purpose: it must beat the
+ * old rules, which are unlayered too.
+ * ------------------------------------------------------------------------------------------------------------- */
+.cf-legacy {
+  --area-bg: transparent;
+  --wrap: var(--color-surface-card);
+  --wrap-2: var(--color-surface-card-alt);
+  --sidebar-border: var(--color-button-fill);
+  --separator-dark: var(--color-line-divider-dark);
+  --mark-bg: var(--color-surface-card-alt);
+  --text-primary: var(--color-primary);
+  --text-secondary: var(--color-primary);
+  --text-muted: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  --text-subtle: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  --text-on-dark: var(--color-on-dark);
+  --accent: var(--color-button-primary);
+  --accent-strong: var(--color-surface-dark);
+  --accent-strong-hover: var(--color-heading);
+  --accent-ink: var(--color-primary);
+  --accent-text-active: var(--color-nav-hover);
+  --accent-tint-30: color-mix(in srgb, var(--color-button-primary) 30%, transparent);
+  --accent-tint-15: color-mix(in srgb, var(--color-button-primary) 15%, transparent);
+  --accent-tint-08: color-mix(in srgb, var(--color-primary) 6%, transparent);
+  --on-accent: var(--color-on-dark);
+  --beat-moves: #cc4e00;
+  --beat-launches: #0d74ce;
+  --beat-hiring: #218358;
+  --beat-cases: #953ea3;
+  --beat-voices: #ca244d;
+  --beat-social: #107d98;
+  --beat-research: #9e6c00;
+  --m-green: #218358;
+  --m-red: #ca244d;
+  --m-amber: #9e6c00;
+  --m-orange: #cc4e00;
+  --mention: #0d74ce;
+  --chip-soft: var(--color-surface-card-alt);
+  --chip-soft-hover: var(--color-button-fill);
+  --chip-muted: var(--color-surface-card-alt);
+  --chip-muted-hover: var(--color-button-fill);
+  --shadow-hairline: none;
+  --shadow-lift: var(--shadow-lift);
+  --shadow-pop: var(--shadow-lift);
+  --shadow-panel: none;
+  --w-read: 400;
+  --font-read: var(--font-sans);
+  --fs-micro: 12px;
+  --fs-meta: 14px;
+  --fs-small: 14px;
+  --fs-body: 16px;
+  --fs-lead: 20px;
+  --fs-h3: 20px;
+  --fs-h2: 24px;
+  --fs-h1: 40px;
+  --r-xs: 2px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-control: 6px;
+  --r-xl: 8px;
+  --r-2xl: 8px;
+  --r-card: 8px;
+  --r-area: 8px;
+  color: var(--color-primary);
+  font-family: var(--font-sans);
+  line-height: 1.4;
+}
+.cf-legacy.mm-news.mm-v2 {
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  font-family: var(--font-sans);
+}
+.mm-v2.cf-legacy a {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  text-underline-offset: 4px;
+}
+.mm-v2.cf-legacy a:hover {
+  text-decoration-color: var(--color-primary);
+}
+.mm-v2.cf-legacy p,
+.mm-v2.cf-legacy li {
+  font-family: var(--font-sans);
+}
+.mm-v2.cf-legacy ul:not([class]),
+.mm-v2.cf-legacy .n-evidence {
+  list-style: disc;
+  padding-left: 1.25em;
+}
+.mm-v2.cf-legacy ol:not([class]) {
+  list-style: decimal;
+  padding-left: 1.25em;
+}
+
+/* Layout: the report's main column and aside become the page's column + 384px sidebar. */
+.mm-v2.cf-legacy .n-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-grid);
+  padding: 0;
+}
+.mm-v2.cf-legacy .n-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-grid);
+  align-items: start;
+  padding: 0;
+}
+@media (width >= 64rem) {
+  .mm-v2.cf-legacy .n-grid {
+    grid-template-columns: minmax(0, 1fr) 384px;
+  }
+  .mm-v2.cf-legacy .n-aside {
+    position: sticky;
+    top: 80px;
+  }
+}
+
+/* Cards: every block is a Panel (surface-card, radius-md, 24/32px padding). */
+.mm-v2.cf-legacy .n-block,
+.mm-v2.cf-legacy section.n-block,
+.mm-v2.cf-legacy #mm-developments,
+.mm-v2.cf-legacy .n-aside > *,
+.mm-v2.cf-legacy .mm-trial,
+.mm-v2.cf-legacy .n-plain,
+.mm-v2.cf-legacy .v2-card,
+.mm-v2.cf-legacy .v2-sec,
+.mm-v2.cf-legacy .mm-river,
+.mm-v2.cf-legacy .n-day-block {
+  margin: 0;
+  padding: 24px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+  box-shadow: none;
+}
+@media (width >= 48rem) {
+  .mm-v2.cf-legacy .n-block,
+  .mm-v2.cf-legacy #mm-developments,
+  .mm-v2.cf-legacy .mm-trial {
+    padding: 32px;
+  }
+}
+.mm-v2.cf-legacy .n-plain .n-plain,
+.mm-v2.cf-legacy .mm-drawer .n-block,
+.mm-v2.cf-legacy .mm-drawer .n-plain {
+  padding: 0;
+  background: transparent;
+}
+
+/* Headings in the system's steps: section titles at H3 (24px), sub-heads at H4 (20px), labels at 16px. */
+.mm-v2.cf-legacy h1 {
+  font-size: var(--text-h1);
+  line-height: var(--text-h1--line-height);
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+.mm-v2.cf-legacy h2,
+.mm-v2.cf-legacy .n-sec-head h2 {
+  font-size: var(--text-h3);
+  line-height: var(--text-h3--line-height);
+  letter-spacing: -0.01em;
+  font-weight: 500;
+  color: var(--color-heading);
+}
+.mm-v2.cf-legacy h3 {
+  font-size: var(--text-h4);
+  line-height: var(--text-h4--line-height);
+  letter-spacing: -0.01em;
+  font-weight: 500;
+  color: var(--color-heading);
+}
+.mm-v2.cf-legacy h4 {
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  font-weight: 500;
+}
+.mm-v2.cf-legacy .n-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.mm-v2.cf-legacy .n-updated,
+.mm-v2.cf-legacy .mm-src,
+.mm-v2.cf-legacy .n-note,
+.mm-v2.cf-legacy .n-coverage,
+.mm-v2.cf-legacy .n-cites,
+.mm-v2.cf-legacy .n-period,
+.mm-v2.cf-legacy .n-byline,
+.mm-v2.cf-legacy .n-row-label,
+.mm-v2.cf-legacy .n-social-meta,
+.mm-v2.cf-legacy .section-eyebrow {
+  color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Drawers (Evidence, Tracked vendors, Method, the map): DrawerPanel, a card whose summary is the title and blurb
+   with a plus that turns into a minus. */
+.mm-v2.cf-legacy details.mm-drawer {
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+  scroll-margin-top: 96px;
+}
+.mm-v2.cf-legacy .mm-drawer > summary {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 72px 24px 24px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  list-style: none;
+  background: transparent;
+}
+.mm-v2.cf-legacy .mm-drawer > summary::-webkit-details-marker {
+  display: none;
+}
+.mm-v2.cf-legacy .mm-drawer > summary::after {
+  content: '+';
+  position: absolute;
+  top: 28px;
+  right: 24px;
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-button);
+  background: var(--color-surface-page);
+  font-size: 18px;
+  line-height: 1;
+}
+.mm-v2.cf-legacy .mm-drawer[open] > summary::after {
+  content: '−';
+}
+@media (width >= 48rem) {
+  .mm-v2.cf-legacy .mm-drawer > summary {
+    padding: 32px 88px 32px 32px;
+  }
+  .mm-v2.cf-legacy .mm-drawer > summary::after {
+    top: 36px;
+    right: 32px;
+  }
+  .mm-v2.cf-legacy .mm-drawer-body {
+    padding: 0 32px 32px !important;
+  }
+}
+.mm-v2.cf-legacy .mm-drawer-t {
+  font-size: var(--text-heading-m-strong);
+  line-height: var(--text-heading-m-strong--line-height);
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+@media (width >= 48rem) {
+  .mm-v2.cf-legacy .mm-drawer-t {
+    font-size: var(--text-h2);
+    line-height: var(--text-h2--line-height);
+  }
+}
+.mm-v2.cf-legacy .mm-drawer-b {
+  max-width: var(--container-measure);
+  color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.mm-v2.cf-legacy .mm-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 0 24px 24px !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+/* Tables: caption-size text, a solid rule under the head, dashed rules between rows (DevelopmentTable). */
+.mm-v2.cf-legacy table,
+.mm-v2.cf-legacy .mm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  background: transparent;
+}
+.mm-v2.cf-legacy th {
+  padding: 8px 16px 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-button-fill);
+  background: transparent;
+  color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  font-weight: 400;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.mm-v2.cf-legacy td {
+  padding: 12px 16px 12px 0;
+  border: 0;
+  border-bottom: 1px dashed var(--color-button-fill);
+  background: transparent;
+  vertical-align: top;
+}
+.mm-v2.cf-legacy tr:last-child td {
+  border-bottom: 0;
+}
+.mm-v2.cf-legacy tbody tr:nth-child(even) td,
+.mm-v2.cf-legacy tbody tr:hover td {
+  background: transparent;
+}
+
+/* Stories (Developments): StoryItem rows on dashed rules, the tag as a chip. */
+.mm-v2.cf-legacy .n-story {
+  padding: 24px 0;
+  border: 0;
+  border-top: 1px dashed var(--color-button-fill);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.mm-v2.cf-legacy .n-story:first-of-type {
+  border-top: 0;
+}
+.mm-v2.cf-legacy .n-story::before {
+  display: none;
+}
+.mm-v2.cf-legacy .n-story-tag {
+  display: inline-flex;
+  margin: 0 0 12px;
+  padding: 6px 12px;
+  border-radius: var(--radius-nav);
+  background: var(--color-chip-mauve-light);
+  color: var(--color-primary);
+  font-size: var(--text-body);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.mm-v2.cf-legacy .n-story h3 {
+  margin: 0 0 12px;
+}
+.mm-v2.cf-legacy .n-story-sum,
+.mm-v2.cf-legacy .n-why,
+.mm-v2.cf-legacy .n-finding > p {
+  max-width: var(--container-measure);
+  color: var(--color-primary);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+.mm-v2.cf-legacy .n-support {
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  font-size: var(--text-caption);
+}
+.mm-v2.cf-legacy .n-support strong {
+  font-weight: 400;
+}
+.mm-v2.cf-legacy .n-thumb {
+  width: 100%;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  margin: 0 0 16px;
+  border-radius: var(--radius-nav);
+  object-fit: cover;
+}
+.mm-v2.cf-legacy .n-story-img {
+  display: block;
+}
+
+/* Findings (Executive assessment): numbered, dashed rules between, as Highlights opened. */
+.mm-v2.cf-legacy .n-findings {
+  counter-reset: f;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mm-v2.cf-legacy .n-finding {
+  counter-increment: f;
+  position: relative;
+  padding: 16px 0 16px 40px;
+  border-top: 1px dashed var(--color-button-fill);
+}
+.mm-v2.cf-legacy .n-finding:first-child {
+  border-top: 0;
+}
+.mm-v2.cf-legacy .n-finding::before {
+  content: counter(f);
+  position: absolute;
+  top: 16px;
+  left: 0;
+  width: 24px;
+  color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.mm-v2.cf-legacy .n-finding h3 {
+  margin-bottom: 12px;
+  font-size: var(--text-body-l);
+  line-height: var(--text-body-l--line-height);
+  font-weight: 400;
+}
+
+/* Rows, stats and metrics. */
+.mm-v2.cf-legacy .n-row {
+  border-color: var(--color-button-fill);
+  border-style: dashed;
+}
+.mm-v2.cf-legacy .mm-stats,
+.mm-v2.cf-legacy .n-metrics {
+  gap: 12px;
+}
+.mm-v2.cf-legacy .mm-stat,
+.mm-v2.cf-legacy .n-metric {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card-alt);
+  box-shadow: none;
+}
+.mm-v2.cf-legacy .n-metric-value,
+.mm-v2.cf-legacy .mm-stat-value {
+  color: var(--color-heading);
+  font-weight: 500;
+}
+
+/* Buttons: the system's dark button; the shared view's trial ask stays the pink primary. */
+.mm-v2.cf-legacy .mm-btn,
+.mm-v2.cf-legacy button:not([data-switch]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px var(--spacing-panel);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-surface-dark);
+  color: var(--color-on-dark);
+  font-family: var(--font-sans);
+  font-size: var(--text-button);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.mm-v2.cf-legacy .mm-btn:hover {
+  background: var(--color-heading);
+  color: var(--color-on-dark);
+}
+.mm-v2.cf-legacy .mm-trial .mm-btn,
+.mm-v2.cf-legacy .v2-inq .mm-btn,
+.mm-v2.cf-legacy .mm-btn-primary {
+  background: var(--color-button-primary);
+  color: var(--color-surface-hero);
+}
+.mm-v2.cf-legacy input:not([type='hidden']),
+.mm-v2.cf-legacy select,
+.mm-v2.cf-legacy textarea {
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-surface-card-alt);
+  color: var(--color-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-label);
+}
+.mm-v2.cf-legacy textarea {
+  padding: 12px 16px;
+}
+.mm-v2.cf-legacy label {
+  color: var(--color-primary);
+  font-size: var(--text-caption);
+}
+
+/* The maturity map controls (arc / grid, highlight, top 40 / all, start-ups / incumbents) as light Tabs. */
+.mm-v2.cf-legacy .mm-hz-switch button,
+.mm-v2.cf-legacy .mm-hz-chips button,
+.mm-v2.cf-legacy .mm-hz-show button,
+.mm-v2.cf-legacy .mm-hz-incsw button {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-surface-page);
+  color: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+.mm-v2.cf-legacy .mm-hz-switch button[aria-selected='true'],
+.mm-v2.cf-legacy .mm-hz-show button[aria-pressed='true'],
+.mm-v2.cf-legacy .mm-hz-incsw button[aria-pressed='true'] {
+  background: var(--color-surface-dark);
+  color: var(--color-on-dark);
+}
+.mm-v2.cf-legacy .mm-hz-chips button[aria-pressed='true'] {
+  background: var(--mm-hl);
+  color: var(--color-white);
+}
+.mm-v2.cf-legacy .mm-hz-tip {
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-surface-card-alt);
+  box-shadow: var(--shadow-lift);
+  color: var(--color-primary);
+  font-size: var(--text-caption);
+}
+.mm-v2.cf-legacy .mm-hz svg text {
+  font-family: var(--font-sans);
+}
+
+/* Blurred figures and the trial ask in the shared view. */
+.mm-v2.cf-legacy .mm-teaser {
+  border-radius: var(--radius-md);
+}
+
+/* Specificity fixes: the v2 rules inset every block (margin 0 16px) and lay drawers out as a grid. */
+.cf-legacy.mm-news.mm-v2 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-grid);
+}
+.mm-v2.cf-legacy .n-main > *,
+.mm-v2.cf-legacy > .mm-drawer,
+.mm-v2.cf-legacy .n-river > * {
+  margin: 0;
+}
+.mm-v2.cf-legacy .mm-drawer > summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 0;
+  text-align: left;
+  border: 0;
+  min-height: 0;
+}
+.mm-v2.cf-legacy .mm-drawer[open] > summary {
+  border-bottom: 0;
+}
+.mm-v2.cf-legacy .mm-drawer > summary:hover {
+  background: transparent;
+}
+.mm-v2.cf-legacy .mm-drawer > summary::after {
+  position: absolute;
+  color: var(--color-primary);
+}
+.mm-v2.cf-legacy .mm-btn,
+.mm-v2.cf-legacy a.mm-btn {
+  display: inline-flex;
+  min-height: 46px;
+  margin: 12px 0 0;
+  padding: 14px var(--spacing-panel);
+  background: var(--color-surface-dark) !important;
+  color: var(--color-on-dark) !important;
+  text-decoration: none !important;
+}
+.mm-v2.cf-legacy .mm-trial .mm-btn,
+.mm-v2.cf-legacy .v2-inq .mm-btn {
+  background: var(--color-button-primary) !important;
+  color: var(--color-surface-hero) !important;
+}
+
+/* Consensus and Three horizons: the report cover and cards on the system's surfaces. */
+.mm-v2.cf-legacy .cover {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-dark);
+  color: var(--color-on-dark);
+}
+.mm-v2.cf-legacy .cover * {
+  color: inherit;
+}
+.mm-v2.cf-legacy .es-card,
+.mm-v2.cf-legacy .scenario-card,
+.mm-v2.cf-legacy .card,
+.mm-v2.cf-legacy .horizon-section {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+  box-shadow: none;
+}
+.mm-v2.cf-legacy .container {
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+}
+
+/* Vendor names with their dot and mark stay on one line; the vendor page's grid is the column + 384px sidebar. */
+.mm-v2.cf-legacy .v2-vendor {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mm-v2.cf-legacy .v2-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-grid);
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+@media (width >= 64rem) {
+  .mm-v2.cf-legacy .v2-grid {
+    grid-template-columns: minmax(0, 1fr) 384px;
+  }
+  .mm-v2.cf-legacy .v2-grid > .v2-one {
+    grid-column: 1 / -1;
+  }
+}
+.mm-v2.cf-legacy .v2-main,
+.mm-v2.cf-legacy .v2-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-grid);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+/* Forms on Pricing and Advisory: the label over its field, full-width fields. */
+.mm-v2.cf-legacy .v2-inq form > div,
+.mm-v2.cf-legacy .v2-inq form .f {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mm-v2.cf-legacy .v2-inq input:not([type='radio']):not([type='checkbox']):not([type='hidden']),
+.mm-v2.cf-legacy .v2-inq textarea {
+  width: 100%;
+  max-width: 34rem;
+}
+/* Pricing and Advisory read as one 800px column, like the site's other single pages. */
+.mm-v2.cf-legacy .v2-inq {
+  width: 100%;
+  max-width: 50rem;
+  margin: 0 auto;
+}
+/* The map's control row wraps on phones instead of pushing the page sideways. */
+.mm-v2.cf-legacy .mm-hz-switch,
+.mm-v2.cf-legacy .mm-hz-incsw {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mm-v2.cf-legacy .mm-hz-chips,
+.mm-v2.cf-legacy .mm-hz-show {
+  flex-wrap: wrap;
+  margin-left: 0;
+}
+/* Flex children keep their min-content width by default; a wide report title then pushed past a phone screen. */
+.mm-v2.cf-legacy > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.mm-v2.cf-legacy .cover h1,
+.mm-v2.cf-legacy .cover .title {
+  overflow-wrap: anywhere;
+}
+/* Consensus timeframes stack on phones. */
+@media (width < 48rem) {
+  .mm-v2.cf-legacy .tf-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Card photos (market_cf.photo): the whole image shows over a blurred copy of itself, so a square or tall image
+   in a 16:9 frame is neither cropped nor stretched. .cf-photo-fill is set by the page script for near-fits. */
+.cf-photo {
+  position: relative;
+  overflow: hidden;
+}
+.cf-photo > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.cf-photo > .cf-photo-bg {
+  object-fit: cover;
+  filter: blur(24px);
+  transform: scale(1.2);
+  opacity: 0.6;
+}
+.cf-photo > .cf-photo-fg {
+  object-fit: contain;
+}
+.cf-photo > .cf-photo-fg.cf-photo-fill {
+  object-fit: cover;
+}

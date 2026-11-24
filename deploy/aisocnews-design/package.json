@@ -1,0 +1,7 @@
+{
+  "name": "aisocnews-design",
+  "private": true,
+  "description": "Compiles the Cyber Futurists design tokens (Mariam's AI in the SOC rebuild, global.css) into the CSS the aisocnews.com page inlines. Tailwind scans the Python renderer for class names.",
+  "scripts": { "build": "tailwindcss -i ./input.css -o ../../app/services/market_cf_assets/site.css --minify" },
+  "devDependencies": { "tailwindcss": "4.3.4", "@tailwindcss/cli": "4.3.4" }
+}
