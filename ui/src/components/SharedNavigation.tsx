@@ -13,6 +13,7 @@ import {
   Book, MessageSquare, Chrome, Compass
 } from 'lucide-react';
 import { useModules } from '../hooks/useModules';
+import { AunooLogo } from './AunooLogo';
 
 interface SharedNavigationProps {
   currentPage: 'health' | 'anticipate' | 'investigate' | 'gather';
@@ -60,252 +61,133 @@ export function SharedNavigation({ currentPage, onTopicEditorClick, dedicatedMod
     }));
   };
 
+  const subItem = (href: string, Icon: typeof Sliders, label: string) => (
+    <li>
+      <a href={href} className="aunoo-nav__item aunoo-nav__item--sub">
+        <Icon className="aunoo-nav__icon" />
+        <span className="aunoo-nav__text">{label}</span>
+      </a>
+    </li>
+  );
+
+  const externalItem = (href: string, Icon: typeof Book, label: string) => (
+    <li>
+      <a href={href} target="_blank" rel="noopener noreferrer" className="aunoo-nav__item aunoo-nav__item--sub">
+        <Icon className="aunoo-nav__icon" />
+        <span className="aunoo-nav__text">{label}</span>
+      </a>
+    </li>
+  );
+
+  const mainItem = (page: SharedNavigationProps['currentPage'], href: string, Icon: typeof Home, label: string) => (
+    <li>
+      <a href={href} className="aunoo-nav__item" aria-current={currentPage === page ? 'page' : undefined}>
+        <Icon className="aunoo-nav__icon" />
+        <span className="aunoo-nav__text">{label}</span>
+      </a>
+    </li>
+  );
+
+  const disclosure = (key: string, Icon: typeof Settings, label: string) => (
+    <button
+      type="button"
+      onClick={() => toggleSection(key)}
+      className="aunoo-nav__item"
+      aria-expanded={!!expandedSections[key]}
+    >
+      <Icon className="aunoo-nav__icon" />
+      <span className="aunoo-nav__text">{label}</span>
+      <ChevronDown className="aunoo-nav__chevron" />
+    </button>
+  );
+
+  // Sidebar styling: styles/aunoo-shell.css (aunoo design system)
   return (
-    <div className="w-64 shrink-0 bg-white dark:bg-[#232326] shadow-lg flex flex-col border-r border-gray-200 dark:border-[#35353a] overflow-y-auto">
-      {/* Logo/Brand */}
-      <div className="p-6 border-b border-gray-200 dark:border-[#35353a]">
-        <h2 className="text-lg font-semibold text-pink-500 tracking-wide flex items-center gap-2">
-          AUNOOAI
-          <span title="Beta: features and data are still being tuned"
-                className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded
-                           bg-pink-50 text-pink-600 border border-pink-200
-                           dark:bg-pink-900/30 dark:text-pink-300 dark:border-pink-800">
-            Beta
-          </span>
-        </h2>
-        {dedicated === true && (
-          <div className="text-xs text-gray-500 dark:text-[#a09fa6] tracking-wide mt-0.5">Brand Watcher</div>
-        )}
+    <nav className="aunoo-nav" aria-label="Main">
+      <div className="aunoo-nav__brand">
+        <AunooLogo />
+        {dedicated === true && <div className="aunoo-nav__brand-sub">Brand Watcher</div>}
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 px-3 py-4">
-        {/* General Section */}
-        <div className="mb-4">
-          <div className="text-xs font-semibold text-gray-500 dark:text-[#a09fa6] uppercase tracking-wider px-3 mb-2">
-            General
-          </div>
-          <ul className="space-y-0.5">
-            {/* Operations HQ */}
-            {fullNav && (
-            <li>
-              <a
-                href="/"
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-md text-sm transition-all ${
-                  currentPage === 'health'
-                    ? 'bg-pink-50 dark:bg-pink-900/30 text-pink-600'
-                    : 'text-gray-800 dark:text-[#ededef] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600'
-                }`}
-              >
-                <Home className="w-4.5 h-4.5" />
-                <span>Operations HQ</span>
-              </a>
-            </li>
-            )}
-
-            {/* Anticipate */}
-            {fullNav && (
-            <li>
-              <a
-                href="/trend-convergence"
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-md text-sm transition-all ${
-                  currentPage === 'anticipate'
-                    ? 'bg-pink-50 dark:bg-pink-900/30 text-pink-600'
-                    : 'text-gray-800 dark:text-[#ededef] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600'
-                }`}
-              >
-                <TrendingUp className="w-4.5 h-4.5" />
-                <span>Anticipate</span>
-              </a>
-            </li>
-            )}
-
-            {/* Explore */}
-            <li>
-              <a
-                href="/explore"
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-md text-sm transition-all ${
-                  currentPage === 'investigate'
-                    ? 'bg-pink-50 dark:bg-pink-900/30 text-pink-600'
-                    : 'text-gray-800 dark:text-[#ededef] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600'
-                }`}
-              >
-                <Search className="w-4.5 h-4.5" />
-                <span>{dedicated === true ? 'Brand Watcher' : 'Explore'}</span>
-              </a>
-            </li>
-
-            {/* Gather */}
-            {fullNav && (
-            <li>
-              <a
-                href="/gather"
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-md text-sm transition-all ${
-                  currentPage === 'gather'
-                    ? 'bg-pink-50 dark:bg-pink-900/30 text-pink-600'
-                    : 'text-gray-800 dark:text-[#ededef] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600'
-                }`}
-              >
-                <Download className="w-4.5 h-4.5" />
-                <span>Gather</span>
-              </a>
-            </li>
-            )}
+      <div className="aunoo-nav__groups">
+        <div>
+          <div className="aunoo-nav__label">General</div>
+          <ul className="aunoo-nav__list">
+            {fullNav && mainItem('health', '/', Home, 'Operations HQ')}
+            {fullNav && mainItem('anticipate', '/trend-convergence', TrendingUp, 'Anticipate')}
+            {mainItem('investigate', '/explore', Search, dedicated === true ? 'Brand Watcher' : 'Explore')}
+            {fullNav && mainItem('gather', '/gather', Download, 'Gather')}
           </ul>
         </div>
 
-        {/* Support Section */}
         <div>
-          <div className="text-xs font-semibold text-gray-500 dark:text-[#a09fa6] uppercase tracking-wider px-3 mb-2 mt-2">
-            Support
-          </div>
-          <ul className="space-y-0.5">
-            {/* Settings (Expandable) */}
+          <div className="aunoo-nav__label">Support</div>
+          <ul className="aunoo-nav__list">
             <li>
-              <button
-                onClick={() => toggleSection('settings')}
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-md text-sm transition-all text-gray-800 dark:text-[#ededef] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600"
-              >
-                <div className="flex items-center gap-3">
-                  <Settings className="w-4.5 h-4.5" />
-                  <span>Settings</span>
-                </div>
-                <ChevronDown className={`w-3 h-3 transition-transform ${expandedSections.settings ? 'rotate-180' : ''}`} />
-              </button>
+              {disclosure('settings', Settings, 'Settings')}
               {expandedSections.settings && (
-                <ul className="mt-1 space-y-0.5">
-                  <li>
-                    <a href="/config" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <Sliders className="w-3.5 h-3.5" />
-                      <span className="text-xs">App Configuration</span>
-                    </a>
-                  </li>
+                <ul className="aunoo-nav__list aunoo-nav__sublist">
+                  {subItem('/config', Sliders, 'App Configuration')}
                   {fullNav && (<>
-                  <li>
-                    <a href="/trend-convergence?onboarding=true" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span className="text-xs">AI-guided Topic Setup</span>
-                    </a>
-                  </li>
-                  <li>
+                    {subItem('/trend-convergence?onboarding=true', Sparkles, 'AI-guided Topic Setup')}
                     {onTopicEditorClick ? (
-                      <button
-                        onClick={onTopicEditorClick}
-                        className="w-full flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all"
-                      >
-                        <FolderPlus className="w-3.5 h-3.5" />
-                        <span className="text-xs">Topic Editor</span>
-                      </button>
-                    ) : (
-                      <a href="/create_topic" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                        <FolderPlus className="w-3.5 h-3.5" />
-                        <span className="text-xs">Topic Editor</span>
-                      </a>
-                    )}
-                  </li>
-                  <li>
-                    <a href="/promptmanager" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <Brain className="w-3.5 h-3.5" />
-                      <span className="text-xs">Prompt Engineering</span>
-                    </a>
-                  </li>
-                  <li>
-                    <a href="/model-bias-arena" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <Scale className="w-3.5 h-3.5" />
-                      <span className="text-xs">Model Bias Arena</span>
-                    </a>
-                  </li>
-                  <li>
-                    <a href="/vector-analysis-improved" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <BarChart className="w-3.5 h-3.5" />
-                      <span className="text-xs">Exploratory Analysis</span>
-                    </a>
-                  </li>
-                  <li>
-                    <a href="/database-editor" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <Edit className="w-3.5 h-3.5" />
-                      <span className="text-xs">Database Editor</span>
-                    </a>
-                  </li>
-                  <li>
-                    <a href="/analytics" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <DatabaseIcon className="w-3.5 h-3.5" />
-                      <span className="text-xs">Analytics</span>
-                    </a>
-                  </li>
+                      <li>
+                        <button type="button" onClick={onTopicEditorClick} className="aunoo-nav__item aunoo-nav__item--sub">
+                          <FolderPlus className="aunoo-nav__icon" />
+                          <span className="aunoo-nav__text">Topic Editor</span>
+                        </button>
+                      </li>
+                    ) : subItem('/create_topic', FolderPlus, 'Topic Editor')}
+                    {subItem('/promptmanager', Brain, 'Prompt Engineering')}
+                    {subItem('/model-bias-arena', Scale, 'Model Bias Arena')}
+                    {subItem('/vector-analysis-improved', BarChart, 'Exploratory Analysis')}
+                    {subItem('/database-editor', Edit, 'Database Editor')}
+                    {subItem('/analytics', DatabaseIcon, 'Analytics')}
                   </>)}
                 </ul>
               )}
             </li>
 
-            {/* App Info (Expandable) */}
             <li>
-              <button
-                onClick={() => toggleSection('appInfo')}
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-md text-sm transition-all text-gray-800 dark:text-[#ededef] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600"
-              >
-                <div className="flex items-center gap-3">
-                  <Info className="w-4.5 h-4.5" />
-                  <span>App Info</span>
-                </div>
-                <ChevronDown className={`w-3 h-3 transition-transform ${expandedSections.appInfo ? 'rotate-180' : ''}`} />
-              </button>
+              {disclosure('appInfo', Info, 'App Info')}
               {expandedSections.appInfo && (
-                <ul className="mt-1 space-y-0.5">
-                  <li>
-                    <a href="https://aunoo-ai.gitbook.io/aunoo-ai-kb" target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <Book className="w-3.5 h-3.5" />
-                      <span className="text-xs">Knowledge Base</span>
-                    </a>
-                  </li>
-                  <li>
-                    <a href="https://discord.gg/hEUNYDm5KH" target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span className="text-xs">Discord Community</span>
-                    </a>
-                  </li>
-                  <li>
-                    <a href="https://chromewebstore.google.com/detail/aunoo-ai-chrome-browser-e/fjgiomiceklnoaefnhliablhgoodceji" target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 pl-10 pr-3 py-2 rounded-md text-sm text-gray-700 dark:text-[#a09fa6] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600 transition-all">
-                      <Chrome className="w-3.5 h-3.5" />
-                      <span className="text-xs">Chrome Extension</span>
-                    </a>
-                  </li>
+                <ul className="aunoo-nav__list aunoo-nav__sublist">
+                  {externalItem('https://aunoo-ai.gitbook.io/aunoo-ai-kb', Book, 'Knowledge Base')}
+                  {externalItem('https://discord.gg/hEUNYDm5KH', MessageSquare, 'Discord Community')}
+                  {externalItem('https://chromewebstore.google.com/detail/aunoo-ai-chrome-browser-e/fjgiomiceklnoaefnhliablhgoodceji', Chrome, 'Chrome Extension')}
                 </ul>
               )}
             </li>
 
-            {/* Dark Mode */}
             <li>
               <button
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-md text-sm transition-all text-gray-800 dark:text-[#ededef] hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-pink-600"
+                type="button"
+                className="aunoo-nav__item"
+                role="switch"
+                aria-checked={isDark}
                 onClick={() => setTheme(isDark ? 'light' : 'dark')}
               >
-                <div className="flex items-center gap-3">
-                  <Moon className="w-4.5 h-4.5" />
-                  <span>Dark Mode</span>
-                </div>
-                <div className={`relative w-10 h-5 rounded-full cursor-pointer transition-colors ${isDark ? 'bg-pink-500' : 'bg-gray-200'}`}>
-                  <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${isDark ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
-                </div>
+                <Moon className="aunoo-nav__icon" />
+                <span className="aunoo-nav__text">Dark Mode</span>
+                <span className="aunoo-nav__switch" data-on={isDark} aria-hidden="true" />
               </button>
             </li>
           </ul>
         </div>
-      </nav>
+      </div>
 
-      {/* User Profile Footer */}
-      <div className="p-4 border-t border-gray-200 dark:border-[#35353a] bg-gray-50 dark:bg-[#28282c] flex items-center gap-3">
-        <div className="w-8 h-8 rounded-full bg-pink-500 flex items-center justify-center text-white text-sm">
-          <User className="w-4 h-4" />
+      <div className="aunoo-nav__footer">
+        <div className="aunoo-nav__avatar" aria-hidden="true">
+          {userInfo.username ? userInfo.username.charAt(0) : <User className="aunoo-nav__icon" />}
         </div>
-        <div className="flex-1 min-w-0">
-          <div className="text-sm font-medium text-gray-800 dark:text-[#ededef] truncate">{userInfo.username}</div>
-          <div className="text-xs text-gray-600 dark:text-[#a09fa6] truncate">{userInfo.email}</div>
+        <div className="aunoo-nav__user">
+          <div className="aunoo-nav__user-name">{userInfo.username}</div>
+          <div className="aunoo-nav__user-email">{userInfo.email}</div>
         </div>
-        <a href="/logout" className="w-8 h-8 rounded-md flex items-center justify-center text-gray-700 dark:text-[#a09fa6] hover:bg-red-50 dark:hover:bg-red-900/30 hover:text-red-600 transition-all">
-          <LogOut className="w-4 h-4" />
+        <a href="/logout" className="aunoo-nav__logout" aria-label="Log out" title="Log out">
+          <LogOut />
         </a>
       </div>
-    </div>
+    </nav>
   );
 }

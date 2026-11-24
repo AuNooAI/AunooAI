@@ -9,6 +9,11 @@ import { api, errorText } from '../../shell';
 import { BriefEditor } from '../brief/BriefEditor';
 import { currentPeriodLabel } from '../brief/model';
 import { downloadFile } from '../lib/download';
+
+// The publication hash of the bundle files the reviewer last downloaded, per
+// cadence. An approval must name it, so it binds to the files actually reviewed.
+const reviewedHash: Record<string, string> = {};
+const remember = (cadence: string) => (h: string | null) => { if (h) reviewedHash[cadence] = h; };
 import { fmtDate, useJob } from '../lib/jobs';
 
 const CUSTOMER_LABEL: Record<string, string> = { 'Above baseline': 'Strengthening', 'At baseline': 'Stable', 'Below baseline': 'Cooling' };
@@ -87,7 +92,7 @@ function BundleCard({ cadence, preview, review, updatesOnly, notify, onChanged, 
     try {
       const r = await api<{ task_id: string; bundle_url: string; status_url: string }>(`/api/forecast/deliverables/bundle/start?${q}`, { method: 'POST' });
       job.watch(r.status_url ?? `/api/forecast/assessment/job/${r.task_id}`, () =>
-        downloadFile(r.bundle_url, `forecast-bundle-${cadence}.pptx`).then(onChanged, (e) => notify(errorText(e))),
+        downloadFile(r.bundle_url, `forecast-bundle-${cadence}.pptx`).then((h) => { remember(cadence)(h); onChanged(); }, (e) => notify(errorText(e))),
       );
     } catch (e) {
       notify(`Bundle didn’t start: ${errorText(e)}`);
@@ -126,7 +131,7 @@ function BundleCard({ cadence, preview, review, updatesOnly, notify, onChanged, 
         <Stack direction="row" gap="sm">
           <Button size="sm" variant="secondary" disabled={!ready || job.state.kind === 'running'} onClick={pptx}>.pptx</Button>
           {(['docx', 'md', 'html'] as const).map((ext) => (
-            <Button key={ext} size="sm" variant="ghost" disabled={!ready} onClick={() => downloadFile(`/api/forecast/deliverables/bundle.${ext}?${q}`, `forecast-bundle-${cadence}.${ext}`).catch((e) => notify(errorText(e)))}>{`.${ext}`}</Button>
+            <Button key={ext} size="sm" variant="ghost" disabled={!ready} onClick={() => downloadFile(`/api/forecast/deliverables/bundle.${ext}?${q}`, `forecast-bundle-${cadence}.${ext}`).then(remember(cadence)).catch((e) => notify(errorText(e)))}>{`.${ext}`}</Button>
           ))}
           <Button size="sm" iconStart={<Icon name="Megaphone" size="sm" />} disabled={!ready || blocked} busy={sending} onClick={send}>Send now</Button>
           <Button size="sm" variant="secondary" iconStart={<Icon name="PencilSimple" size="sm" />} onClick={onEdit}>Edit and curate</Button>
@@ -180,10 +185,16 @@ export function Deliverables({ notify, askConfirm }: { notify: (m: string) => vo
   const reviewAction = async (cadence: string, action: 'approve' | 'request-revision') => {
     const r = reviews[cadence];
     const stages = Array.from(new Set((r?.reviewer_findings ?? []).filter((f) => f.severity === 'error').map((f) => f.stage)));
+    const hash = reviewedHash[cadence];
+    if (action === 'approve' && !hash) {
+      notify('Download and review the bundle files first: the approval is bound to the files you opened');
+      return;
+    }
     try {
       await api(`/api/forecast/deliverables/review/${action}`, {
         method: 'POST',
-        json: action === 'approve' ? { cadence, period_label: r?.period_label, approved_by: 'ui' } : { cadence, period_label: r?.period_label, target_stages: stages },
+        // This button sits under the listed reviewer errors, so it approves over them.
+        json: action === 'approve' ? { cadence, period_label: r?.period_label, approved_by: 'ui', publication_hash: hash, override_reviewer: true } : { cadence, period_label: r?.period_label, target_stages: stages },
       });
       notify(action === 'approve' ? 'Overrides approved — the bundle can ship' : 'Revision requested — regenerate the bundle to re-run the flagged stages');
       load();

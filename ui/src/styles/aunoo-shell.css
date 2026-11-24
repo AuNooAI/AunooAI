@@ -1,0 +1,318 @@
+/* App frame and sidebar from the aunoo design system (AuNooAI/aunoo-design,
+   packages/ui Sidebar.css, AreaPanel.css and Logo.css), applied to the existing pages.
+
+   SharedNavigation renders `.aunoo-nav`. The element holding it becomes the dark
+   frame, and the page column next to it becomes the rounded "area panel".
+   Values come from aunoo-tokens.css; don't hardcode colours or sizes here. */
+
+/* Dark frame behind the sidebar and the area panel */
+:has(> .aunoo-nav) {
+  background: var(--nav-bg) !important;
+}
+
+/* ---------- Area panel: the page column beside the sidebar ---------- */
+.aunoo-nav ~ * {
+  flex: 1 1 0%;
+  min-width: 0;
+  height: calc(100dvh - 2 * var(--area-gap)) !important;
+  max-height: calc(100dvh - 2 * var(--area-gap)) !important;
+  margin: var(--area-gap) var(--area-gap) var(--area-gap) 0;
+  overflow: hidden;
+  border-radius: var(--r-area);
+  background: var(--area-bg);
+  color: var(--text-primary);
+}
+
+.dark .aunoo-nav ~ * {
+  background: var(--mauve-1);
+  color: var(--mauve-12);
+}
+
+/* ---------- Sidebar ---------- */
+.aunoo-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex: 0 0 var(--sidebar-w);
+  flex-direction: column;
+  align-self: flex-start;
+  width: var(--sidebar-w);
+  height: 100dvh;
+  padding: 0 var(--area-gap) var(--area-gap) var(--md);
+  overflow-y: auto;
+  background: var(--nav-bg);
+  font-family: var(--font-sans);
+  scrollbar-width: thin;
+  scrollbar-color: var(--separator-dark) transparent;
+}
+
+.aunoo-nav__brand {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap-meta);
+  min-height: var(--topnav-h);
+  padding: 0 var(--md);
+}
+
+.aunoo-nav__brand-sub {
+  font-size: var(--type-group-label-size);
+  letter-spacing: var(--tracking-group-label);
+  text-transform: uppercase;
+  color: var(--text-on-dark);
+}
+
+.aunoo-nav__groups {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-section);
+  padding-top: var(--sm);
+}
+
+.aunoo-nav__label {
+  padding: 0 var(--md) var(--sm);
+  font-size: var(--type-group-label-size);
+  font-weight: var(--type-group-label-weight);
+  letter-spacing: var(--tracking-group-label);
+  text-transform: uppercase;
+  color: var(--text-on-dark);
+}
+
+.aunoo-nav__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-meta);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aunoo-nav__sublist {
+  padding-top: var(--gap-meta);
+}
+
+.aunoo-nav__item {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-cozy);
+  width: 100%;
+  height: var(--nav-item-h);
+  padding: 0 var(--md);
+  border: none;
+  border-radius: var(--r-lg);
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: var(--type-nav-item-size);
+  font-weight: var(--type-nav-item-weight);
+  color: var(--text-on-dark);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background var(--dur-hover) var(--ease),
+    color var(--dur-hover) var(--ease);
+}
+
+.aunoo-nav__item:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.aunoo-nav__item[aria-current='page'] {
+  background: var(--accent-tint-30);
+  color: var(--accent-text-active);
+}
+
+.aunoo-nav__item:active {
+  background: var(--accent-tint-30);
+}
+
+@media (hover: hover) {
+  .aunoo-nav__item:hover {
+    background: var(--accent-tint-30);
+    color: var(--accent-text-active);
+  }
+}
+
+.aunoo-nav__icon {
+  flex: 0 0 auto;
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.aunoo-nav__item--sub .aunoo-nav__icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* Nested items: their icon lines up with the parent's label */
+.aunoo-nav__item--sub {
+  padding-left: calc(var(--md) + var(--icon-md) + var(--gap-cozy));
+}
+
+.aunoo-nav__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aunoo-nav__chevron {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  opacity: var(--opacity-caret);
+  transition: transform var(--dur-panel) var(--ease);
+}
+
+.aunoo-nav__item[aria-expanded='false'] .aunoo-nav__chevron {
+  transform: rotate(var(--rotate-collapsed));
+}
+
+/* Dark-mode switch, drawn on the dark chrome */
+.aunoo-nav__switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  background: var(--chip-dark-hover);
+  transition: background var(--dur-hover) var(--ease);
+}
+
+.aunoo-nav__switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: var(--text-on-dark);
+  transition: transform var(--dur-panel) var(--ease);
+}
+
+.aunoo-nav__switch[data-on='true'] {
+  background: var(--accent-strong);
+}
+
+.aunoo-nav__switch[data-on='true']::after {
+  background: var(--text-on-accent);
+  transform: translateX(14px);
+}
+
+/* ---------- User footer ---------- */
+.aunoo-nav__footer {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-cozy);
+  margin-top: var(--space-section);
+  padding: var(--md) var(--md) 0;
+  border-top: var(--hairline) solid var(--separator-dark);
+}
+
+.aunoo-nav__avatar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border-radius: var(--r-pill);
+  background: var(--accent-tint-30);
+  color: var(--accent-text-active);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-semibold);
+  text-transform: uppercase;
+}
+
+.aunoo-nav__user {
+  flex: 1;
+  min-width: 0;
+}
+
+.aunoo-nav__user-name,
+.aunoo-nav__user-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aunoo-nav__user-name {
+  font-size: var(--type-member-name-size);
+  font-weight: var(--type-member-name-weight);
+  color: var(--logo-word);
+}
+
+.aunoo-nav__user-email {
+  font-size: var(--type-timestamp-size);
+  color: var(--text-on-dark);
+}
+
+.aunoo-nav__logout {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border-radius: var(--r-md);
+  background: var(--chip-dark);
+  color: var(--text-on-dark);
+  transition: background var(--dur-hover) var(--ease);
+}
+
+.aunoo-nav__logout svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.aunoo-nav__logout:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+@media (hover: hover) {
+  .aunoo-nav__logout:hover {
+    background: var(--chip-dark-hover);
+    color: var(--accent-text-active);
+  }
+}
+
+/* ---------- Logo (wordmark + BETA pill) ---------- */
+.aunoo-logo {
+  display: inline-flex;
+  align-items: center;
+}
+
+.aunoo-logo svg {
+  display: block;
+  width: calc(var(--logo-h) * 176 / 24);
+  height: var(--logo-h);
+}
+
+.aunoo-logo__word { fill: var(--logo-word); }
+.aunoo-logo__dot { fill: var(--logo-dot); }
+.aunoo-logo__badge { fill: var(--logo-badge-bg); }
+.aunoo-logo__badge-text { fill: var(--logo-badge-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .aunoo-nav__item,
+  .aunoo-nav__chevron,
+  .aunoo-nav__switch,
+  .aunoo-nav__switch::after {
+    transition: none;
+  }
+}
+
+/* Printing: page content only, no chrome */
+@media print {
+  .aunoo-nav { display: none; }
+  :has(> .aunoo-nav) { background: none !important; }
+  .aunoo-nav ~ * {
+    height: auto !important;
+    max-height: none !important;
+    margin: 0;
+    overflow: visible;
+    border-radius: 0;
+  }
+}

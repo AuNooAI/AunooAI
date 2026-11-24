@@ -2679,7 +2679,7 @@
 }
 
 .dark .gather-header-title h1 {
-  color: var(--gather-mauve-3);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-header-subtitle {
@@ -2691,7 +2691,7 @@
 }
 
 .dark .gather-status-value {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-header-controls {
@@ -2699,7 +2699,7 @@
 }
 
 .dark .gather-toggle-label {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-toggle-status {
@@ -2769,7 +2769,7 @@
 }
 
 .dark .gather-empty-state h3 {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-empty-state p {
@@ -2815,7 +2815,7 @@
 }
 
 .dark .gather-detail-stat-value {
-  color: var(--gather-mauve-3);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-detail-stat-label {
@@ -2834,7 +2834,7 @@
 }
 
 .dark .gather-keyword-text {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-keyword-stats {
@@ -2851,7 +2851,7 @@
 }
 
 .dark .gather-article-title {
-  color: var(--gather-mauve-3);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-article-meta {
@@ -2868,7 +2868,7 @@
 }
 
 .dark .gather-modal-section-title {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-form-hint {
@@ -2880,7 +2880,7 @@
 }
 
 .dark .gather-provider-name {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-provider-desc {
@@ -2902,7 +2902,7 @@
 }
 
 .dark .gather-group-name {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-keyword-row {
@@ -2911,7 +2911,7 @@
 
 /* Test Modal - Dark Mode */
 .dark .gather-test-step-value {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-test-step-key {
@@ -2940,7 +2940,7 @@
 }
 
 .dark .gather-notification-sheet-item-title {
-  color: var(--gather-mauve-3);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-notification-sheet-item-message {
@@ -2969,7 +2969,7 @@
 }
 
 .dark .explore-tab-btn:hover {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .explore-tab-btn.active {
@@ -3011,7 +3011,7 @@
 
 /* Typography - Dark Mode */
 .dark .gather-main h2.text-xl {
-  color: var(--gather-mauve-3);
+  color: var(--gather-mauve-12);
 }
 
 /* Suggestions Popover - Dark Mode */
@@ -3022,7 +3022,7 @@
 
 .dark .gather-suggestions-analysis {
   background: var(--gather-mauve-12);
-  color: var(--gather-mauve-7);
+  color: var(--gather-mauve-11);
 }
 
 .dark .gather-suggestion-item {
@@ -3036,7 +3036,7 @@
 }
 
 .dark .gather-suggestion-keyword {
-  color: var(--gather-mauve-3);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-suggestion-reason {
@@ -3062,7 +3062,7 @@
 }
 
 .dark .gather-hover-score-value {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-hover-explanation {
@@ -3070,7 +3070,7 @@
 }
 
 .dark .gather-hover-summary {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 /* Link Button - Dark Mode */
@@ -3151,7 +3151,7 @@
 }
 
 .dark .gather-tab-btn:hover {
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .dark .gather-tab-btn.active {
@@ -3222,7 +3222,7 @@
 }
 
 .dark .rss-feeds-title {
-  color: var(--gather-mauve-3);
+  color: var(--gather-mauve-12);
 }
 
 .rss-feeds-status-badge {
@@ -3324,7 +3324,7 @@
 }
 
 .dark .rss-feeds-empty h3 {
-  color: var(--gather-mauve-3);
+  color: var(--gather-mauve-12);
 }
 
 .dark .rss-feeds-empty p {
@@ -3601,7 +3601,7 @@
 .dark .rss-feed-test-btn {
   background: var(--gather-mauve-12);
   border-color: var(--gather-mauve-7);
-  color: var(--gather-mauve-6);
+  color: var(--gather-mauve-12);
 }
 
 .rss-feed-test-result {

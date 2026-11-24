@@ -87,11 +87,6 @@ const tabs: Tab[] = [
     tooltip: 'Generate professional newsletters with curated headlines, analysis, and market insights'
   },
   {
-    id: 'pam',
-    label: 'Power, Attention & Money',
-    tooltip: 'Track power flows, attention economy, and financial dynamics reshaping the knowledge economy'
-  },
-  {
     id: 'changelog',
     label: 'Changelog',
     tooltip: 'Recent changes to AunooAI — what shipped, when, and why.'

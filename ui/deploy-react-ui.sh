@@ -74,17 +74,12 @@ MAIN_JS=$(grep -oP 'main-[^.]+\.js' "$STATIC_DIR/index.html" | head -1)
 INDEX_JS=$(grep -oP 'index-[^.]+\.js' "$STATIC_DIR/index.html" | head -1)
 # Switch CSS contains NotificationBell/gather.css styles - find from build
 NOTIFICATIONBELL_CSS=$(ls "$STATIC_DIR/assets/" | grep -oP '(switch|label)-[^.]+\.css' | head -1)
-# PAM CSS files
-PAM_CSS=$(ls "$STATIC_DIR/assets/" | grep -oP 'pam-[^.]+\.css' | head -1)
-USEPAM_CSS=$(ls "$STATIC_DIR/assets/" | grep -oP 'usePAM-[^.]+\.css' | head -1)
 
 echo "  📄 Index CSS: $INDEX_CSS"
 echo "  📄 Main CSS: $MAIN_CSS"
 echo "  📄 Main JS: $MAIN_JS"
 echo "  📄 Index JS: $INDEX_JS"
 echo "  📄 NotificationBell CSS: $NOTIFICATIONBELL_CSS"
-echo "  📄 PAM CSS: $PAM_CSS"
-echo "  📄 usePAM CSS: $USEPAM_CSS"
 
 # Update the Jinja2 template with new asset hashes
 echo "🔧 Updating Jinja2 template with new asset hashes..."
@@ -100,15 +95,6 @@ if [ -n "$NOTIFICATIONBELL_CSS" ]; then
     sed -i "s|/static/trend-convergence/assets/NotificationBell-[^.]*\.css|/static/trend-convergence/assets/$NOTIFICATIONBELL_CSS|" "$TEMPLATE_FILE"
     sed -i "s|/static/trend-convergence/assets/switch-[^.]*\.css|/static/trend-convergence/assets/$NOTIFICATIONBELL_CSS|" "$TEMPLATE_FILE"
     sed -i "s|/static/trend-convergence/assets/label-[^.]*\.css|/static/trend-convergence/assets/$NOTIFICATIONBELL_CSS|" "$TEMPLATE_FILE"
-fi
-
-# Update PAM CSS files (handle both old PAMDashboard-* and new pam-* naming)
-if [ -n "$PAM_CSS" ]; then
-    sed -i "s|/static/trend-convergence/assets/pam-[^.]*\.css|/static/trend-convergence/assets/$PAM_CSS|" "$TEMPLATE_FILE"
-    sed -i "s|/static/trend-convergence/assets/PAMDashboard-[^.]*\.css|/static/trend-convergence/assets/$PAM_CSS|" "$TEMPLATE_FILE"
-fi
-if [ -n "$USEPAM_CSS" ]; then
-    sed -i "s|/static/trend-convergence/assets/usePAM-[^.]*\.css|/static/trend-convergence/assets/$USEPAM_CSS|" "$TEMPLATE_FILE"
 fi
 
 # Update JS files (lines 28-29)
@@ -228,72 +214,6 @@ if [ -f "$STATIC_DIR/index-newsfeed.html" ]; then
     fi
 else
     echo "⚠️  index-newsfeed.html not found in build output"
-fi
-
-# ================================
-# PAM PAGE DEPLOYMENT
-# ================================
-echo "================================"
-echo "  Deploying PAM Page"
-echo "================================"
-echo ""
-
-PAM_TEMPLATE="$PROJECT_ROOT/templates/pam_react.html"
-
-# Extract the hash from pam assets
-if [ -f "$STATIC_DIR/index-pam.html" ]; then
-    PAM_JS=$(grep -oP 'pam-[^.]+\.js' "$STATIC_DIR/index-pam.html" | head -1)
-
-    echo "  📄 PAM JS: $PAM_JS"
-
-    if [ -f "$PAM_TEMPLATE" ]; then
-        # Backup the template
-        cp "$PAM_TEMPLATE" "$PAM_TEMPLATE.backup"
-
-        # Update JS file
-        if [ -n "$PAM_JS" ]; then
-            sed -i "s|/static/trend-convergence/assets/pam-[^.]*\.js|/static/trend-convergence/assets/$PAM_JS|" "$PAM_TEMPLATE"
-            # Also replace PLACEHOLDER if this is first deployment
-            sed -i "s|/static/trend-convergence/assets/pam-PLACEHOLDER\.js|/static/trend-convergence/assets/$PAM_JS|" "$PAM_TEMPLATE"
-        fi
-
-        # The shared usePAM chunk is preloaded too. Without this line its
-        # hash went stale whenever only that chunk changed, and every PAM
-        # page load requested a file that no longer existed (404).
-        USEPAM_JS=$(grep -oP 'usePAM-[^.]+\.js' "$STATIC_DIR/index-pam.html" | head -1)
-        if [ -n "$USEPAM_JS" ]; then
-            sed -i "s|/static/trend-convergence/assets/usePAM-[^.]*\.js|/static/trend-convergence/assets/$USEPAM_JS|" "$PAM_TEMPLATE"
-        fi
-
-        # Also update shared CSS (index.css)
-        if [ -n "$INDEX_CSS" ]; then
-            sed -i "s|/static/trend-convergence/assets/index-[^.]*\.css|/static/trend-convergence/assets/$INDEX_CSS|" "$PAM_TEMPLATE"
-        fi
-
-        # Also update NotificationBell CSS
-        if [ -n "$NOTIFICATIONBELL_CSS" ]; then
-            sed -i "s|/static/trend-convergence/assets/NotificationBell-[^.]*\.css|/static/trend-convergence/assets/$NOTIFICATIONBELL_CSS|" "$PAM_TEMPLATE"
-        fi
-
-        # Also update PAM CSS files
-        if [ -n "$PAM_CSS" ]; then
-            sed -i "s|/static/trend-convergence/assets/pam-[^.]*\.css|/static/trend-convergence/assets/$PAM_CSS|" "$PAM_TEMPLATE"
-        fi
-        if [ -n "$USEPAM_CSS" ]; then
-            sed -i "s|/static/trend-convergence/assets/usePAM-[^.]*\.css|/static/trend-convergence/assets/$USEPAM_CSS|" "$PAM_TEMPLATE"
-        fi
-
-        # Also update shared JS (index.js) for modulepreload
-        if [ -n "$INDEX_JS" ]; then
-            sed -i "s|/static/trend-convergence/assets/index-[^.]*\.js|/static/trend-convergence/assets/$INDEX_JS|" "$PAM_TEMPLATE"
-        fi
-
-        echo "✅ PAM template updated successfully!"
-    else
-        echo "⚠️  PAM template not found: $PAM_TEMPLATE"
-    fi
-else
-    echo "⚠️  index-pam.html not found in build output"
 fi
 
 # ================================
@@ -418,14 +338,12 @@ echo "🌐 Operations HQ is now available at: /"
 echo "🌐 React UI is now available at: /trend-convergence"
 echo "🌐 Gather is now available at: /gather"
 echo "🌐 Explore is now available at: /explore"
-echo "🌐 PAM is now available at: /pam"
 echo "🌐 Submit Articles is now available at: /submit-articles"
 echo "📝 Templates updated:"
 echo "   - $OPERATIONS_TEMPLATE"
 echo "   - $TEMPLATE_FILE"
 echo "   - $GATHER_TEMPLATE"
 echo "   - $EXPLORE_TEMPLATE"
-echo "   - $PAM_TEMPLATE"
 echo "   - $SUBMIT_ARTICLES_TEMPLATE"
 echo ""
 echo "================================"

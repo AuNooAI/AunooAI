@@ -4,6 +4,7 @@ import {
   SidebarItem, UserMenu,
 } from '@aunoo/ui';
 import { storage, useNow, useToasts } from '@aunoo/shell';
+import { ErrorBoundary } from './ErrorBoundary';
 import { Notifications } from './Notifications';
 import { NAV, routeById, type NavGroup, type NavId, type NavRoute } from './routes';
 import { session } from './session';
@@ -161,13 +162,15 @@ export function AppShell({ current, page, title, headerAside, pageWidth = 'wide'
       logo={<Logo collapsible />}
       toasts={[...toasts, ...wizard.toasts]}
     >
-      {children}
+      <ErrorBoundary area="This page">{children}</ErrorBoundary>
       {!session.dedicatedBw && <TopicSetupWizard open={wizardOpen} onOpenChange={setWizard} notify={wizard.notify} />}
       <FloatingActionButton icon="Robot" label="Open Auspex AI Assistant" onClick={() => openAuspex()} />
       {auspexLoaded && (
-        <Suspense fallback={null}>
-          <AuspexPanel open={auspexOpen} onOpenChange={setAuspexOpen} notify={wizard.notify} request={auspexRequest} />
-        </Suspense>
+        <ErrorBoundary area="Auspex">
+          <Suspense fallback={null}>
+            <AuspexPanel open={auspexOpen} onOpenChange={setAuspexOpen} notify={wizard.notify} request={auspexRequest} />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </ConsoleLayout>
   );

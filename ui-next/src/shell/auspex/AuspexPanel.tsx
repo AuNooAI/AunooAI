@@ -204,7 +204,10 @@ export default function AuspexPanel({ open, onOpenChange, notify, request }: Aus
     void refreshSessions();
   }, [refreshSessions]);
 
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [messages]);
+  // Braces matter: newer Chrome returns a Promise from scrollIntoView, and React would call it as the cleanup
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [messages]);
 
   const openSession = async (id: number) => {
     abort.current?.abort();

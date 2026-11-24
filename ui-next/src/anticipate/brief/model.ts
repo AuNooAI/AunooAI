@@ -119,7 +119,9 @@ export function useBrief(cadence: string, period: string, notify: (m: string) =>
         () => api(`${base}/topic-field`, { method: 'PATCH', json: { topic, assessment_id: assessmentId, path, value, lock, edited_by: editor() } }),
         lock === undefined ? `Saved (${topic})` : lock ? `Locked (${topic})` : `Unlocked (${topic})`,
       ),
-    approve: () => write(() => api(`${base}/approve`, { method: 'POST', json: { approved_by: editor() } }), 'Approved: the bundle can be downloaded and sent'),
+    // The approval names the publication hash of the preview the reviewer downloaded.
+    approve: (publicationHash: string) =>
+      write(() => api(`${base}/approve`, { method: 'POST', json: { approved_by: editor(), publication_hash: publicationHash } }), 'Approved: the bundle can be downloaded and sent'),
   };
 }
 export type BriefApi = ReturnType<typeof useBrief>;

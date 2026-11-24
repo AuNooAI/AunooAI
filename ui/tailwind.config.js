@@ -5,20 +5,33 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Radix Design System - Pink (Primary)
+        // Pink (Primary), rebuilt on the aunoo design accent #D84898.
+        // 1-12 mirror --pink-1..12 in src/index.css. 50-950 replace Tailwind's default
+        // pink, which the components use as pink-50/500/600 etc.
         pink: {
-          1: '#fffcfe',
-          2: '#fff7fc',
-          3: '#feeef8',
-          4: '#fce5f3',
-          5: '#f9d8ec',
-          6: '#f3c6e2',
-          7: '#ecadd4',
-          8: '#e38ec3',
-          9: '#d6409f',  // Primary accent
-          10: '#cf3897',
-          11: '#c2298a',
+          1: '#fefafc',
+          2: '#fcf2f8',
+          3: '#fbedf5',
+          4: '#f9e4f0',
+          5: '#f6d7e8',
+          6: '#f3c8e0',
+          7: '#eca4cc',
+          8: '#e276b2',
+          9: '#d84898',  // Primary accent (design --accent)
+          10: '#c93d8a', // design --accent-strong-hover
+          11: '#a62d73', // design --pink-ink: pink text on light
           12: '#651249',
+          50: '#fcf2f8',
+          100: '#f9e4f0',
+          200: '#f3c8e0',
+          300: '#eca4cc',
+          400: '#e276b2',
+          500: '#d84898',
+          600: '#c93d8a',
+          700: '#a62d73',
+          800: '#85245c',
+          900: '#651249',
+          950: '#3f0b2d',
         },
         // Radix Design System - Mauve (Neutral)
         mauve: {
@@ -95,16 +108,18 @@ export default {
           11: '#006adc',
           12: '#00254d',
         },
-        // Keep gray as alias to mauve for compatibility
+        // Gray: 50-700 follow the aunoo design neutrals (area-bg, sidebar-border,
+        // text-muted, text-secondary). 800-950 stay dark because dark mode uses them
+        // as surfaces.
         gray: {
-          50: '#fdfcfd',
-          100: '#faf9fb',
-          200: '#f2eff3',
-          300: '#eae7ec',
-          400: '#dbd8e0',
-          500: '#bcbac7',
-          600: '#8e8c99',
-          700: '#65636d',
+          50: '#f4f5f9',
+          100: '#ecedf3',
+          200: '#e0e1e9',
+          300: '#d8d9e0',
+          400: '#b5b6bf',
+          500: '#7b7c86',
+          600: '#65636d',
+          700: '#3d3a4a',
           800: '#211f26',
           900: '#1a181f',
           950: '#121015',

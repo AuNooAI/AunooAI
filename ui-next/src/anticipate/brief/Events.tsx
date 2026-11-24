@@ -5,9 +5,11 @@ import { api, errorText } from '../../shell';
 import { editor, type BriefApi, type BriefEvent } from './model';
 import type { Regen as RegenT } from './sections';
 
-type Rel = { scenario: string; direction: string };
+// Keep every field the server sent on a link (who decided it, rejections, locks):
+// saving a direction change must not strip the link's decision record.
+type Rel = { scenario: string; direction: string; rejected?: boolean; [k: string]: unknown };
 const relOf = (raw: BriefEvent['scenario_relevance']): Rel[] =>
-  (raw ?? []).map((r) => (typeof r === 'string' ? { scenario: r, direction: 'neutral' } : { scenario: r.scenario, direction: r.direction || 'neutral' })).filter((r) => r.scenario);
+  (raw ?? []).map((r) => (typeof r === 'string' ? { scenario: r, direction: 'neutral' } : { ...r, direction: r.direction || 'neutral' })).filter((r) => r.scenario);
 const NEXT_DIR: Record<string, string> = { confirms: 'counters', counters: 'neutral', neutral: 'confirms' };
 const DIR_TONE: Record<string, 'success' | 'error' | 'muted'> = { confirms: 'success', counters: 'error', neutral: 'muted' };
 const DIR_WORD: Record<string, string> = { confirms: 'Confirms', counters: 'Counters', neutral: 'Neutral' };
@@ -90,6 +92,8 @@ export function Events({ b, regen, notify, askConfirm }: { b: BriefApi; regen: R
 
   const cycle = (ev: BriefEvent, i: number) => {
     const rel = relOf(ev.scenario_relevance);
+    // A rejected link stays rejected; the editor has no control to lift it.
+    if (rel[i].rejected) return;
     rel[i] = { ...rel[i], direction: NEXT_DIR[rel[i].direction] ?? 'confirms' };
     void patch(ev.id, { scenario_relevance: rel });
   };

@@ -39,18 +39,27 @@ export function BriefEditor({ open, onOpenChange, cadence, periodLabel, notify, 
   const brief = b.brief;
   const firstTopic = brief?.per_topic[0]?.topic ?? '';
 
-  const approve = () =>
+  // The publication hash of the preview the reviewer downloaded: the approval binds to it.
+  const [reviewedHash, setReviewedHash] = useState<string | null>(null);
+  const approve = () => {
+    if (!reviewedHash) {
+      notify('Download the preview first: the approval names the files you reviewed');
+      return;
+    }
     askConfirm({
       title: 'Approve this bundle?',
       message: `Approving ${cadence} “${periodLabel}” records you as the approver and lets the recipient download it.`,
       action: 'Approve',
       onConfirm: async () => {
-        if (await b.approve()) onChanged?.();
+        if (await b.approve(reviewedHash)) onChanged?.();
       },
     });
+  };
   const preview = () => {
     notify('Building the preview deck…');
-    downloadFile(`${b.base}/preview.pptx`, `brief-preview-${slug(cadence)}-${slug(periodLabel)}.pptx`).catch((e) => notify(`No preview: ${errorText(e)}`));
+    downloadFile(`${b.base}/preview.pptx`, `brief-preview-${slug(cadence)}-${slug(periodLabel)}.pptx`)
+      .then((h) => setReviewedHash(h))
+      .catch((e) => notify(`No preview: ${errorText(e)}`));
   };
 
   const meta = [

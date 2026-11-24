@@ -1,9 +1,14 @@
 import { ApiError } from '../../shell';
 
-/** Fetches a file with the session cookie and hands it to the browser as a download. */
-export async function downloadFile(url: string, filename: string) {
+/**
+ * Fetches a file with the session cookie and hands it to the browser as a download.
+ * Returns the publication hash the server sent (X-Publication-Hash), or null: a
+ * release approval must name the hash of the files the reviewer actually opened.
+ */
+export async function downloadFile(url: string, filename: string): Promise<string | null> {
   const res = await fetch(url, { credentials: 'same-origin' });
   if (!res.ok) throw new ApiError(res.status === 404 ? 'Not found — generate the analysis first' : `${res.status} ${res.statusText}`, res.status);
+  const publicationHash = res.headers.get('X-Publication-Hash') || null;
   const blob = await res.blob();
   const href = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -13,6 +18,7 @@ export async function downloadFile(url: string, filename: string) {
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+  return publicationHash;
 }
 
 /** Saves text as a file. */

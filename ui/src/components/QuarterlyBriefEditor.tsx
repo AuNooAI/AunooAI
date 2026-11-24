@@ -60,6 +60,22 @@ interface BriefPayload {
   }>;
 }
 
+// One scenario link on an event. The decision fields are written by the
+// link judge, reconcile and the editor's PATCH; the UI must send them back
+// unchanged.
+interface EventLink {
+  scenario: string;
+  direction?: string;
+  rejected?: boolean;
+  rejected_by?: string;
+  candidate?: boolean;
+  locked?: boolean;
+  decided_by?: string;
+  decided_at?: string;
+  text_hash?: string;
+  [key: string]: unknown;
+}
+
 interface ExtractedEvent {
   id: number;
   topic: string;
@@ -73,9 +89,9 @@ interface ExtractedEvent {
   confidence?: number | null;
   requires_review?: boolean;
   include_in_deck?: boolean;
-  // v2: [{scenario, direction}] (confirms|counters|neutral). Older rows may
-  // still hold bare strings — normalized in the UI helper below.
-  scenario_relevance?: Array<{ scenario: string; direction?: string } | string>;
+  // v2: [{scenario, direction, ...decision fields}] (confirms|counters|neutral).
+  // Older rows may still hold bare strings — normalized in the UI helper below.
+  scenario_relevance?: Array<EventLink | string>;
   origin?: 'auto' | 'manual';
 }
 
@@ -103,6 +119,8 @@ export function QuarterlyBriefEditor({ cadence, periodLabel, onClose, editorIden
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState<{ stage: string; taskId: string } | null>(null);
+  // The publication the reviewer downloaded; the approval must name it.
+  const [reviewedHash, setReviewedHash] = useState<string | null>(null);
 
   const briefUrl = `/api/forecast/brief/${encodeURIComponent(cadence)}/${encodeURIComponent(periodLabel)}`;
 
@@ -230,22 +248,62 @@ export function QuarterlyBriefEditor({ cadence, periodLabel, onClose, editorIden
   }, [briefUrl, editorIdentity, refresh]);
 
   const approveAndShip = useCallback(async () => {
+    if (!reviewedHash) {
+      showToast('Download the preview first: the approval names the files you reviewed.', 5000);
+      return;
+    }
     if (!confirm('Approve this brief and unlock the bundle download for Wiley?')) return;
     try {
-      const r = await fetch(`${briefUrl}/approve`, {
+      const post = (override: boolean) => fetch(`${briefUrl}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approved_by: editorIdentity || 'analyst' }),
+        body: JSON.stringify({ approved_by: editorIdentity || 'analyst', publication_hash: reviewedHash,
+                               override_reviewer: override }),
       });
-      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+      let r = await post(false);
+      if (r.status === 409) {
+        // The reviewer's open errors refuse a plain approval; ask before overriding them.
+        const body = await r.clone().json().catch(() => null);
+        const rev = (body?.findings || []).filter((f: any) => f.artefact_key === 'reviewer');
+        if (rev.length) {
+          if (!confirm(`${rev.map((f: any) => f.finding).join('\n')}\n\nApprove over the reviewer's errors?`)) return;
+          r = await post(true);
+        }
+      }
+      if (!r.ok) {
+        // A 409 lists why (stale publication, blocked bundle, failed gate).
+        const body = await r.json().catch(() => null);
+        const why = (body?.findings || []).map((f: any) => f.finding).filter(Boolean).join('; ');
+        throw new Error(why || `${r.status} ${r.statusText}`);
+      }
       await refresh();
       showToast('Approved — bundle now downloadable.');
     } catch (e: any) {
       showToast(`Approve failed: ${e?.message || e}`);
     }
-  }, [briefUrl, editorIdentity, refresh]);
+  }, [briefUrl, editorIdentity, refresh, reviewedHash, showToast]);
 
   const previewUrl = `${briefUrl}/preview.pptx`;
+  // Fetch the preview so its X-Publication-Hash can be kept for the approval.
+  const downloadPreview = useCallback(async () => {
+    try {
+      const r = await fetch(previewUrl);
+      if (!r.ok) {
+        const body = await r.json().catch(() => null);
+        const why = (body?.findings || []).map((f: any) => f.finding).filter(Boolean).join('; ');
+        throw new Error(why || `${r.status} ${r.statusText}`);
+      }
+      setReviewedHash(r.headers.get('X-Publication-Hash'));
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `brief-${cadence}-${periodLabel}-preview.pptx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (e: any) {
+      showToast(`Preview failed: ${e?.message || e}`, 6000);
+    }
+  }, [previewUrl, cadence, periodLabel, showToast]);
 
   return (
     <div
@@ -277,14 +335,13 @@ export function QuarterlyBriefEditor({ cadence, periodLabel, onClose, editorIden
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <a
-            href={previewUrl}
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
+            onClick={downloadPreview}
             className="inline-flex items-center text-sm px-3 py-1.5 border border-gray-300 dark:border-gray-700 rounded hover:bg-gray-100 dark:hover:bg-gray-800"
           >
             <Eye className="w-4 h-4 mr-1.5" /> Preview .pptx
-          </a>
+          </button>
           <Button
             onClick={approveAndShip}
             className="inline-flex items-center bg-emerald-600 hover:bg-emerald-700 text-white"
@@ -940,7 +997,11 @@ function EventsTab({ cadence, periodLabel, brief, editorIdentity, showToast }: E
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...fields, edited_by: editorIdentity || 'analyst' }),
       });
-      if (!r.ok) throw new Error(`${r.status}`);
+      if (!r.ok) {
+        // Show the server's reason (a 409 says the link is rejected).
+        const detail = await r.json().then((j) => j?.detail).catch(() => null);
+        throw new Error(detail ? `${r.status}: ${detail}` : `${r.status}`);
+      }
       await refresh();
     } catch (e: any) {
       showToast(`Patch failed: ${e?.message || e}`);
@@ -1047,11 +1108,14 @@ const DIR_STYLE: Record<string, string> = {
 };
 const DIR_CYCLE: Record<string, string> = { confirms: 'counters', counters: 'neutral', neutral: 'confirms' };
 
-function _normRel(raw: ExtractedEvent['scenario_relevance']): Array<{ scenario: string; direction: string }> {
+// Every field on a link is kept. A direction click PATCHes the whole list,
+// and rebuilding each link as {scenario, direction} wiped rejections, locks
+// and judge decisions from every link on the row (19 Oct 2026).
+function _normRel(raw: ExtractedEvent['scenario_relevance']): EventLink[] {
   return (raw || []).map((r) =>
     typeof r === 'string'
       ? { scenario: r, direction: 'neutral' }
-      : { scenario: r.scenario, direction: (r.direction || 'neutral') }
+      : { ...r, direction: (r.direction || 'neutral') }
   ).filter((r) => r.scenario);
 }
 
@@ -1064,7 +1128,9 @@ function EventTable({
 }) {
   const cycleDir = (ev: ExtractedEvent, idx: number) => {
     const rel = _normRel(ev.scenario_relevance);
-    rel[idx] = { ...rel[idx], direction: DIR_CYCLE[rel[idx].direction] || 'confirms' };
+    // A rejected link stays rejected; the editor has no control to lift it.
+    if (rel[idx].rejected) return;
+    rel[idx] = { ...rel[idx], direction: DIR_CYCLE[rel[idx].direction || 'neutral'] || 'confirms' };
     onPatch(ev.id, { scenario_relevance: rel });
   };
   return (
@@ -1133,8 +1199,9 @@ function EventTable({
                   <button
                     key={idx}
                     onClick={() => cycleDir(ev, idx)}
-                    title={`${rel.scenario} — ${rel.direction} (click to change)`}
-                    className={`text-[10px] px-1.5 py-0.5 rounded ${DIR_STYLE[rel.direction] || DIR_STYLE.neutral}`}
+                    disabled={!!rel.rejected}
+                    title={`${rel.scenario} — ${rel.direction}${rel.rejected ? ' (rejected)' : rel.candidate ? ' (candidate, not judged)' : rel.locked ? ' (locked)' : ''}${rel.rejected ? '' : ' (click to change)'}`}
+                    className={`text-[10px] px-1.5 py-0.5 rounded ${DIR_STYLE[rel.direction || 'neutral'] || DIR_STYLE.neutral}${rel.rejected ? ' line-through opacity-50 cursor-not-allowed' : rel.candidate ? ' opacity-70 italic' : ''}`}
                   >
                     {rel.direction === 'confirms' ? '▲' : rel.direction === 'counters' ? '▼' : '◦'} {rel.scenario.length > 16 ? rel.scenario.slice(0, 15) + '…' : rel.scenario}
                   </button>

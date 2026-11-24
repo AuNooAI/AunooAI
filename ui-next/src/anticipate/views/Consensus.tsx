@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
-  ActivityRow, Banner, Button, Chip, Collapsible, CollapsibleContent, CollapsibleTrigger, Eyebrow, Grid, Icon, LineItems, Meter, Panel,
+  Banner, Button, Chip, Collapsible, CollapsibleContent, CollapsibleTrigger, Eyebrow, Grid, Icon, LineItems, Meter, Panel,
   SegmentedControl, SettingRow, Stack, Stat, Text, TextField, TextLink,
 } from '@aunoo/ui';
 import { CitedText, stripCitations } from '../components/CitedText';
@@ -31,6 +31,27 @@ function peakOf(t: Theme): number | undefined {
 }
 
 const isDivergent = (t: Theme) => t.agreement != null && t.agreement < DIVERGENT_BELOW;
+
+/**
+ * A theme the model's answer stopped part-way through: no confidence block and no consensus window.
+ * The server drops these from new analyses, but analyses saved before that still carry them.
+ */
+const isIncomplete = (t: Theme) => t.agreement == null && !t.timing;
+
+/** A list item with a title line and an optional note below; long text wraps instead of truncating */
+function ListEntry({ title, note, chip }: { title: ReactNode; note?: ReactNode; chip?: ReactNode }) {
+  return (
+    <li>
+      <Stack gap="sm">
+        <Stack direction="row" gap="sm">
+          {chip}
+          <Text as="span">{title}</Text>
+        </Stack>
+        {note && <Text variant="caption">{note}</Text>}
+      </Stack>
+    </li>
+  );
+}
 
 const sentimentTone = (s?: string) => {
   const v = (s ?? '').toLowerCase();
@@ -84,22 +105,24 @@ function ThemeDetails({ t }: { t: Theme }) {
           <Text variant="description"><CitedText text={t.implications} /></Text>
         </Stack>
       )}
-      {t.timeframe && (
-        <LineItems
-          label="What to do when"
-          items={[
-            ...(t.timeframe.immediate ? [{ id: 'now', label: 'Immediate', amount: String(t.timeframe.immediate) }] : []),
-            ...(t.timeframe.short_term ? [{ id: 'short', label: 'Short-term', amount: String(t.timeframe.short_term) }] : []),
-            ...(t.timeframe.mid_term ? [{ id: 'mid', label: 'Mid-term', amount: String(t.timeframe.mid_term) }] : []),
-          ]}
-        />
+      {t.timeframe && (t.timeframe.immediate || t.timeframe.short_term || t.timeframe.mid_term) && (
+        <Stack gap="sm">
+          <Eyebrow as="h4">What to do when</Eyebrow>
+          <Stack as="ul" gap="md" label="What to do when">
+            {([['Immediate', t.timeframe.immediate], ['Short-term', t.timeframe.short_term], ['Mid-term', t.timeframe.mid_term]] as const)
+              .filter(([, text]) => text)
+              .map(([when, text]) => (
+                <ListEntry key={when} chip={<Chip size="sm">{when}</Chip>} title={<CitedText text={String(text)} />} />
+              ))}
+          </Stack>
+        </Stack>
       )}
       {milestonesOf(t).length > 0 && (
         <Stack gap="sm">
           <Eyebrow as="h4">Projected milestones</Eyebrow>
-          <Stack as="ul" gap="sm" label={`${stripCitations(t.title)} projected milestones`}>
+          <Stack as="ul" gap="md" label={`${stripCitations(t.title)} projected milestones`}>
             {milestonesOf(t).map((m, i) => (
-              <ActivityRow key={`${m.year}-${i}`} as="li" primary={`${m.year} · ${m.milestone}`} secondary={m.significance} dotTone="pending" dotLabel={String(m.year)} />
+              <ListEntry key={`${m.year}-${i}`} chip={<Chip size="sm">{String(m.year)}</Chip>} title={m.milestone} note={m.significance} />
             ))}
           </Stack>
         </Stack>
@@ -120,17 +143,22 @@ function ThemeDetails({ t }: { t: Theme }) {
       {t.decisionWindows.length > 0 && (
         <Stack gap="sm">
           <Eyebrow as="h4">Decision windows</Eyebrow>
-          <Stack as="ul" gap="sm" label="Decision windows">
-            {t.decisionWindows.map((w, i) => (
-              <ActivityRow
-                key={i}
-                as="li"
-                primary={`${w.window ?? ''}${w.urgency ? ` · ${w.urgency}` : ''}: ${w.action ?? ''}`}
-                secondary={[w.rationale, w.owner && `Owner: ${w.owner}`].filter(Boolean).join(' · ') || undefined}
-                dotTone={(w.urgency ?? '').toLowerCase().startsWith('crit') ? 'accent' : 'pending'}
-                dotLabel={w.urgency ?? 'Window'}
-              />
-            ))}
+          <Stack as="ul" gap="md" label="Decision windows">
+            {t.decisionWindows.map((w, i) => {
+              const urgency = String(w.urgency ?? '').toLowerCase();
+              return (
+                <ListEntry
+                  key={i}
+                  chip={(w.window || w.urgency) && (
+                    <Chip size="sm" tone={urgency.startsWith('crit') ? 'error' : urgency.startsWith('high') ? 'warning' : 'neutral'}>
+                      {[w.window, w.urgency].filter(Boolean).join(' · ')}
+                    </Chip>
+                  )}
+                  title={String(w.action ?? '')}
+                  note={w.rationale || w.owner ? <CitedText text={[w.rationale, w.owner && `Owner: ${w.owner}`].filter(Boolean).join(' · ')} /> : undefined}
+                />
+              );
+            })}
           </Stack>
         </Stack>
       )}
@@ -220,7 +248,7 @@ export function Consensus({ analysis, tab, config, notify }: ViewProps) {
           <li><Stat label="Themes" value={themes.length} meta={`${themes.filter((t) => (t.strength ?? '').toLowerCase() === 'strong').length} strong`} /></li>
           <li><Stat label="Peak year" value={peak ? peak[0] : '—'} meta={peak ? `${peak[1]} theme(s) expect it` : 'No clear peak'} /></li>
           <li><Stat label="Divergent themes" value={divergent} meta={divergent ? `Below ${DIVERGENT_BELOW}% agreement` : 'Broad alignment'} /></li>
-          <li><Stat label="Source articles" value={articles} meta={data.timeframe_days ? `Past ${data.timeframe_days} days` : 'Analysis window'} /></li>
+          <li><Stat label="Source articles" value={articles} meta={!data.timeframe_days ? 'Analysis window' : Number(data.timeframe_days) === 1 ? 'Past day' : `Past ${data.timeframe_days} days`} /></li>
         </Grid>
       </Panel>
 
@@ -291,6 +319,20 @@ export function Consensus({ analysis, tab, config, notify }: ViewProps) {
                       }
                     >
                       <Stack gap="md">
+                        {isIncomplete(t) && (
+                          <Banner
+                            tone="warning"
+                            headingLevel={4}
+                            title="This theme came back incomplete"
+                            description="The model's answer stopped part-way through this theme, so its agreement, consensus window and outliers are missing. Generate the analysis again for a complete result."
+                          />
+                        )}
+                        {isIncomplete(t) && t.timingDistribution.length > 0 && (
+                          <Stack gap="sm">
+                            <Eyebrow as="h4">When sources expect it</Eyebrow>
+                            <TimingColumns title={`${stripCitations(t.title)}: when sources expect it`} buckets={t.timingDistribution} />
+                          </Stack>
+                        )}
                         {axis && (t.timing || t.optimistic.length > 0 || t.pessimistic.length > 0) && (
                           <ConsensusTimeline title={stripCitations(t.title)} window={t.timing} peak={peakOf(t)} optimistic={t.optimistic[0]} pessimistic={t.pessimistic[0]} axis={axis} />
                         )}

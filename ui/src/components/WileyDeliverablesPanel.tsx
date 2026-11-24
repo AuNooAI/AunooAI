@@ -18,6 +18,16 @@ import type {
 } from '@/types/forecastAssessment';
 import { QuarterlyBriefEditor } from './QuarterlyBriefEditor';
 
+
+// The publication hash (X-Publication-Hash) of the bundle files last
+// downloaded, per cadence. Approval must name it: it binds the approval to
+// the files the reviewer actually opened.
+const reviewedHash: Record<string, string> = {};
+const rememberHash = (cadence: string, r: Response) => {
+  const h = r.headers.get('X-Publication-Hash');
+  if (h) reviewedHash[cadence] = h;
+};
+
 const CADENCES = ['monthly', 'quarterly', 'none'] as const;
 type Cadence = (typeof CADENCES)[number];
 
@@ -193,6 +203,7 @@ export function WileyDeliverablesPanel() {
             // Trigger the actual file download via a dynamic anchor
             try {
               const blobR = await fetch(bundleUrl);
+              rememberHash(cadence, blobR);
               const blob = await blobR.blob();
               const url = URL.createObjectURL(blob);
               const a = document.createElement('a');
@@ -292,14 +303,24 @@ export function WileyDeliverablesPanel() {
   const approveReview = useCallback(async (cadence: 'monthly' | 'quarterly' | 'all') => {
     const r = reviews[cadence];
     if (!r?.period_label) return;
+    const hash = reviewedHash[cadence];
+    if (!hash) {
+      setToast('Download and review the bundle files first: the approval is bound to the files you opened.');
+      return;
+    }
     const resp = await fetch('/api/forecast/deliverables/review/approve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cadence, period_label: r.period_label, approved_by: 'ui' }),
+      body: JSON.stringify({ cadence, period_label: r.period_label, approved_by: 'ui', publication_hash: hash }),
     });
     if (resp.ok) {
       await fetchReview(cadence);
       setToast(`Approved ${cadence} bundle for delivery. Now click "Send to recipients".`);
+    } else {
+      // A 409 lists why: the files changed since review, a gate failed, or the reviewer refused.
+      const body = await resp.json().catch(() => null);
+      const why = (body?.findings || []).map((f: any) => f.finding).filter(Boolean).join('; ');
+      setToast(`Not approved: ${why || body?.detail || `${resp.status} ${resp.statusText}`}`);
     }
   }, [reviews, fetchReview]);
 
@@ -656,6 +677,7 @@ function BundleCard({
       const r = await fetch(
         `/api/forecast/deliverables/bundle.docx?cadence=${cadence}&updates_only=${updatesOnly}`,
       );
+      rememberHash(cadence, r);
       if (!r.ok) {
         const body = await r.text();
         throw new Error(`${r.status} ${body || r.statusText}`);
@@ -684,6 +706,7 @@ function BundleCard({
       const r = await fetch(
         `/api/forecast/deliverables/bundle.html?cadence=${cadence}&updates_only=${updatesOnly}`,
       );
+      rememberHash(cadence, r);
       if (!r.ok) {
         const body = await r.text();
         throw new Error(`${r.status} ${body || r.statusText}`);
@@ -709,6 +732,7 @@ function BundleCard({
       const r = await fetch(
         `/api/forecast/deliverables/bundle.md?cadence=${cadence}&updates_only=${updatesOnly}`,
       );
+      rememberHash(cadence, r);
       if (!r.ok) {
         const body = await r.text();
         throw new Error(`${r.status} ${body || r.statusText}`);

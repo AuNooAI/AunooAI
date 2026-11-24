@@ -49,8 +49,9 @@ export function ConsensusTimeline({ title, window, peak, optimistic, pessimistic
             <span>Consensus</span>
           </div>
         )}
+        {/* On the band, not the axis line: an outlier in the peak year would cover it there */}
+        {peak != null && <span className="cons-timeline__peak" style={{ left: `${pct(peak, axis.min, axis.max)}%` }} title={`Peak ${peak}`} />}
         <div className="cons-timeline__line">
-          {peak != null && <span className="cons-timeline__peak" style={{ left: `${pct(peak, axis.min, axis.max)}%` }} title={`Peak ${peak}`} />}
           {marks.map((m) => (
             <span key={m.kind} className={`cons-timeline__mark cons-timeline__mark--${m.kind}`} style={{ left: `${pct(m.year, axis.min, axis.max)}%` }} title={`${m.scenario} (${m.year})`} />
           ))}
@@ -120,7 +121,7 @@ export function TimingColumns({ title, buckets, consensusLabel }: { title: strin
           </div>
         ))}
       </div>
-      {consensusLabel && <Text variant="caption">The highlighted column is the consensus period.</Text>}
+      {ordered.some((b) => isConsensus(b.label)) && <Text variant="caption">The highlighted column is the consensus period.</Text>}
     </Stack>
   );
 }

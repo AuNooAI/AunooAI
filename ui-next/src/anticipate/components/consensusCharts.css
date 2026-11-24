@@ -56,17 +56,20 @@
 .cons-key--pessimistic {
   background: var(--error);
 }
+/* The peak sits on the band (the band is 1.6rem tall), drawn white so it shows against it */
 .cons-timeline__peak {
   position: absolute;
-  top: 50%;
-  width: 0.75rem;
-  height: 0.75rem;
+  top: 0.8rem;
+  z-index: 1;
+  width: 0.7rem;
+  height: 0.7rem;
   transform: translate(-50%, -50%) rotate(45deg);
-  background: var(--viz-series-1);
-  border: 2px solid var(--chat-wrap-bg, #fff);
+  background: var(--chat-wrap-bg, #fff);
+  border: 2px solid var(--viz-series-1);
 }
 .cons-key--peak {
-  background: var(--viz-series-1);
+  background: var(--chat-wrap-bg, #fff);
+  border: 2px solid var(--viz-series-1);
   border-radius: 1px;
   transform: rotate(45deg);
 }

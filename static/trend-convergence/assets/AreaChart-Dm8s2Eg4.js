@@ -1,0 +1,1 @@
+import{aM as a,X as r,Y as s,aN as i}from"./newsfeed-CXAlxTgR.js";import{A as x}from"./Area-CUF-b3rt.js";var o=a({chartName:"AreaChart",GraphicalChild:x,axisComponents:[{axisType:"xAxis",AxisComp:r},{axisType:"yAxis",AxisComp:s}],formatAxisMap:i});export{o as A};

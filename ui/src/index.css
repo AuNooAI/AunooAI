@@ -1,3 +1,9 @@
+/* aunoo design system (AuNooAI/aunoo-design): Geist font, design tokens, app frame.
+   @import must come before every other rule. */
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;700&display=swap');
+@import './styles/aunoo-tokens.css';
+@import './styles/aunoo-shell.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -18,7 +24,7 @@
   --aunoo-border-hover:rgba(0,0,0,0.25);
   --aunoo-surface:     #FFFFFF;
   --aunoo-surface-secondary: #F7F6F2;
-  --aunoo-font:        "DM Sans", "Inter", system-ui, sans-serif;
+  --aunoo-font:        var(--font-sans);
   --aunoo-radius-sm:   6px;
   --aunoo-radius-md:   10px;
   --aunoo-radius-lg:   14px;
@@ -92,7 +98,8 @@ html.dark {
 /* Base dark mode styles for html and body */
 @layer base {
   html {
-    @apply bg-white text-gray-900;
+    background-color: var(--area-bg);
+    color: var(--text-primary);
   }
   html.dark {
     @apply bg-gray-950 text-gray-100;
@@ -276,14 +283,13 @@ html.dark .text-blue-700,
   display: none;
 }
 
-/* Apply Inter font globally */
+/* Geist everywhere, headings included (aunoo design system) */
 * {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', sans-serif;
+  font-family: var(--font-sans);
 }
 
-/* Apply Open Sans for headings (per Figma spec) */
-h1, h2, h3, h4, h5, h6 {
-  font-family: 'Open Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+code, kbd, samp, pre, code *, pre * {
+  font-family: var(--font-mono);
 }
 
 :root {
@@ -292,33 +298,36 @@ h1, h2, h3, h4, h5, h6 {
   --font-weight-medium: 500;
   --font-weight-normal: 400;
 
-  /* Radix Pink (Primary) */
-  --pink-1: #fffcfe;
-  --pink-2: #fff7fc;
-  --pink-3: #feeef8;
-  --pink-4: #fce5f3;
-  --pink-5: #f9d8ec;
-  --pink-6: #f3c6e2;
-  --pink-7: #ecadd4;
-  --pink-8: #e38ec3;
-  --pink-9: #d6409f;
-  --pink-10: #cf3897;
-  --pink-11: #c2298a;
+  /* Pink (Primary), rebuilt on the aunoo design accent #D84898 (tokens.css --accent).
+     Steps 1-8 are the accent laid over white at rising strength; 9-12 are the design's
+     accent, hover and pink-ink shades. */
+  --pink-1: #fefafc;
+  --pink-2: #fcf2f8;
+  --pink-3: #fbedf5;
+  --pink-4: #f9e4f0;
+  --pink-5: #f6d7e8;
+  --pink-6: #f3c8e0;
+  --pink-7: #eca4cc;
+  --pink-8: #e276b2;
+  --pink-9: #d84898;
+  --pink-10: #c93d8a;
+  --pink-11: #a62d73;
   --pink-12: #651249;
 
-  /* Radix Mauve (Neutral) */
-  --mauve-1: #fdfcfd;
-  --mauve-2: #faf9fb;
-  --mauve-3: #f2eff3;
-  --mauve-4: #eae7ec;
-  --mauve-5: #e3dfe6;
-  --mauve-6: #dbd8e0;
-  --mauve-7: #d0cdd7;
-  --mauve-8: #bcbac7;
-  --mauve-9: #8e8c99;
-  --mauve-10: #84828e;
+  /* Neutral scale from the aunoo design tokens: card-light, area-bg, sidebar-border,
+     area-outer, text-muted and text-primary sit at steps 1, 3, 5, 6, 11 and 12. */
+  --mauve-1: #fbfbfd;
+  --mauve-2: #f4f5f9;
+  --mauve-3: #ecedf3;
+  --mauve-4: #e6e7ef;
+  --mauve-5: #e0e1e9;
+  --mauve-6: #d8d9e0;
+  --mauve-7: #c8c6d0;
+  --mauve-8: #b5b6bf;
+  --mauve-9: #8d8d96;
+  --mauve-10: #7b7c86;
   --mauve-11: #65636d;
-  --mauve-12: #211f26;
+  --mauve-12: #1a1a2e;
 
   /* Radix Green (Success) */
   --green-9: #30a46c;
@@ -381,7 +390,7 @@ h1, h2, h3, h4, h5, h6 {
   --pink-6: #62304e;
   --pink-7: #7e3d63;
   --pink-8: #a84c7d;
-  --pink-9: #d6409f;
+  --pink-9: #d84898;
   --pink-10: #e34ba9;
   --pink-11: #f65cb6;
   --pink-12: #fedbf0;
