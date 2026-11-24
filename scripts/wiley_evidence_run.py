@@ -118,7 +118,7 @@ def main() -> int:
                   "progress (the weekly monitor or another hand run holds the lock); try again when it ends",
                   file=sys.stderr)
             return 2
-        from app.services.llm_usage_logger import spend_since
+        from app.services.llm_usage_logger import process_spend_reader
 
         def _on_cap(spent):
             # The running stage is marked failed with the reason, so a
@@ -133,7 +133,7 @@ def main() -> int:
             except Exception as e:  # noqa: BLE001
                 print(f"budget stop: state not written: {e}", file=sys.stderr)
             print(f"STOPPED: spend ${spent:,.2f} passed the confirmed budget of ${cap:,.2f}", file=sys.stderr)
-        watch = wrb.BudgetWatch(cap, spend_since, on_cap=_on_cap).start()
+        watch = wrb.BudgetWatch(cap, process_spend_reader(), on_cap=_on_cap).start()
         try:
             state = asyncio.run(wes.run_evidence_job(args.cadence, args.period, topics=args.topics or None,
                                                      stages=stages, force=args.force, as_of=as_of, budget=budget,

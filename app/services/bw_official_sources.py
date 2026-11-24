@@ -53,6 +53,7 @@ MAX_RISK_LLM_CALLS_PER_POLL = 10        # bound WS3 LLM cost per poll cycle
 
 CONTACT_EMAIL = os.getenv("OFFICIAL_SOURCES_CONTACT_EMAIL", "oliver.rochford@gmail.com")
 _UA = f"Aunoo Brand Monitoring ({CONTACT_EMAIL})"
+_COURTLISTENER_WARNED = False  # one warning per process when the token is missing
 
 # Registry consumed by the poll loop, the status endpoint, and the UI modal.
 from app.services.opoint_brand_matcher import SCHOLARLY_CATEGORY
@@ -215,8 +216,17 @@ async def _fetch_courtlistener(term: str, since: datetime) -> List[Dict[str, Any
     }
     headers = {"User-Agent": _UA}
     token = os.getenv("COURTLISTENER_API_TOKEN")
-    if token:
-        headers["Authorization"] = f"Token {token}"
+    if not token:
+        # CourtListener's v4 search API has answered 401 to anonymous calls since
+        # 27 Oct 2026. Without a token there is nothing to fetch, so say so once
+        # per process instead of logging one error per brand per run.
+        global _COURTLISTENER_WARNED
+        if not _COURTLISTENER_WARNED:
+            _COURTLISTENER_WARNED = True
+            logger.warning("official_sources: COURTLISTENER_API_TOKEN is not set; CourtListener "
+                           "skipped for every brand (a free token from courtlistener.com re-enables it)")
+        return []
+    headers["Authorization"] = f"Token {token}"
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         resp = await client.get("https://www.courtlistener.com/api/rest/v4/search/",
                                 params=params, headers=headers)

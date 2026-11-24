@@ -2351,13 +2351,20 @@ class AuspexService:
                     yield chunk
             
             # Save assistant response to database
-            self.db.add_auspex_message(
+            saved_id = self.db.add_auspex_message(
                 chat_id=chat_id,
                 role="assistant",
                 content=full_response,
                 model_used=model,
                 metadata={"used_tools": needs_tools, "tools_config": tools_config}
             )
+            # Source check (report-only): every link in the answer against its page, in the
+            # background; verdicts land in the message's metadata.source_check.
+            try:
+                from app.services import source_check_hook
+                source_check_hook.schedule(saved_id, full_response, chat_id=chat_id, db=self.db)
+            except Exception as _sc_err:  # noqa: BLE001  never into the chat path
+                logger.warning(f"source check not scheduled: {_sc_err}")
             
         except Exception as e:
             logger.error(f"Error in chat_with_tools: {e}")

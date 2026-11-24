@@ -111,7 +111,10 @@ def pending(conn, market_id: int, days: int = 30) -> List[Dict[str, Any]]:
     """(article, vendor) pairs the page is waiting on."""
     from app.services import market_assessment as ma
 
-    return ma.material_developments(conn, market_id, days).get("actors_unchecked") or []
+    from app.services.market_publication_store import build_scope
+
+    with build_scope():
+        return ma.material_developments(conn, market_id, days).get("actors_unchecked") or []
 
 
 async def review(conn, market_id: int, *, days: int = 30,

@@ -65,9 +65,7 @@ TRUNCATION_CHARS = 64500
 FETCH_MAX_CHARS = 65000
 MIN_QUOTE_CHARS = 20
 
-_SCRAPE_ERROR = re.compile(
-    r"^\s*(error scraping article|failed to scrape|failed to fetch article content|"
-    r"article content cannot be fetched|error fetching)", re.I)
+from app.services.scrape_errors import SCRAPE_ERROR as _SCRAPE_ERROR  # shared with the ingest path
 _WORD = re.compile(r"[a-z0-9][a-z0-9'\-]*")
 _STOP = {"the", "and", "for", "with", "from", "that", "this", "into", "over", "under", "their", "about",
          "after", "before", "says", "said", "will", "has", "have", "are", "was", "were", "its", "new", "how",
@@ -670,6 +668,10 @@ class DbCaptureStore:
 Fetcher = Callable[[str, int], Awaitable[dict]]
 
 
+class ExtractorMissing(RuntimeError):
+    """The page reader library is not importable in this interpreter."""
+
+
 def _article_text(html: str):
     """(title, article text) from a page, by trafilatura only. The vendor
     reader's tag-strip fallback keeps the <title> and every menu, so a
@@ -677,8 +679,12 @@ def _article_text(html: str):
     19 Oct 2026); here no article text means no text."""
     try:
         import trafilatura
-    except ImportError:
-        return None, None
+    except ImportError as e:
+        # Never a silent (None, None): with the library missing every direct and
+        # Firecrawl capture read "extractor found no article text" on wiley_pilot
+        # (205 captures, found 24 Oct 2026). The routes report it and refund the
+        # budget instead.
+        raise ExtractorMissing("trafilatura not installed") from e
     try:
         text = trafilatura.extract(html, include_comments=False, include_tables=True, favor_recall=True)
     except Exception:  # noqa: BLE001
@@ -709,7 +715,10 @@ async def _direct_fetch(url: str, max_chars: int) -> dict:
         return {"error": f"not a web page ({kind})", "status": resp.status_code}
     # trafilatura is synchronous and slow on a large page; wait_for cannot
     # interrupt it, so it runs in a thread off the event loop.
-    title, text = await asyncio.to_thread(_article_text, resp.text)
+    try:
+        title, text = await asyncio.to_thread(_article_text, resp.text)
+    except ExtractorMissing as e:
+        return {"error": str(e), "skipped": True}
     if not text:
         return {"error": "extractor found no article text (navigation, paywall or consent page)",
                 "status": resp.status_code}
@@ -736,7 +745,10 @@ async def _firecrawl_fetch(url: str, max_chars: int) -> dict:
             # again later in the run rather than skipped as a refusal.
             return {"error": "firecrawl returned no page (no reason given; may be temporary)", "unexplained": True}
         status, raw = got
-    title, text = await asyncio.to_thread(_article_text, raw)
+    try:
+        title, text = await asyncio.to_thread(_article_text, raw)
+    except ExtractorMissing as e:
+        return {"error": str(e), "skipped": True}
     if not text:
         return {"error": "extractor found no article text (navigation, paywall or consent page)"}
     return {"text": (text or "").replace("\x00", ""), "title": title, "status": status}

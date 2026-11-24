@@ -96,3 +96,19 @@ def test_every_offered_tool_is_scoped_for_a_restricted_account():
 def test_unrestricted_passthrough():
     spec = tools.TOOLS["search_news"]
     assert dispatcher.apply_grants(spec, {"query": "x"}, grants.EVERYTHING) == {"query": "x"}
+
+
+def test_primary_flag_follows_the_accounts_own_vendor():
+    """The site's primary brand (Dropzone AI on aisocnews) is not the main
+    brand of a vendor account; its own vendor is, and that row comes first."""
+    rows = [{"id": 5, "display_name": "Dropzone AI", "is_primary": True},
+            {"id": 9, "display_name": "Prophet Security", "is_primary": False},
+            {"id": 112, "display_name": "7AI", "is_primary": False}]
+    tok = grants.current.set(_restricted())
+    try:
+        out = grants.own_brand_first([dict(r) for r in rows], "id")
+    finally:
+        grants.current.reset(tok)
+    assert [r["display_name"] for r in out] == ["7AI", "Dropzone AI", "Prophet Security"]
+    assert [r["is_primary"] for r in out] == [True, False, False]
+    assert grants.own_brand_first([dict(r) for r in rows], "id") == rows   # unrestricted: unchanged

@@ -32,7 +32,6 @@ FIGURE_RE = re.compile(
 FIGURE_BASELINE = {
     "data/prompts/consensus_analysis/current.json": {"100%", "25%", "5%", "75%", "95%"},
     "data/prompts/market_signals/current.json": {"70%", "98%"},
-    "data/auspex/agents/pam_trend_agent.md": {"15%", "20%", "25%"},
     "data/auspex/agents/report_writer.md": {"15%"},
     "data/auspex/agents/sio_deep_analysis_agent.md": {"0.25 percent", "0.25%"},
     "data/auspex/agents/sio_synthesis_agent.md": {"0.25%", "1.2%", "60%", "84%", "85%"},

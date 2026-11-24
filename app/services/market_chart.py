@@ -77,6 +77,14 @@ def last_frozen_week(today: Optional[date] = None) -> date:
     return ready - timedelta(days=ready.weekday())
 
 
+def week_frozen(conn, market_id: int, week_start: date) -> bool:
+    """Whether ``refresh`` has stored the chart for ``week_start``."""
+    return bool(conn.execute(text("""
+        SELECT 1 FROM bw_market_vendor_chart
+        WHERE market_id = :m AND week_start = :w LIMIT 1
+    """), {"m": market_id, "w": week_start}).scalar())
+
+
 def _week_bounds(week_start: date):
     start = datetime.combine(week_start, time.min, _TZ)
     return start, start + timedelta(days=7)
@@ -382,6 +390,22 @@ def _config(market: Dict[str, Any]) -> Dict[str, Any]:
 
 def post_enabled(market: Dict[str, Any]) -> bool:
     return bool(_config(market).get("linkedin_post"))
+
+
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def post_weekday(market: Dict[str, Any]) -> Optional[int]:
+    """The day the weekly post is mailed (0 = Monday), from
+    ``config.chart.post_weekday``: a day name such as "wednesday", or 0-6.
+    None when unset: the post goes out as soon as the week's chart is
+    frozen, which is the Monday after the week closes."""
+    value = _config(market).get("post_weekday")
+    if isinstance(value, str) and value.strip().lower() in _WEEKDAYS:
+        return _WEEKDAYS.index(value.strip().lower())
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 6:
+        return value
+    return None
 
 
 def _names(items: List[str]) -> str:

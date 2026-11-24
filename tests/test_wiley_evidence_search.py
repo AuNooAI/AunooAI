@@ -4093,6 +4093,57 @@ def test_a_source_with_no_passage_is_read_in_full_and_only_a_pass_releases_the_h
             assert sc["hold"] and sc["hold_set"] is True and sc["prior_requires_review"] is False
 
 
+def test_sources_that_only_say_nothing_do_not_hold_a_passage_grounded_event():
+    """18 Nov 2026 (wileytest event 20078): source A has a pinned passage the
+    passage check read as stating the event; merged-in source B, read in
+    full, says nothing about it. B is a source that does not report this
+    event, not evidence against it: the row is passage_checked, not held, and
+    B is named in silent_sources. A source that contradicts still holds."""
+    e = _two_source_event()
+    store = _two_source_store(e)
+    jev, seen = _reading_jev("says_nothing")
+    out = run(wes._source_check_events(store, wes.JevCache(store, jev), "quarterly", "Q4 2026", [e]))
+    sc = e["retrieval"]["source_check"]
+    assert seen and all(t == ["B text"] for t in seen), "only B is read in full"
+    assert sc["relation"] == "passage_checked" and sc["verdict"] == "passage_checked" and not sc["hold"]
+    assert sc["silent_sources"] == [_SB] and sc["passage_grounded_urls"] == [_SA]
+    assert sc["full_read"]["relation"] == "says_nothing"
+    assert e["requires_review"] is False and out["held"] == 0
+    from app.services.wiley_event_extraction import _held_by_source_check
+    assert not _held_by_source_check(e), "a re-extraction merge must not read it as held"
+
+
+def test_a_says_nothing_hold_on_a_passage_grounded_event_is_rechecked_and_released():
+    """A row the old rule held (says_nothing, hold_set) with its passage
+    unchanged is not skipped as unchanged: it is read again and released."""
+    prev = {"hold": True, "hold_set": True, "prior_requires_review": False, "relation": "says_nothing",
+            "verdict": "says_nothing", "reason": "source says_nothing"}
+    e = _two_source_event(prev=dict(prev), requires_review=True)
+    prev.update(claim=wes.event_claim(e), sources_hash=wes.sources_hash(e), passage_relation="supports")
+    e["retrieval"]["source_check"] = dict(prev)
+    store = _two_source_store(e)
+    jev, seen = _reading_jev("says_nothing")
+    out = run(wes._source_check_events(store, wes.JevCache(store, jev), "quarterly", "Q4 2026", [e]))
+    sc = e["retrieval"]["source_check"]
+    assert out["skipped_unchanged"] == 0 and seen, "checked again, not skipped"
+    assert sc["relation"] == "passage_checked" and not sc["hold"]
+    assert out["released"] == 1 and e["requires_review"] is False
+    # Run again: now unchanged under the new rule, so skipped.
+    jev2, seen2 = _reading_jev("says_nothing")
+    out2 = run(wes._source_check_events(store, wes.JevCache(store, jev2), "quarterly", "Q4 2026", [e]))
+    assert out2["skipped_unchanged"] == 1 and not seen2
+
+
+def test_says_nothing_still_holds_an_event_with_no_supporting_passage():
+    e = _two_source_event(passages=[])
+    store = _two_source_store(e)
+    jev, _seen = _reading_jev("says_nothing")
+    run(wes._source_check_events(store, wes.JevCache(store, jev), "quarterly", "Q4 2026", [e]))
+    sc = e["retrieval"]["source_check"]
+    assert sc["relation"] == "says_nothing" and sc["hold"] and e["requires_review"] is True
+    assert "silent_sources" not in sc
+
+
 def test_reconcile_restamped_passages_do_not_release_a_full_text_hold():
     """Checker, 19 Oct: reconcile re-checks the passage against the new
     wording and stamps it current, so every source counts as supported. The

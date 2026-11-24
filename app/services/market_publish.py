@@ -26,6 +26,7 @@ from xml.sax.saxutils import escape
 
 from sqlalchemy import bindparam, text
 
+from app.services import profile_comparability
 from app.services.market_corpus import earned_sql, own_voice_sql
 
 # "The vendor is actually speaking". A reshare is the vendor
@@ -48,8 +49,7 @@ MIN_VENDORS_FOR_HEADCOUNT_AVERAGE = 5
 #: reach any arithmetic. The benchmark in market_benchmark uses this same
 #: clause, because a vendor counted here and skipped there would put the
 #: benchmark and the market total permanently out of step.
-EXACT_HEADCOUNT = ("s.data->>\'employee_count\' ~ \'^[0-9]+$\' "
-                   "AND (s.data->>\'employee_count\')::numeric > 0")
+EXACT_HEADCOUNT = profile_comparability.exact_profile_count("s")
 
 
 def _feed_author() -> Dict[str, str]:
@@ -359,6 +359,28 @@ class _FeedLinks:
         return f"{self.site}/api/market-monitor/markets/{self.market_id}/{name}"
 
 
+def _verified_feed_items(conn, market, days):
+    from app.services import market_publication_store
+
+    generation = market_publication_store.read(
+        conn, market, min(days or market_publication_store.HISTORY_DAYS,
+                          market_publication_store.HISTORY_DAYS))
+    for card in generation["developments"] + generation["wider"]:
+        if not card.get("approved_claim_version"):
+            continue
+        stamp = _parse_stamp(card.get("date"))
+        yield {
+            "stamp": stamp or datetime.now(timezone.utc),
+            "dated": bool(stamp and card.get("date_established")),
+            "title": card["headline"], "link": card["headline_uri"],
+            "guid": f"market-occurrence-{card['event_id']}", "permalink": False,
+            "description": card["dek"], "source": None, "kind": "event",
+            "review_kind": card["event_type"], "categories": ["event", card["event_type"]],
+            "publication_digest": generation["publication_digest"],
+            "claim_version": card["approved_claim_version"],
+        }
+
+
 def feed_items(conn, market: Dict[str, Any], *, base_url: str,
                limit: int = 50, kind: str = "all",
                classes: Optional[Sequence[str]] = None,
@@ -370,8 +392,9 @@ def feed_items(conn, market: Dict[str, Any], *, base_url: str,
     ``limit``, and — for a shared subscriber — with every item that names a
     withheld vendor dropped. See ``build_feed`` for the rules.
     """
-    from app.services import market_corpus as mcorp
+    from app.services import market_corpus as mcorp, market_publication_store
 
+    verified = market_publication_store.policy_enabled(market)
     topic = (market.get("config") or {}).get("collection", {}).get("topic_name")
     if not topic:
         topic = f"Market Monitoring {market['name']}"
@@ -382,7 +405,7 @@ def feed_items(conn, market: Dict[str, Any], *, base_url: str,
     wanted = tuple(classes) if classes else DEFAULT_FEED_CLASSES
     items: List[Dict[str, Any]] = []
 
-    if kind in ("all", "articles"):
+    if kind == "articles" or (kind == "all" and not verified):
         has_corpus = conn.execute(
             text("SELECT to_regclass('bw_market_articles')")).scalar()
         if has_corpus:
@@ -408,7 +431,9 @@ def feed_items(conn, market: Dict[str, Any], *, base_url: str,
                                    + list(row.get("matched_terms") or [])[:5]),
                 })
 
-    if kind in ("all", "events"):
+    if verified and kind in ("all", "events"):
+        items.extend(_verified_feed_items(conn, market, days))
+    elif kind in ("all", "events"):
         events = conn.execute(text("""
             SELECT id, title, description, event_type, significance, event_date,
                    article_count, created_at
@@ -624,6 +649,9 @@ def build_feed_json(conn, market: Dict[str, Any], *, base_url: str,
             "_aunoo": {"kind": it.get("kind"), "review_kind": it.get("review_kind"),
                        "source": it["source"], "external": bool(it["permalink"])},
         }
+        if it.get("claim_version"):
+            entry["_aunoo"]["publication_digest"] = it["publication_digest"]
+            entry["_aunoo"]["claim_version"] = it["claim_version"]
         if it["source"]:
             entry["authors"] = [{"name": it["source"]}]
         if it["dated"]:
@@ -932,29 +960,31 @@ def headcount_market(conn, market: Dict[str, Any]) -> Dict[str, Any]:
         WITH readings AS (
             -- observed_at here is when we last saw the reading: an unchanged
             -- re-read bumps last_seen_at and adds no row.
-            SELECT s.brand_id,
+            SELECT s.brand_id, s.id,
                    COALESCE(s.last_seen_at, s.observed_at) AS observed_at,
-                   (s.data->>'employee_count')::numeric AS headcount
+                   CASE WHEN {EXACT_HEADCOUNT}
+                        THEN (s.data->>'employee_count')::numeric END AS headcount,
+                   {profile_comparability.linked_in_employee_series("s")} AS series
               FROM bw_vendor_snapshots s
               JOIN bw_market_brands mb ON mb.brand_id = s.brand_id
                    AND mb.market_id = :m AND mb.role <> 'excluded'
                    AND {not_incumbent("mb")}
              WHERE s.snapshot_type = 'profile'
-               -- Exact integers only. A band, a range or any other text is
-               -- not a count and must not reach the arithmetic below.
-               AND {EXACT_HEADCOUNT}
+               AND s.source = 'linkedin_company_profile'
         ), ranked AS (
             SELECT brand_id, observed_at, headcount,
-                   ROW_NUMBER() OVER (PARTITION BY brand_id
-                                      ORDER BY observed_at DESC) AS rn,
-                   COUNT(*) OVER (PARTITION BY brand_id) AS readings
+                   ROW_NUMBER() OVER w AS rn,
+                   COUNT(*) OVER (PARTITION BY brand_id) AS readings,
+                   {profile_comparability.comparable("series", "FIRST_VALUE(series) OVER w")}
+                       AS same_series
               FROM readings
+            WINDOW w AS (PARTITION BY brand_id ORDER BY observed_at DESC, id DESC)
         )
         SELECT b.id AS brand_id, b.display_name AS vendor,
                MAX(r.headcount) FILTER (WHERE r.rn = 1) AS latest,
                MAX(r.observed_at) FILTER (WHERE r.rn = 1) AS latest_at,
-               MAX(r.headcount) FILTER (WHERE r.rn = 2) AS previous,
-               MAX(r.observed_at) FILTER (WHERE r.rn = 2) AS previous_at,
+               MAX(r.headcount) FILTER (WHERE r.rn = 2 AND r.same_series) AS previous,
+               MAX(r.observed_at) FILTER (WHERE r.rn = 2 AND r.same_series) AS previous_at,
                MAX(r.readings) AS readings,
                NULLIF((mb.baseline->'metrics'->>'employee_count')::numeric, 0)
                    AS workbook

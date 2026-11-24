@@ -287,6 +287,113 @@ def is_enabled() -> bool:
     return RERANK_ENABLED
 
 
+class RerankerUnavailable(RuntimeError):
+    """The cross-encoder is off or failed. A caller that must score every
+    article (the Wiley full-window assessment) stops instead of carrying on
+    with nothing scored."""
+
+
+def _sigmoid(x: float) -> float:
+    import math
+    if 0.0 <= x <= 1.0:
+        return float(x)
+    return 1.0 / (1.0 + math.exp(-x))
+
+
+#: Pair order ``score_matrix`` sends the cross-encoder. Recorded with each
+#: full-window run, because scores in the other order are not comparable.
+SCORE_MATRIX_PAIR_ORDER = "query_document"
+
+
+async def score_matrix(
+    documents: list[str],
+    queries: list[str],
+    *,
+    chunk_pairs: Optional[int] = None,
+    progress: Optional[Callable[[int, int], None]] = None,
+    only: Optional[list] = None,
+) -> list[list[Optional[float]]]:
+    """Score every document against every query, in chunks.
+
+    ``only`` (one collection of query indices per document) scores just
+    those pairs; every other cell comes back as None, so a caller can tell
+    "not scored" from a low score. Without it every pair is scored.
+
+    Returns one row per document, one sigmoid score per query. Pairs are
+    (query, document), the order ``rerank`` uses and bge-reranker was
+    trained on (SCORE_MATRIX_PAIR_ORDER). Cross-encoders are not symmetric:
+    on the NASA-cuts check the reversed order scored about three times
+    higher, so scores from ``assign_exclusive`` (document first) are not
+    comparable with these.
+
+    Each document and query is cut to RERANK_MAX_TEXT_LEN characters first.
+    RERANK_MAX_PAIRS bounds one model call, not the whole job: the pairs go
+    through in chunks of at most ``chunk_pairs`` (default RERANK_MAX_PAIRS),
+    so 2,000 articles x 10 probes is scored in full rather than refused.
+    ``progress(done_pairs, total_pairs)`` is called after each chunk.
+
+    Raises RerankerUnavailable when reranking is off, the model will not
+    load, or a chunk fails. It never returns a partial matrix.
+    """
+    if not documents or not queries:
+        return [[] for _ in documents]
+    if not RERANK_ENABLED:
+        raise RerankerUnavailable("RERANK_ENABLED is off on this site")
+    model = _get_model()
+    if model is None:
+        raise RerankerUnavailable(f"reranker model {RERANK_MODEL_NAME} did not load")
+
+    size = int(chunk_pairs or RERANK_MAX_PAIRS)
+    if size <= 0:
+        raise ValueError("chunk_pairs must be positive")
+    n_q = len(queries)
+    if only is not None:
+        if len(only) != len(documents):
+            raise ValueError("only needs one entry per document")
+        wanted = [sorted({int(j) for j in (o or ()) if 0 <= int(j) < n_q}) for o in only]
+    else:
+        wanted = [range(n_q)] * len(documents)
+    total = sum(len(w) for w in wanted)
+    flat: list[float] = []
+    pairs: list[tuple[str, str]] = []
+
+    async def _flush():
+        try:
+            flat.extend(await asyncio.to_thread(_predict_scores, model, list(pairs)))
+        except Exception as exc:  # noqa: BLE001
+            raise RerankerUnavailable(
+                f"reranker failed after {len(flat)} of {total} pairs: {exc}") from exc
+        pairs.clear()
+        if progress is not None:
+            try:
+                progress(len(flat), total)
+            except Exception:  # noqa: BLE001
+                logger.debug("score_matrix progress callback raised", exc_info=True)
+
+    # Cut both sides to RERANK_MAX_TEXT_LEN, as ``rerank`` does: on CPU the
+    # cost of a pair grows with its length.
+    docs = [(d or "")[:RERANK_MAX_TEXT_LEN] for d in documents]
+    qs = [(q or "")[:RERANK_MAX_TEXT_LEN] for q in queries]
+    for d, w in zip(docs, wanted):
+        for j in w:
+            pairs.append((qs[j], d))
+            if len(pairs) >= size:
+                await _flush()
+    if pairs:
+        await _flush()
+    if len(flat) != total:
+        raise RerankerUnavailable(f"reranker returned {len(flat)} scores for {total} pairs")
+    out: list[list[Optional[float]]] = []
+    pos = 0
+    for w in wanted:
+        row: list[Optional[float]] = [None] * n_q
+        for j in w:
+            row[j] = _sigmoid(flat[pos])
+            pos += 1
+        out.append(row)
+    return out
+
+
 async def assign_exclusive(
     scenarios: list[dict],
     articles: list[dict],
@@ -311,7 +418,8 @@ async def assign_exclusive(
 
     When reranking is disabled or the model fails to load, returns rows with
     ``scenario_idx=None`` so the caller can degrade gracefully (e.g. fall back
-    to topic-only attribution).
+    to topic-only attribution). A pool over RERANK_MAX_PAIRS pairs is
+    refused the same way; full-window callers use ``score_matrix``.
     """
     if not scenarios or not articles:
         return []
@@ -330,8 +438,6 @@ async def assign_exclusive(
              "best_alt_scenario_idx": None, "all_scores": []}
             for _ in articles
         ]
-
-    import math
 
     s_extractor = scenario_text_fn if scenario_text_fn is not None else (
         lambda s: f"{s.get('title','')}. {s.get('description','')}"[:RERANK_MAX_TEXT_LEN]
@@ -374,31 +480,29 @@ async def assign_exclusive(
             for _ in articles
         ]
 
-    def _sigmoid(x: float) -> float:
-        if 0.0 <= x <= 1.0:
-            return float(x)
-        return 1.0 / (1.0 + math.exp(-x))
-
     n_scen = len(scenarios)
-    out: list[dict] = []
-    for i in range(len(articles)):
-        row = [_sigmoid(raw_scores[i * n_scen + j]) for j in range(n_scen)]
-        # argmax + runner-up
-        ranked = sorted(range(n_scen), key=lambda j: row[j], reverse=True)
-        top = ranked[0]
-        second = ranked[1] if n_scen > 1 else None
-        top_score = row[top]
-        second_score = row[second] if second is not None else 0.0
-        gap = top_score - second_score
-        assigned = top if gap >= margin else None
-        out.append({
-            "scenario_idx": assigned,
-            "score": top_score,
-            "margin": gap,
-            "best_alt_scenario_idx": second,
-            "all_scores": row,
-        })
-    return out
+    return [
+        _assignment_row([_sigmoid(raw_scores[i * n_scen + j]) for j in range(n_scen)], margin)
+        for i in range(len(articles))
+    ]
+
+
+def _assignment_row(row: list[float], margin: float) -> dict:
+    """Winner, runner-up and margin for one article's scenario scores."""
+    n_scen = len(row)
+    ranked = sorted(range(n_scen), key=lambda j: row[j], reverse=True)
+    top = ranked[0]
+    second = ranked[1] if n_scen > 1 else None
+    top_score = row[top]
+    second_score = row[second] if second is not None else 0.0
+    gap = top_score - second_score
+    return {
+        "scenario_idx": top if gap >= margin else None,
+        "score": top_score,
+        "margin": gap,
+        "best_alt_scenario_idx": second,
+        "all_scores": row,
+    }
 
 
 def score_pair(query: str, document: str) -> Optional[float]:

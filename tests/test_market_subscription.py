@@ -75,7 +75,7 @@ def test_form_page_states_the_one_plan_and_posts_to_checkout(configured):
     page = msub.build_subscribe_page(
         MARKET, front_href="/", about_href="/?page=about",
         action="/api/market-monitor/markets/2/subscribe/checkout")
-    assert "$139/mo" in page
+    assert "$279/mo" in page
     assert '<input type="hidden" name="plan" value="mcp">' in page
     assert 'type="radio"' not in page
     assert 'action="/api/market-monitor/markets/2/subscribe/checkout"' in page

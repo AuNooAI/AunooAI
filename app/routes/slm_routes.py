@@ -7,6 +7,8 @@ API endpoints for testing and using the trained SLM models:
 - Enrichment Service (coming soon)
 """
 
+import asyncio
+import functools
 import logging
 from typing import Optional, List
 from fastapi import APIRouter, HTTPException, Query, Depends
@@ -83,7 +85,7 @@ async def load_models():
     """Load all relevance models (embedding + classifier)."""
     try:
         service = get_service()
-        result = service.load_models()
+        result = await asyncio.to_thread(service.load_models)
         return {
             "status": "ok",
             "models_loaded": result,
@@ -110,17 +112,17 @@ async def score_relevance(request: RelevanceRequest):
         service = get_service()
 
         # Ensure models are loaded
-        if not service.is_available():
-            service.load_models()
+        await asyncio.to_thread(service.load_models)  # loads once; cheap when already loaded
 
-        result = service.score_relevance(
+        result = await asyncio.to_thread(functools.partial(
+            service.score_relevance,
             topic=request.topic,
             title=request.title,
             summary=request.summary,
             threshold=request.threshold,
             use_llm_fallback=request.use_llm_fallback,
-            force_llm=request.force_llm
-        )
+            force_llm=request.force_llm,
+        ))
 
         return RelevanceResponse(**result)
 
@@ -139,8 +141,7 @@ async def score_relevance_batch(request: BatchRelevanceRequest):
     try:
         service = get_service()
 
-        if not service.is_available():
-            service.load_models()
+        await asyncio.to_thread(service.load_models)  # loads once; cheap when already loaded
 
         # Add topic to each article
         articles = [
@@ -148,7 +149,7 @@ async def score_relevance_batch(request: BatchRelevanceRequest):
             for article in request.articles
         ]
 
-        results = service.score_batch(articles, threshold=request.threshold)
+        results = await asyncio.to_thread(service.score_batch, articles, threshold=request.threshold)
 
         return {
             "topic": request.topic,
@@ -177,15 +178,15 @@ async def test_relevance(
     try:
         service = get_service()
 
-        if not service.is_available():
-            service.load_models()
+        await asyncio.to_thread(service.load_models)  # loads once; cheap when already loaded
 
-        result = service.score_relevance(
+        result = await asyncio.to_thread(functools.partial(
+            service.score_relevance,
             topic=topic,
             title=title,
             summary=summary,
-            use_llm_fallback=False  # Skip LLM for quick tests
-        )
+            use_llm_fallback=False,  # Skip LLM for quick tests
+        ))
 
         return result
 

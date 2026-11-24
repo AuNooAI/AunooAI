@@ -215,7 +215,9 @@ def _map_linkedin_profile(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     as metadata rather than parsed into a country.
     """
     out: List[Dict[str, Any]] = [
-        {'field_key': 'employee_count', 'value': data.get('employee_count')},
+        {'field_key': 'employee_count', 'value': data.get('employee_count'),
+         'metadata': {'company_id': data.get('company_id'), 'profile_url': data.get('url'),
+                      'from_band': bool(data.get('employee_count_from_band'))}},
         {'field_key': 'followers_linkedin', 'value': data.get('followers')},
         {'field_key': 'founded_year', 'value': data.get('founded')},
         {'field_key': 'industry', 'value': data.get('industry')},

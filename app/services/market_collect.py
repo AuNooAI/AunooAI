@@ -140,6 +140,8 @@ def close_run(conn, run_id: int, *, status: str, received: int = 0, new: int = 0
     An explicit ``cost_amount`` still wins, for the day a provider returns a
     real price with a job.
     """
+    if provider_errors and not error:
+        error = f"provider returned {provider_errors} error record(s)"
     # clock_timestamp(), not NOW(): NOW() is transaction-start time, so a run
     # opened and closed inside one transaction — which is every internal
     # source — would report zero latency forever.
@@ -502,9 +504,13 @@ def ingest_profiles(conn, *, run: Dict[str, Any], records: List[dict],
         map_company_profile, normalize_linkedin_key,
     )
 
-    stored = unchanged = unmatched = 0
+    stored = unchanged = unmatched = provider_errors = 0
     for raw in records:
         if not isinstance(raw, dict):
+            continue
+        if raw.get("error") or raw.get("error_code"):
+            provider_errors += 1
+            unmatched += 1
             continue
         mapped = map_company_profile(raw)
         key = normalize_linkedin_key(mapped.get("url"))
@@ -533,7 +539,8 @@ def ingest_profiles(conn, *, run: Dict[str, Any], records: List[dict],
                 conn, market_id=run["market_id"], brand_id=brand_id, profile=mapped)
         else:
             unchanged += 1
-    return {"stored": stored, "unchanged": unchanged, "unmatched": unmatched}
+    return {"stored": stored, "unchanged": unchanged, "unmatched": unmatched,
+            "provider_errors": provider_errors}
 
 
 def _post_social_meta(mapped: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -607,6 +614,8 @@ def ingest_posts(conn, *, run: Dict[str, Any], records: List[dict],
     )
 
     stored = attributed = full_texts = dropped = unmatched = stale = 0
+    provider_errors = sum(1 for r in records if isinstance(r, dict)
+                          and (r.get("error") or r.get("error_code")))
     for raw in records:
         if not isinstance(raw, dict):
             continue
@@ -652,7 +661,8 @@ def ingest_posts(conn, *, run: Dict[str, Any], records: List[dict],
             summary=mapped.get("summary") or "", source=LINKEDIN_POST_SOURCE,
         ) else 0
     return {"stored": stored, "attributed": attributed, "full_texts": full_texts,
-            "dropped": dropped, "unmatched": unmatched, "stale": stale}
+            "dropped": dropped, "unmatched": unmatched, "stale": stale,
+            "provider_errors": provider_errors}
 
 
 # ---------------------------------------------------------------------------
@@ -1273,9 +1283,13 @@ def ingest_crunchbase(conn, *, run: Dict[str, Any], records: List[dict],
         map_crunchbase_company, normalize_crunchbase_key,
     )
 
-    stored = unchanged = unmatched = 0
+    stored = unchanged = unmatched = provider_errors = 0
     for raw in records:
         if not isinstance(raw, dict):
+            continue
+        if raw.get("error") or raw.get("error_code"):
+            provider_errors += 1
+            unmatched += 1
             continue
         key = normalize_crunchbase_key(
             (raw.get("input") or {}).get("url") if isinstance(raw.get("input"), dict)
@@ -1314,7 +1328,8 @@ def ingest_crunchbase(conn, *, run: Dict[str, Any], records: List[dict],
             "cb_rank": mapped["cb_rank"],
             "observed_at": datetime.now(timezone.utc).isoformat(),
         }, default=str)})
-    return {"stored": stored, "unchanged": unchanged, "unmatched": unmatched}
+    return {"stored": stored, "unchanged": unchanged, "unmatched": unmatched,
+            "provider_errors": provider_errors}
 
 
 def record_run_coverage(conn, run_id: int, *, seen_item_ids: List[str],
@@ -1646,7 +1661,7 @@ def seed_crunchbase_urls(conn, market_id: int) -> Dict[str, int]:
     return {"seeded": added, "candidates": len(rows)}
 
 
-def ingest_for_source(conn, *, run: Dict[str, Any],
+def _ingest_for_source(conn, *, run: Dict[str, Any],
                       records: List[dict]) -> Dict[str, int]:
     """Route a delivered batch to the right ingest by its run's source.
 
@@ -1676,3 +1691,56 @@ def ingest_for_source(conn, *, run: Dict[str, Any],
         return ingest_indeed_jobs(conn, run=run, records=records)
     url_map, _ = linkedin_url_map(conn, run["market_id"])
     return ingest_profiles(conn, run=run, records=records, url_to_brand=url_map)
+
+
+def _record_provider_error_coverage(conn, run: Dict[str, Any],
+                                    records: List[dict], result: Dict[str, int]) -> None:
+    """Keep a failed input distinct from a vendor successfully returning zero."""
+    errors = [r for r in records if isinstance(r, dict)
+              and (r.get("error") or r.get("error_code"))]
+    if not errors:
+        return
+    from app.services import brightdata_linkedin as bd
+
+    if run["source"] == CRUNCHBASE_SOURCE:
+        url_map = crunchbase_url_map(conn, run["market_id"])
+        normalize = bd.normalize_crunchbase_key
+    elif run["source"] in (LINKEDIN_POST_SOURCE, "linkedin_company_profile", JOBS_SOURCE):
+        url_map, _ = linkedin_url_map(conn, run["market_id"])
+        normalize = bd.normalize_linkedin_key
+    else:
+        url_map, normalize = {}, lambda value: None
+    failed = set()
+    unmatched = 0
+    for record in errors:
+        inputs = [record.get("input"), record.get("discovery_input")]
+        urls = [i.get("url") for i in inputs if isinstance(i, dict)]
+        urls.extend([record.get("company_url"), record.get("url")])
+        brand = None
+        for url in urls:
+            brand = url_map.get(normalize(url) or "")
+            if brand is not None:
+                break
+        if brand is not None:
+            failed.add(int(brand))
+        else:
+            unmatched += 1
+    conn.execute(text("""UPDATE bw_collection_runs
+        SET metrics = COALESCE(metrics, '{}'::jsonb) || CAST(:coverage AS JSONB)
+        WHERE id = :r"""), {"r": run["id"], "coverage": json.dumps({
+            "provider_error_records": len(errors),
+            "provider_error_brand_ids": sorted(failed),
+            "unattributed_provider_errors": unmatched})})
+    result["provider_errors"] = len(errors)
+
+
+def ingest_for_source(conn, *, run: Dict[str, Any],
+                      records: List[dict]) -> Dict[str, int]:
+    """Ingest once and preserve failed-input coverage before closing the run.
+
+    Both webhook delivery and polling use this dispatcher. Failed brands are
+    matched only by registered input URLs, never by employer display names.
+    """
+    result = _ingest_for_source(conn, run=run, records=records)
+    _record_provider_error_coverage(conn, run, records, result)
+    return result

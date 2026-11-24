@@ -17,6 +17,7 @@ here so a later measurement replaces them in one place.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import signal
 import threading
@@ -70,12 +71,11 @@ def over_cap(spend: float, cap: float) -> bool:
 def confirmed_cap(cli_value: Optional[float]) -> Optional[float]:
     """The cap a run may start with: the --confirm-budget value, else
     WILEY_RUN_BUDGET_USD, else None (the run must not start)."""
-    if cli_value is not None:
-        return float(cli_value)
-    env = os.getenv("WILEY_RUN_BUDGET_USD")
     try:
-        return float(env) if env else None
-    except ValueError:
+        value = cli_value if cli_value is not None else os.getenv("WILEY_RUN_BUDGET_USD")
+        cap = float(value) if value is not None else None
+        return cap if cap is not None and math.isfinite(cap) and cap > 0 else None
+    except (TypeError, ValueError):
         return None
 
 

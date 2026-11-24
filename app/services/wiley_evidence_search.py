@@ -2917,6 +2917,37 @@ def _keep_hold_reason(sc: dict, prel: Optional[str]) -> Optional[str]:
 _FULL_TEXT_HOLDS = ("contradicts", "says_nothing", "check_failed")
 
 
+def _grounded_despite_silent_sources(sc: dict, supported: set, read_urls: list) -> dict:
+    """A row whose passage check read a pinned passage, in the current
+    wording, as stating the event is grounded in that source. When the other
+    sources, read in full, only "say nothing" about it, they are sources that
+    do not report this event (often syndicated pages an earlier merge
+    attached), not evidence against it: the row is recorded as
+    ``passage_checked`` and not held, with those sources named in
+    ``silent_sources`` and Jev's answer kept in ``full_read``. A source that
+    contradicts the event, or a check that failed, still holds it.
+
+    18 Nov 2026, wileytest Q4: event 20078 (an OMB rule on political review
+    of grants, linked p 0.97) had a passage the check read as supporting it
+    (1.00) and was held because two merged headtopics.com pages about another
+    NIH story said nothing about it."""
+    if not supported or sc.get("relation") != "says_nothing" or not sc.get("hold"):
+        return sc
+    full = {k: sc.get(k) for k in ("relation", "verdict", "p", "reason", "chunks_sent", "chunks_total",
+                                   "source_chars") if k in sc}
+    return {**sc, "relation": "passage_checked", "verdict": "passage_checked", "hold": False, "reason": None,
+            "full_read": full, "silent_sources": [u for u in read_urls if u not in supported],
+            "passage_grounded_urls": sorted(supported)}
+
+
+def _silent_source_hold(prev: dict, supported: set) -> bool:
+    """A stored hold the old rule set only because other sources said nothing
+    about a passage-grounded event: checked again under the rule above, not
+    skipped as unchanged."""
+    return bool(supported) and isinstance(prev, dict) and bool(prev.get("hold")) \
+        and str(prev.get("relation") or prev.get("verdict") or "").lower() == "says_nothing"
+
+
 def _owned_full_text_hold(prev: dict) -> bool:
     """True when the stored check set a hold after reading the source (or
     failing to): only another full read may lift it."""
@@ -2981,16 +3012,17 @@ async def _source_check_events(store, jev: JevCache, cadence: str, period_label:
             # wording, so every source is read in full.
             prel = None
         last_read = prev.get("this_read") if isinstance(prev.get("this_read"), dict) else {}
+        supported = passage_supported_uris(ret, prel, th, legacy)
         if prev.get("claim") == event_claim(e) and prev.get("relation") \
                 and last_read.get("verdict") not in UNREAD_SOURCE_VERDICTS \
-                and prev.get("sources_hash") == sources_hash(e) and prev.get("passage_relation") == prel:
+                and prev.get("sources_hash") == sources_hash(e) and prev.get("passage_relation") == prel \
+                and not _silent_source_hold(prev, supported):
             out["skipped_unchanged"] += 1
             if prev.get("hold") and not e.get("requires_review") and not hand:
                 await asyncio.to_thread(store.mark_event_source_check, e["id"], prev, True)
                 out["hold_reapplied"] += 1
             continue
         urls = [str(u) for u in (_jsonish(e.get("source_urls"), []) or []) if u]
-        supported = passage_supported_uris(ret, prel, th, legacy)
         # With a passage answer, only the sources with no supporting passage
         # are read in full; without one, every source is. A hold this check
         # set on a full read comes off only after a new full read: a passage
@@ -3026,6 +3058,7 @@ async def _source_check_events(store, jev: JevCache, cadence: str, period_label:
             calls_before = jev.calls
             sc = await asyncio.to_thread(check_event_source, jev, e, sources)
             sc["sources_hash"] = sources_hash(e)
+            sc = _grounded_despite_silent_sources(sc, supported, to_read)
             if prel is not None:
                 # Recorded so an unchanged row is skipped next time, and so a
                 # reader sees which sources each check covered.

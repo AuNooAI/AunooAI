@@ -171,7 +171,6 @@ GUARD_ALLOW_FILES = {
 }
 # Lines that use a name as a family prefix or a search keyword, not a model.
 GUARD_ALLOW_LINES = {
-    ("app/services/pam_event_extraction_service.py", "gpt-5.4"),
     ("app/ai_models.py", "gpt-5"),
     ("app/services/relevance_scorer.py", "gpt-5"),
 }

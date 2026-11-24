@@ -446,6 +446,73 @@ def _probe_iterative_scan(conn) -> bool:
         logger.info("pgvector iterative index scans %s", "available" if _ITERATIVE_SCAN else "not available (pre-0.8); exact-scan strategy in use")
     return _ITERATIVE_SCAN
 
+def _pick_strategy(matching: "Optional[int]", iterative: bool) -> str:
+    """exact / iterative / index for a filtered nearest-neighbour query admitting ``matching`` rows."""
+    if iterative:
+        return "exact" if (matching or 0) <= EXACT_SCAN_MAX_ITERATIVE else "iterative"
+    return _scan_strategy(matching)
+
+
+def _strategy_sql(strategy: str) -> str:
+    """The SET LOCAL that puts the strategy in force for the current transaction."""
+    if strategy == "exact":
+        return "SET LOCAL enable_indexscan = off"
+    if strategy == "iterative":
+        return ITERATIVE_SCAN_SQL
+    return f"SET LOCAL hnsw.ef_search = {HNSW_EF_SEARCH_WIDE}"
+
+
+#: The readable-row count behind similar_articles' strategy choice, kept for a while: the count(*) over the
+#: readable predicate (a NOT EXISTS per row) costs ~0.8 s on bugfixing, the nearest-neighbour query itself
+#: ~0.02 s, and the answer (119,025 readable rows on 10 Nov 2026, against a 5,000-row threshold) does not
+#: change from one lookup to the next.
+READABLE_COUNT_TTL_SECONDS = 300
+_READABLE_COUNT: Dict[str, Any] = {"at": 0.0, "n": None}
+_READABLE_COUNT_SQL = "SELECT count(*) FROM articles WHERE embedding IS NOT NULL AND "
+
+
+def _readable_count_sync(conn) -> Optional[int]:
+    import time as _time
+
+    now = _time.monotonic()
+    if _READABLE_COUNT["n"] is None or now - _READABLE_COUNT["at"] > READABLE_COUNT_TTL_SECONDS:
+        from app.services.article_visibility import readable_sql
+        _READABLE_COUNT.update(n=conn.execute(text(_READABLE_COUNT_SQL + readable_sql())).scalar(), at=now)
+    return _READABLE_COUNT["n"]
+
+
+async def _readable_count_async(conn) -> Optional[int]:
+    import time as _time
+
+    now = _time.monotonic()
+    if _READABLE_COUNT["n"] is None or now - _READABLE_COUNT["at"] > READABLE_COUNT_TTL_SECONDS:
+        from app.services.article_visibility import readable_sql
+        _READABLE_COUNT.update(n=await conn.fetchval(_READABLE_COUNT_SQL + readable_sql()), at=now)
+    return _READABLE_COUNT["n"]
+
+
+def _nn_scan_sync(conn) -> str:
+    """Pick and apply the scan strategy for ``similar_articles`` on a sync connection. The readable
+    predicate drops most of the index's 40 candidates (over half the embedded rows are rejected), which
+    starved the query of results (10 Nov 2026: 33 of 150 random articles came back short of 5, 12 with
+    nothing). The row count that picks the strategy is the cached readable count (see above)."""
+    matching = _readable_count_sync(conn)
+    strategy = _pick_strategy(matching, _probe_iterative_scan(conn))
+    conn.execute(text(_strategy_sql(strategy)))
+    logger.debug("Similar-articles predicate admits %s rows; %s scan", matching, strategy)
+    return strategy
+
+
+async def _probe_iterative_scan_async(conn) -> bool:
+    global _ITERATIVE_SCAN
+    if _ITERATIVE_SCAN is None:
+        try:
+            _ITERATIVE_SCAN = _iterative_from_version(await conn.fetchval(VERSION_SQL))
+        except Exception:  # noqa: BLE001
+            _ITERATIVE_SCAN = False
+    return _ITERATIVE_SCAN
+
+
 def search_articles(
     query: str,
     top_k: int = 10,
@@ -875,7 +942,9 @@ def similar_articles(uri: str, top_k: int = 5) -> List[Dict[str, Any]]:
         reference_embedding = row[0]
 
         # Find similar articles using the extracted embedding (avoiding subquery repetition)
-        stmt = text("""
+        from app.services.article_visibility import readable_sql
+        predicate = f"uri != :uri AND embedding IS NOT NULL AND {readable_sql()}"
+        stmt = text(f"""
             SELECT
                 uri as id,
                 (embedding <=> CAST(:ref_embedding AS vector)) as score,
@@ -884,19 +953,20 @@ def similar_articles(uri: str, top_k: int = 5) -> List[Dict[str, Any]]:
                 category,
                 topic
             FROM articles
-            WHERE uri != :uri AND embedding IS NOT NULL
+            WHERE {predicate}
             ORDER BY embedding <=> CAST(:ref_embedding AS vector)
             LIMIT :limit
         """)
-
-        result = conn.execute(stmt, {
-            "uri": uri,
-            "ref_embedding": str(reference_embedding),
-            "limit": top_k
-        })
+        params = {"uri": uri, "ref_embedding": str(reference_embedding), "limit": top_k}
+        strategy = _nn_scan_sync(conn)
+        rows = list(conn.execute(stmt, params).mappings())
+        if strategy != "exact" and len(rows) < top_k:
+            # The widened index still came back short: finish with an exact scan.
+            conn.execute(text("SET LOCAL enable_indexscan = off"))
+            rows = list(conn.execute(stmt, params).mappings())
 
         docs = []
-        for row in result.mappings():
+        for row in rows:
             docs.append({
                 "id": row["id"],
                 "score": float(row["score"]),
@@ -957,8 +1027,11 @@ async def similar_articles_async(uri: str, top_k: int = 5) -> List[Dict[str, Any
             # Extract embedding
             reference_embedding = str(ref_row["embedding"])
 
-            # Find similar articles using native async query
-            rows = await conn.fetch("""
+            # Find similar articles using native async query, with the same scan strategy as the
+            # sync path (see _nn_scan_sync): SET LOCAL needs the transaction the fetch runs in.
+            from app.services.article_visibility import readable_sql
+            predicate = "uri != {u} AND embedding IS NOT NULL AND " + readable_sql()
+            query_sql = f"""
                 SELECT
                     uri as id,
                     (embedding <=> $1::vector) as score,
@@ -967,10 +1040,20 @@ async def similar_articles_async(uri: str, top_k: int = 5) -> List[Dict[str, Any
                     category,
                     topic
                 FROM articles
-                WHERE uri != $2 AND embedding IS NOT NULL
+                WHERE {predicate.replace("{u}", "$2")}
                 ORDER BY embedding <=> $1::vector
                 LIMIT $3
-            """, reference_embedding, uri, top_k)
+            """
+            matching = await _readable_count_async(conn)
+            strategy = _pick_strategy(matching, await _probe_iterative_scan_async(conn))
+            async with conn.transaction():
+                await conn.execute(_strategy_sql(strategy))
+                rows = await conn.fetch(query_sql, reference_embedding, uri, top_k)
+            if strategy != "exact" and len(rows) < top_k:
+                async with conn.transaction():
+                    await conn.execute("SET LOCAL enable_indexscan = off")
+                    rows = await conn.fetch(query_sql, reference_embedding, uri, top_k)
+            logger.debug("Similar-articles (async) predicate admits %s rows; %s scan", matching, strategy)
 
             docs = []
             for row in rows:
@@ -1138,8 +1221,10 @@ def get_vectors_by_metadata(
         db = get_database_instance()
         conn = db._temp_get_connection()
 
-        # Build WHERE clause
-        where_clauses = ["embedding IS NOT NULL"]
+        # Build WHERE clause. Rejected articles carry vectors too (the Wiley
+        # evidence search embeds them); every reader keeps them out of view.
+        from app.services.article_visibility import readable_sql
+        where_clauses = ["embedding IS NOT NULL", readable_sql()]
         params = {}
         param_counter = 0
 

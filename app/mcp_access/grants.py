@@ -119,6 +119,20 @@ def filter_brand_ids(ids: Iterable[int]) -> list[int]:
     return [int(i) for i in ids if g.allows_brand(int(i))]
 
 
+def own_brand_first(rows: list[dict[str, Any]], id_key: str) -> list[dict[str, Any]]:
+    """For a vendor account, ``is_primary`` means the account's own vendor, and
+    that row leads the list. The site's own primary brand is a fact about our
+    set-up: shown to 7AI, it marked Dropzone AI as the main brand of 7AI's
+    account. Rows of an unrestricted caller are returned unchanged."""
+    g = current.get()
+    if not (g.restricted and g.own_brand_ids):
+        return rows
+    for r in rows:
+        if "is_primary" in r:
+            r["is_primary"] = int(r.get(id_key, -1)) in g.own_brand_ids
+    return sorted(rows, key=lambda r: not r.get("is_primary"))
+
+
 # ── loading ─────────────────────────────────────────────────────────────────
 
 _cache: dict[str, tuple[Grants, float]] = {}

@@ -540,6 +540,18 @@ def classify_record(record: Dict[str, Any]) -> Optional[str]:
     """
     text_value = f"{record.get('title') or ''} {record.get('summary') or ''}"
     kind = record.get("article_class")
+    # Press has already been read for what happened and which company acted.
+    # Title patterns must neither resurrect a rejected/unread article nor
+    # replace the stored type with a fresh guess. Unread reports may still
+    # attach as evidence below; they cannot originate a development.
+    if kind == "news":
+        if not record.get("vendors") or record.get("review_verdict") != "signal":
+            return None
+        check = record.get("review_check") or {}
+        judge = (check.get("press") or check).get("judge") or {}
+        if judge.get("verdict") != "right":
+            return None
+        return _REVIEW_KIND_MAP.get((record.get("review_kind") or "").lower())
     # A vendor's own post or blog page the review has read: its reading
     # decides, and the noise rules judge only the headline the page will
     # show. Run over the whole post they turned real news away for a word in
@@ -843,6 +855,66 @@ def _vendor_ids(cand: Dict[str, Any]) -> Set[Any]:
     return out
 
 
+_RELEASE_VERSION = re.compile(r"\b(?:v(?:ersion)?\s*)?(\d+\.\d+(?:\.\d+)*)\b", re.I)
+_VERSIONED_PRODUCT = re.compile(r"\b([A-Z][a-z][A-Za-z]+ \d+)(?![\d.])\b")
+_RELEASE_FOLLOW_UP = re.compile(r"\b(?:hours?|days?) later\b", re.I)
+_REGIONAL_RELEASE = re.compile(
+    r"\b(?:launch(?:es|ed)?|(?:now\s+)?available|rolls\s+out)\s+in\s+"
+    r"([\w -]+?)(?=\s+(?:with|for|to|via|through)\b|[,.!;:]|$)", re.I)
+_RELEASE_WORDS = frozenset("""
+    add adds added announce announces announced availability available debut
+    debuts enhance expands expansion introduce introduces introducing launch
+    launches launched launching new now release releases released ships
+    update updates version today also include includes improvements exciting
+    unveiled unveils brings platform product solution capability capabilities
+    security automated response
+""".split())
+
+
+def _release_claim(candidate: Dict[str, Any]) -> Tuple[Set[str], Set[str], Set[str], str]:
+    title = plain_letters(candidate.get("headline") or _title_of(candidate))
+    actors = {w.lower() for vendor in _vendor_aliases(candidate) for w in _tokens(vendor)}
+    # Social titles can begin with an account handle or contain a tracking URL.
+    claim = re.sub(r"https?://\S+|@[\w.\-]+", " ", title)
+    words = {t.lower() for t in _tokens(claim) if len(t) >= 2}
+    words -= _COMMON | actors | _RELEASE_WORDS
+    region = _REGIONAL_RELEASE.search(claim)
+    numbered = {label.lower() for label in _VERSIONED_PRODUCT.findall(claim)}
+    return words, set(_RELEASE_VERSION.findall(claim)), numbered, (
+        " ".join(region[1].lower().split()) if region else "")
+
+
+def _compatible_release(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    """Require agreement on the release itself before using story similarity."""
+    aw, av, ap, ar = a["release_claim"]
+    bw, bv, bp, br = b["release_claim"]
+    if av and bv and av.isdisjoint(bv):
+        return False
+    if ar or br:
+        return bool(ar and br and ar == br and aw & bw)
+    if ap & bp:
+        return True
+    shared = aw & bw
+    if shared and av and bv and av == bv:
+        return True
+    # An abbreviated headline may omit details. Two distinct objects sharing
+    # a product family word will have unmatched details on both sides.
+    if shared and (aw <= bw or bw <= aw):
+        return True
+    if len(shared) >= 2 and len(shared) / max(len(aw), len(bw)) >= .8:
+        return True
+    # A near-verbatim follow-up can use a different headline. Require shared
+    # informative headline terms as well as the existing body overlap floor.
+    first = subject_words(a.get("summary") or "", set())
+    second = subject_words(b.get("summary") or "", set())
+    common = len(first & second)
+    return (b.get("seed") and bool(_vendor_ids(a) & _vendor_ids(b))
+            and _within(a.get("day"), b.get("day"), FOLLOW_UP_DAYS)
+            and bool(_RELEASE_FOLLOW_UP.search(_full_text(a) + " " + _full_text(b)))
+            and common >= FOLLOW_UP_SHARED_WORDS
+            and common / max(len(first), len(second)) >= .75)
+
+
 def same_development(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     """Whether two candidates describe one event.
 
@@ -854,6 +926,9 @@ def same_development(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     if _FAMILY.get(a["event_type"]) != _FAMILY.get(b["event_type"]):
         return False
     va, vb = _vendor_ids(a), _vendor_ids(b)
+    if _FAMILY.get(a["event_type"]) == "product":
+        if not all(_compatible_release(seed, b) for seed in a.get("release_seeds", [a])):
+            return False
     if not _within(a.get("day"), b.get("day"), MERGE_WINDOW_DAYS):
         # One named customer's story with one vendor, told again weeks later,
         # is one item: Spectrum posted the SEP2 case study on 3 Sep and
@@ -1230,6 +1305,8 @@ def prepare_candidate(cand: Dict[str, Any], stop: Set[str]) -> Dict[str, Any]:
     cand["day"] = _parse_day(cand.get("date"))
     cand.setdefault("evidence", [])
     cand.setdefault("seed", True)
+    if _FAMILY.get(cand["event_type"]) == "product":
+        cand["release_claim"] = _release_claim(cand)
     return cand
 
 
@@ -1268,11 +1345,17 @@ def _merge_into(dev: Dict[str, Any], cand: Dict[str, Any]) -> None:
     if cand.get("seed"):
         dev["words"] |= cand["words"]
         dev["names"] |= cand["names"]
+        if "release_seeds" in dev:
+            dev["release_seeds"].append(cand)
     # The earliest *seed* record dates the event; a repost days later does
     # not, and an attached mention cannot move it either way.
+    established = cand.get("date_established", True)
+    previous_established = dev.get("date_established", True)
     if cand.get("seed") and cand.get("day") and (
-            dev.get("day") is None or cand["day"] < dev["day"]):
+            dev.get("day") is None or (established and not previous_established)
+            or (established == previous_established and cand["day"] < dev["day"])):
         dev["day"], dev["date"] = cand["day"], cand.get("date")
+        dev["date_established"] = established
     # An outside headline beats a vendor's own wording, and any headline
     # beats one built from a post with no first sentence.
     # An English headline beats a foreign one, whatever the rank: SOCNova
@@ -1288,13 +1371,11 @@ def _merge_into(dev: Dict[str, Any], cand: Dict[str, Any]) -> None:
         dev.setdefault("head_options", []).append(_head_option(cand))
     if cand.get("seed") and better:
         dev["headline"], dev["summary"] = cand["headline"], cand.get("summary")
-        dev["headline_rank"] = cand["headline_rank"]
+        dev["headline_rank"] = cand.get("headline_rank", 9)
         dev["headline_source"] = cand.get("headline_source")
         dev["headline_uri"] = _head_option(cand)["uri"]
         dev["review_confidence"] = cand.get("review_confidence")
-        dev["dek"] = cand.get("dek") or dev.get("dek")
-    elif not dev.get("dek") and cand.get("dek"):
-        dev["dek"] = cand["dek"]
+        dev["dek"] = cand.get("dek")
     # A reading the review pass made carries to the development it joins;
     # two readings combine (latest stage, named if any, quoted if any).
     cand_customer = (cand.get("attributes") or {}).get("customer")
@@ -1307,7 +1388,8 @@ def _merge_into(dev: Dict[str, Any], cand: Dict[str, Any]) -> None:
 
 
 def dedupe(candidates: Iterable[Dict[str, Any]], *,
-           stop: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
+           stop: Optional[Set[str]] = None,
+           identical_source_only: bool = False) -> List[Dict[str, Any]]:
     """One development per event, with every source record underneath it.
 
     Seeds first — stored events, then news, then the vendors' own records —
@@ -1322,7 +1404,15 @@ def dedupe(candidates: Iterable[Dict[str, Any]], *,
                                  -(c["day"].toordinal() if c.get("day") else 0)))
     developments: List[Dict[str, Any]] = []
     for cand in prepared:
-        match = next((d for d in developments if same_development(d, cand)), None)
+        if identical_source_only:
+            anchor = _head_option(cand).get("uri")
+            match = next((d for d in developments
+                          if anchor and d.get("headline_uri") == anchor
+                          and d["event_type"] == cand["event_type"]
+                          and d.get("date") == cand.get("date")
+                          and _vendor_ids(d) == _vendor_ids(cand)), None)
+        else:
+            match = next((d for d in developments if same_development(d, cand)), None)
         if match is not None:
             _merge_into(match, cand)
             continue
@@ -1330,6 +1420,8 @@ def dedupe(candidates: Iterable[Dict[str, Any]], *,
             continue
         dev = dict(cand)
         dev["head_options"] = [_head_option(cand)]
+        if "release_claim" in cand:
+            dev["release_seeds"] = [cand]
         dev["headline_uri"] = dev["head_options"][0]["uri"]
         dev["evidence"] = list(cand.get("evidence") or [])
         dev["vendors"] = list(cand.get("vendors") or [])
@@ -2493,6 +2585,18 @@ def announcement_turned_away(announced_by: Optional[str],
     return bool(own) and all(u in off_topic for u in own)
 
 
+def _checked_owned_customer_study(row: Dict[str, Any]) -> bool:
+    customer = row.get("review_customer") or {}
+    review = row.get("review_check") or {}
+    return (customer.get("stage") == "case_study"
+            and (review.get("judge") or {}).get("verdict") == "right"
+            and checked_writing(row)[0] is not None)
+
+
+def _owned_customer_can_seed(row: Dict[str, Any]) -> bool:
+    return bool((row.get("review_customer") or {}).get("name")) or _checked_owned_customer_study(row)
+
+
 def _corpus_candidates(conn, market_id: int, days: int, held: Set[str]
                        ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]],
                                   int]:
@@ -2554,16 +2658,16 @@ def _corpus_candidates(conn, market_id: int, days: int, held: Set[str]
         # A vendor's blog writes about other companies' deals too: D3's post
         # "Cribl Just Acquired Radiant Security's AI SOC Technology" is D3's
         # commentary, not D3's acquisition.
-        if kind in THIRD_PARTY_KINDS and klass == "vendor" \
-                and not speaks_for_vendor(checked_writing(row)[0]
-                                          or row.get("title") or "", row):
+        # A confirmed first-party case can describe the customer and
+        # name the product in the headline. The downstream actor check still
+        # has to confirm the vendor from the actual case-study source.
+        if (kind in THIRD_PARTY_KINDS and klass == "vendor"
+                and not (kind == "customer" and _checked_owned_customer_study(row))
+                and not speaks_for_vendor(checked_writing(row)[0] or row.get("title") or "", row)):
             kind = None
         headline = None
         written, dek = (None, None) if klass == "news" else checked_writing(row)
-        # A vendor blog post about a customer it does not name is a story, not
-        # news: Nebulock's "When Your Insider Risk Program Is Put to the Test".
-        if kind == "customer" and klass == "vendor" \
-                and not (row.get("review_customer") or {}).get("name"):
+        if kind == "customer" and klass == "vendor" and not _owned_customer_can_seed(row):
             kind = None
         # A named customer outside the market, or the vendor as the buyer.
         if kind == "customer" and not customer_fit_passes(row.get("review_check")):
@@ -2882,7 +2986,11 @@ def material_developments(conn, market_id: int, days: int = 30, *,
     records they were distilled from, and the practitioner discussion that was
     neither material nor attached to anything, for the corpus view.
     """
-    from app.services import market_corpus as mcorp
+    from app.services import market_corpus as mcorp, market_claim_publication, market_publication_store
+
+    frozen = market_claim_publication.frozen(market_id, days)
+    if frozen is not None:
+        return frozen
 
     market = market or {"id": market_id}
     # A caller that passed only an id still gets the market's own answer;
@@ -2892,9 +3000,14 @@ def material_developments(conn, market_id: int, days: int = 30, *,
         market = dict(market, config=conn.execute(text(
             "SELECT config FROM bw_markets WHERE id = :m"),
             {"m": market_id}).scalar())
+    published = market_publication_store.read(conn, market, days)
+    if published is not None:
+        return published
+    verified_build = (market_publication_store.review_enabled(market)
+                      and market_publication_store.building())
     stored, held = _stored_candidates(conn, market_id, days)
     corpus, discussion, total_records, by_class, wider, wider_unchecked = _corpus_candidates(
-        conn, market_id, days, held)
+        conn, market_id, days, set() if verified_build else held)
     jobs = _hiring_candidates(conn, market_id, days)
     heads = _headcount_candidates(conn, market, days)
 
@@ -2908,7 +3021,8 @@ def material_developments(conn, market_id: int, days: int = 30, *,
     except Exception:                                              # noqa: BLE001
         pass
 
-    merged = dedupe(stored + corpus + jobs + heads, stop=stop)
+    merged = dedupe(stored + corpus + jobs + heads, stop=stop,
+                    identical_source_only=verified_build)
     # A vendor removed from the market (role 'excluded') still turns up in
     # the corpus, hiring and headcount candidates: LiteLLM stayed among "the
     # most active vendors" on aisecwire.com after it was taken off the list.
@@ -2968,16 +3082,25 @@ def material_developments(conn, market_id: int, days: int = 30, *,
     # event, newest first, none that is already evidence for a vendor's own.
     # A social post alone is one account's word; it takes a news report or
     # a second account for a company we do not track.
-    wider_devs = [d for d in (finish(d) for d in _merge_by_company(dedupe(
-        [w for w in wider if w["evidence"][0]["uri"] not in attached], stop=stop)))
-        if "news" in d["source_types"] or d["source_count"] >= 2]
+    wider_candidates = dedupe(
+        [w for w in wider if verified_build or w["evidence"][0]["uri"] not in attached],
+        stop=stop, identical_source_only=verified_build)
+    if not verified_build:
+        wider_candidates = _merge_by_company(wider_candidates)
+    wider_devs = [d for d in (finish(row) for row in wider_candidates)
+                  if "news" in d["source_types"] or d["source_count"] >= 2]
+    developments, wider_devs = market_claim_publication.apply(
+        conn, market_id, days, developments, wider_devs)
+    developments.sort(key=rank_key)
+    for i, development in enumerate(developments, 1):
+        development["rank"] = i
     # Most reported first: the front page shows five, and Zscaler's launch,
     # reported by ten sources, sat sixth behind single-source items.
     wider_devs.sort(key=lambda d: (d["source_count"], str(d.get("date") or "")),
                     reverse=True)
     discussion = [r for r in discussion if r["uri"] not in attached]
 
-    return {
+    return market_claim_publication.freeze(market_id, days, {
         "days": days,
         "developments": developments,
         # Left out by the page rule (shown_on_page), for the daily email.
@@ -2996,7 +3119,7 @@ def material_developments(conn, market_id: int, days: int = 30, *,
                    "n": sum(1 for d in developments if d["event_type"] == t)}
                   for t in EVENT_TYPES
                   if any(d["event_type"] == t for d in developments)],
-    }
+    })
 
 
 # ---------------------------------------------------------------------------
@@ -3979,6 +4102,7 @@ def assess(conn, market: Dict[str, Any], *, days: int = 30,
         "developments": devs,
         "main_developments": main,
         "other_developments": other,
+        "publication_digest": material.get("publication_digest"),
         "collected_records": material["collected_records"],
         "discussion": material["discussion"],
         "wider": material.get("wider") or [],

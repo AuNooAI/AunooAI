@@ -35,7 +35,7 @@ from typing import Optional
 PUBLICATION_KEY = "publication_snapshot"
 ASSESSMENTS_KEY = "scenario_assessments"
 # Bump when a renderer changes what it prints; a manifest names the version.
-RENDERER_VERSION = "wiley-publication-6"
+RENDERER_VERSION = "wiley-publication-7"
 SCHEMA = 3
 # The version stamp of prose written when no scenario had an assessment.
 LEGACY_VERSION = "none"
@@ -539,6 +539,47 @@ def _finding_text(f) -> str:
                  f"({'; '.join(str(x) for x in f.get('findings') or [])})")
 
 
+def displayed_limits(limits: list) -> list:
+    """Group repetitive event checks for readers; retain the full audit data.
+
+    Small lists and all non-event limitations keep their exact wording.
+    Counts distinguish checks from unique events because several source
+    checks can refer to the same event.
+    """
+    event_line = re.compile(r"^(E\d+):\s*(.*)$")
+    if sum(bool(event_line.match(str(x))) for x in limits or []) <= 24:
+        return list(limits or [])
+    groups = {}
+    order = []
+    for value in limits or []:
+        text = str(value)
+        match = event_line.match(text)
+        if match is None:
+            order.append((False, value))
+            continue
+        reason = re.sub(r"\s+[—-]+\s+https?://\S+\s*$", "", match.group(2))
+        # Round brackets: "<source URL>" is an unknown tag to a Markdown viewer and disappears.
+        reason = re.sub(r"https?://\S+", "(source URL)", reason)
+        reason = re.sub(r"\bE\d+\b", "(event ID)", reason)
+        if reason not in groups:
+            groups[reason] = []
+            order.append((True, reason))
+        groups[reason].append(match.group(1))
+    out = []
+    for grouped, value in order:
+        if not grouped:
+            out.append(value)
+            continue
+        records = groups[value]
+        ids = list(dict.fromkeys(records))
+        examples = ", ".join(ids[:6])
+        if len(ids) > 6:
+            examples += f" and {len(ids) - 6} more"
+        out.append(f"{len(records):,} checks across {len(ids):,} events: {value} "
+                   f"[{examples}]. Full event IDs and source URLs are in this scenario's audit-export limits.")
+    return out
+
+
 def argument_lines(e: dict) -> list:
     """The verified narrative of one scenario as lines every format prints
     under its register line (the deck on its register slides): every statement with its kind
@@ -556,10 +597,10 @@ def argument_lines(e: dict) -> list:
             out.append(f"{head}{label} ({kind}; {ids}): {_norm(st.get('text'))}{obs}")
     if e.get("state") != "ready":
         why = WHY_WORDS.get(e.get("state"), WHY_WORDS["blocked"])
-        out += [f"{head}{why}: {_norm(r)}" for r in e.get("reasons") or [] if _norm(r)]
+        out += [f"{head}{why}: {_norm(r)}" for r in displayed_limits(e.get("reasons") or []) if _norm(r)]
     # The assessment's own limits (coverage, captures, held events) print
     # in every format, not only the audit export (review 5, 19 Oct 2026).
-    out += [f"{head}Limit: {_norm(lim)}" for lim in e.get("limits") or [] if _norm(lim)]
+    out += [f"{head}Limit: {_norm(lim)}" for lim in displayed_limits(e.get("limits") or []) if _norm(lim)]
     out += [f"{head}Open finding: {_finding_text(f)}" for f in e.get("open_findings") or [] if _finding_text(f)]
     return out
 

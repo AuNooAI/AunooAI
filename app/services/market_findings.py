@@ -259,7 +259,7 @@ def findings(conn, market_id: int, *, days: Optional[int] = 30,
              include_dismissed: bool = False,
              page: int = 1, page_size: int = 50) -> Dict[str, Any]:
     """The market's findings, ordered by visible rules."""
-    from app.services import market_lists as ml
+    from app.services import market_lists as ml, profile_comparability
 
     sort = sort if sort in SORTS else "recommended"
     size = max(1, min(page_size, ml.MAX_PAGE_SIZE))
@@ -271,6 +271,7 @@ def findings(conn, market_id: int, *, days: Optional[int] = 30,
         # Tombstoned and rejected events are not findings. They are kept so a
         # folded duplicate cannot be recreated, not so they can be read.
         where.append("e.status NOT IN ('rejected', 'superseded')")
+        where.append("NOT (" + profile_comparability.invalid_profile_change("e") + ")")
     if days:
         # On the event date where there is one, falling back to when we first
         # saw it. Filtering only on occurred_at would drop every finding whose

@@ -140,7 +140,10 @@ If you give kind "event" or "opinion", the verdict cannot be "signal".
 Being accepted into another company's programme (a partner programme, an
 accelerator, a verification or early-access scheme, a marketplace listing) is
 kind "listing", not "partnership" and not "award". An award is recognition: a
-prize, a ranking, an analyst mention or a certification. A partnership is two named companies agreeing
+prize, a ranking, an analyst mention or a certification by itself.
+When a regulatory approval expressly opens access to a named product for a new
+market or customer class, classify the availability change as "launch". Do not
+infer availability from a certification alone. A partnership is two named companies agreeing
 to work together on a product, an integration or a resale. Sponsoring a sports
 team, a charity, an event or a community is kind "other", not "partnership",
 whatever the post calls it.
@@ -156,8 +159,11 @@ kind is "opinion" (or "research" for a finding, "event" for the webinar).
 Naming the product is not enough — the post has to say something new has shipped
 or is now available. A post that reports on a quarter, a month or a year and
 lists the named products or features the company released in it is a signal of
-kind "launch", even when it leads with a revenue or growth milestone. Financial results, a dividend, a book, and a certification,
-course or training programme are not launches: their kind is "other". When in doubt between "launch" and "opinion", choose
+kind "launch", even when it leads with a revenue or growth milestone. Approval
+that expressly opens access to a named product for a new market or customer
+class counts as availability. A certification by itself does not establish
+availability. Financial results, dividends, books, courses and training
+programmes are not launches. When in doubt between "launch" and "opinion", choose
 "opinion".
 
 For kind "customer" only, also give a "customer" object (the kind stays
@@ -172,12 +178,14 @@ For kind "customer" only, also give a "customer" object (the kind stays
   customer.
 - "speaker": "customer" when a named person from the customer is quoted or
   presented speaking about it; otherwise "vendor".
-- "stage": "in_use" when the customer is running it; "evaluation" when they are
-  evaluating, piloting or trialling it; "case_study" only when the post says a
-  case study or customer story has been published (it names or links to it); a
-  story told in the post itself is not a published case study; "existing" when
-  it is a business review or visit with a customer already using it; otherwise
-  "unclear".
+- "stage": "case_study" when the source is a published account of a specific
+  customer's actual deployment, with concrete workflow or results, or when
+  the post names or links to such a published study. Use this stage for the
+  study itself even if it reports the product in use. The customer may be
+  anonymous. A hypothetical example or general claim about customers does not
+  qualify. Otherwise use "in_use" when the customer is running it; "evaluation"
+  for a pilot or evaluation; "existing" for a business review or visit with
+  a customer already using it; and "unclear" when the stage is unclear.
 
 Judge only what the text actually says. A post that gestures at a big claim
 without stating anything specific is noise, however important it sounds. Being
@@ -271,7 +279,8 @@ breach or cyberattack, an outage, a lawsuit, a regulator's fine or
 investigation, a product recall, or a security flaw disclosed in the company's
 own product (a CVE or advisory for it). A flaw the company found in someone
 else's product is "research". A "launch" is a product, feature or capability
-now available; an advertising or marketing campaign is "other" (Adweek on
+now available, including a named product that an approval expressly opens to a
+new market or customer class; an advertising or marketing campaign is "other" (Adweek on
 Noom's "Lose for Keeps" ad is not a launch).
 
 Being named, ranked or recognised by an analyst firm or an awards body (a
@@ -312,6 +321,24 @@ def _model() -> str:
     return (os.getenv("MARKET_POST_REVIEW_MODEL")
             or os.getenv("KEYWORD_MONITOR_DEFAULT_MODEL")
             or "bedrock-kimi-k2-5")
+
+
+_ARTICLE_HOST_SQL = ("lower(regexp_replace(split_part(split_part(a.uri, '://', 2), '/', 1), "
+                     "'^www[.]', ''))")
+_PUBLISHER_ORDER_SQL = f"""
+    CASE
+      WHEN a.bias_source LIKE 'owned:%' AND EXISTS (
+          SELECT 1 FROM bw_vendor_identifiers vi
+           WHERE vi.brand_id = b.id AND vi.kind = 'domain'
+             AND vi.valid_to IS NULL
+             AND ({_ARTICLE_HOST_SQL} = vi.normalized_value
+                  OR {_ARTICLE_HOST_SQL} LIKE '%.' || vi.normalized_value)
+      ) THEN 0
+      WHEN a.bias_source LIKE 'owned:%' AND bac.classification_method = 'owned_domain' THEN 1
+      ELSE 2
+    END,
+    b.id
+"""
 
 
 def candidates(conn, market_id: int, *, limit: int = 200,
@@ -381,6 +408,8 @@ def candidates(conn, market_id: int, *, limit: int = 200,
         # A wire release the press review already judged still needs this
         # review's checked writing; it has a verdict but no check.
         where.append("(ma.review_verdict IS NULL OR ma.article_uri IS NULL "
+                     "OR (ma.review_verdict = 'commentary' "
+                     "AND ma.review_check->>'retryable' = 'true') "
                      f"OR ({wire_sql} AND NOT COALESCE(ma.review_check ? 'kind', false)))")
     elif not force:
         # A reading Jev has checked is kept. Each bulk re-read of the 30
@@ -402,10 +431,12 @@ def candidates(conn, market_id: int, *, limit: int = 200,
                            - timedelta(days=int(days))).strftime("%Y-%m-%dT%H:%M:%S")
 
     rows = conn.execute(text(f"""
+        WITH owned_voice AS (
         SELECT DISTINCT ON (a.uri)
                a.uri, a.title, a.summary, b.display_name AS vendor,
                a.bias_source, r.raw_markdown AS full_text,
-               COALESCE(a.publication_date, a.submission_date) AS published
+               COALESCE(a.publication_date, a.submission_date) AS published,
+               a.submission_date AS collected
         FROM articles a
         LEFT JOIN raw_articles r ON r.uri = a.uri
         JOIN bw_article_categories bac ON bac.article_uri = a.uri
@@ -415,8 +446,10 @@ def candidates(conn, market_id: int, *, limit: int = 200,
         LEFT JOIN bw_market_articles ma ON ma.article_uri = a.uri
                                         AND ma.market_id = :m
         WHERE {' AND '.join(where)}
-        ORDER BY a.uri,
-                 COALESCE(a.publication_date, a.submission_date) DESC
+        ORDER BY a.uri, {_PUBLISHER_ORDER_SQL}
+        )
+        SELECT uri, title, summary, vendor, bias_source, full_text, published
+          FROM owned_voice ORDER BY collected DESC NULLS LAST, published DESC NULLS LAST, uri
         LIMIT :lim
     """), params).mappings().all()
     out = [dict(r) for r in rows]
@@ -440,7 +473,9 @@ def followed_candidates(conn, market_id: int, *, limit: int = 200,
     where = ["a.topic = :topic", "a.social_meta->>'pending_review' = 'true'",
              "a.social_meta->>'followed' = 'true'",
              "NOT EXISTS (SELECT 1 FROM bw_market_articles ma"
-             "             WHERE ma.article_uri = a.uri AND ma.market_id = :m)"]
+             "             WHERE ma.article_uri = a.uri AND ma.market_id = :m"
+             "               AND NOT (ma.review_verdict = 'commentary'"
+             "                   AND COALESCE(ma.review_check->>'retryable', 'false') = 'true'))"]
     params: Dict[str, Any] = {"m": market_id, "topic": topic, "lim": int(limit)}
     if days:
         from datetime import timedelta
@@ -658,7 +693,7 @@ async def judge_each(market_name: str, posts: List[Dict[str, Any]],
 
     parts = await asyncio.gather(*(one(p) for p in posts))
     return ([v for part in parts if part for v in part],
-            sum(1 for part in parts if part is None))
+            sum(1 for part in parts if not part))
 
 
 # ---------------------------------------------------------------------------
@@ -727,7 +762,7 @@ _CHECK_CONCURRENCY = 4
 #: Kinds that become a development on the page. A wrong one of these is what
 #: matters; confusing two kinds that are never shown is harmless.
 EVENT_KINDS = ("launch", "funding", "customer", "partnership", "acquisition",
-               "hiring", "incident")
+               "hiring", "incident", "research")
 
 _CHECK_CRITERIA = {
     "supports": "The post states it or directly implies it, including every "
@@ -741,7 +776,8 @@ _CHECK_CRITERIA = {
 #: What each kind is, written for a reader that takes definitions literally.
 KIND_CRITERIA = {
     "launch": "A specific named product, feature or capability of the company "
-              "is now available, shipped or released. A post that lists the "
+              "is now available, shipped or released, including access expressly opened "
+              "for a new market or customer class. A post that lists the "
               "named products or features the company released in a recent "
               "period (a quarter, a month, a year) is a launch. Not a preview "
               "of something coming, not a look back at one earlier launch with "
@@ -761,7 +797,8 @@ KIND_CRITERIA = {
                    "community is not a partnership.",
     "acquisition": "The company buys another company or is bought.",
     "award": "Recognition: an award, a ranking, an analyst mention or a "
-             "certification. Not a marketplace listing or programme membership, "
+             "certification by itself. Approval that expressly opens product access to "
+             "a new market or customer class is a launch. Not a marketplace listing or programme membership, "
              "and not a contract or funded award from a government or customer.",
     # Its own type since 17 Nov 2026: filed under "award", a marketplace
     # listing read as a wrong label to anyone checking the page.
@@ -1008,12 +1045,25 @@ def check_one(source_text: str, item: Dict[str, Any]) -> Optional[Dict[str, Any]
     name = (item.get("customer") or {}).get("name")
     if name:
         state["customer_name"] = name
+    questions = _check_questions(item)
     out = typesafe_client.system_one(
-        state, _check_questions(item),
+        state, questions,
         use_case="services.market_post_review:validate")
     if not out:
         return None
     answers = out.get("answers") or {}
+    # A partial response is an outage, not an affirmative answer to the
+    # missing questions. Downstream defaults must not turn it into a pass.
+    for key, question in questions.items():
+        answer = answers.get(key)
+        if not isinstance(answer, dict):
+            return None
+        if question["type"] == "noul":
+            if answer.get("noul") is None:
+                return None
+        elif (answer.get("choice") not in question["criteria"]
+              or not isinstance(answer.get("probabilities"), dict)):
+            return None
     check: Dict[str, Any] = {"model": out.get("model")}
     for field in ("headline", "summary"):
         if field in answers:
@@ -1133,6 +1183,9 @@ async def _validate(verdicts: List[Dict[str, Any]]) -> None:
     gate = asyncio.Semaphore(_CHECK_CONCURRENCY)
 
     async def one(v: Dict[str, Any]) -> None:
+        # Checks describe the current words only. A failed second check must
+        # never leave the earlier draft's successful check attached.
+        v["check"] = None
         async with gate:
             try:
                 v["check"] = await asyncio.to_thread(
@@ -1158,7 +1211,9 @@ research, incident, other.
 For "customer": "name" is the organisation that buys or uses the product, exactly
 as written, or null. A publisher, newsletter, partner, co-author, investor or the
 vendor's own product is not the customer. "stage": in_use, evaluation,
-case_study, existing or unclear.
+case_study, existing or unclear. A published description of a specific actual
+deployment with concrete workflows or outcomes is a case_study, including
+when the vendor keeps the customer's name confidential.
 
 "headline": at most 14 words, "<Company> <did what> <with whom or what>", third
 person, only what the post states, no "we", no hype. "summary": one sentence of
@@ -1247,6 +1302,8 @@ def _apply_correction(v: Dict[str, Any], item: Dict[str, Any]) -> None:
         v["second_reason"] = note
     # A second read that confirms is not a correction.
     if after != before:
+        v.pop("check", None)
+        v.pop("judge", None)
         v["first_draft"] = before
         v["material_correction"] = material_change(before, after)
 
@@ -1400,10 +1457,28 @@ async def judge_before_posting(market_name: str, verdicts: List[Dict[str, Any]])
     return stats
 
 
+def _hold_for_retry(v: Dict[str, Any], reason: str) -> None:
+    """Keep the item as an update and retry an unavailable review next pass."""
+    check = v.get("check") or {}
+    check.update({"held": reason, "retryable": True})
+    if v.get("judge"):
+        check["judge"] = v["judge"]
+    v["check"] = check
+    v["verdict"] = "commentary"
+    v["headline"] = v["summary"] = v["customer"] = None
+
+
 def _hold_what_is_unconfirmed(v: Dict[str, Any]) -> None:
     """After correction: publish only what the checker and the judge confirm."""
     check = v.get("check")
     judge = v.get("judge")
+    if v.get("verdict") == "signal":
+        if not check or not (check.get("kind") or {}).get("choice"):
+            _hold_for_retry(v, "the checker did not answer")
+            return
+        if not judge or judge.get("verdict") not in ("right", "wrong"):
+            _hold_for_retry(v, "the judge did not answer")
+            return
     if check is not None and judge:
         check["judge"] = judge
         if v.get("summary_removed"):
@@ -1538,6 +1613,7 @@ async def validate_and_correct(market_name: str, verdicts: List[Dict[str, Any]])
         _hold_what_is_unconfirmed(v)
         held += int(before == "signal" and v["verdict"] != "signal")
     return {"flagged": len(flagged), "corrected": corrected, "held": held,
+            "retryable": sum(bool((v.get("check") or {}).get("retryable")) for v in verdicts),
             "missed_found": missed, **judged}
 
 
@@ -1710,12 +1786,13 @@ def store(conn, market_id: int, verdicts: List[Dict[str, Any]],
             # A followed account's post: the judge decides whether it joins
             # the market at all. Noise stays off the market, marked so it is
             # not read again; signal or commentary attaches it.
-            conn.execute(text("""
-                UPDATE articles
-                   SET social_meta = COALESCE(social_meta, '{}'::jsonb) - 'pending_review'
-                                     || jsonb_build_object('follow_verdict', CAST(:verdict AS TEXT))
-                 WHERE uri = :uri
-            """), {"uri": v["uri"], "verdict": v["verdict"]})
+            if not (v.get("check") or {}).get("retryable"):
+                conn.execute(text("""
+                    UPDATE articles
+                       SET social_meta = COALESCE(social_meta, '{}'::jsonb) - 'pending_review'
+                                         || jsonb_build_object('follow_verdict', CAST(:verdict AS TEXT))
+                     WHERE uri = :uri
+                """), {"uri": v["uri"], "verdict": v["verdict"]})
             if v["verdict"] == "noise":
                 written += 1
                 continue
@@ -1773,12 +1850,14 @@ customer.
   customer.
 - "speaker": "customer" when a named person from the customer is quoted or
   presented speaking about it; otherwise "vendor".
-- "stage": "in_use" when the customer is running it; "evaluation" when they are
-  evaluating, piloting or trialling it; "case_study" only when the post says a
-  case study or customer story has been published (it names or links to it); a
-  story told in the post itself is not a published case study; "existing" when
-  it is a business review or visit with a customer already using it; otherwise
-  "unclear".
+- "stage": "case_study" when the source is a published account of a specific
+  customer's actual deployment, with concrete workflow or results, or when
+  the post names or links to such a published study. Use this stage for the
+  study itself even if it reports the product in use. The customer may be
+  anonymous. A hypothetical example or general claim about customers does not
+  qualify. Otherwise use "in_use" when the customer is running it; "evaluation"
+  for a pilot or evaluation; "existing" for a business review or visit with
+  a customer already using it; and "unclear" when the stage is unclear.
 
 Judge only what the text actually says. Reply with a JSON array, one object per
 post, in the same order, no prose:
@@ -1805,7 +1884,7 @@ def customer_candidates(conn, market_id: int, *, limit: int = 200,
                                  AND mb.market_id = ma.market_id
         JOIN bw_brands b ON b.id = bac.brand_id
         WHERE {' AND '.join(where)}
-        ORDER BY a.uri
+        ORDER BY a.uri, {_PUBLISHER_ORDER_SQL}
         LIMIT :lim
     """), {"m": market_id, "lim": int(limit)}).mappings().all()
     return [dict(r) for r in rows]
@@ -1999,7 +2078,8 @@ def earned_candidates(conn, market_id: int, *, limit: int = 100,
     params: Dict[str, Any] = {"m": market_id, "lim": int(limit),
                               "minlen": EARNED_MIN_TERM}
     if not redo:
-        where.append("ma.review_verdict IS NULL")
+        where.append("(ma.review_verdict IS NULL OR (ma.review_verdict = 'commentary' "
+                     "AND ma.review_check->'press'->>'retryable' = 'true'))")
     if uris:
         where.append("a.uri = ANY(:uris)")
         params["uris"] = list(uris)
@@ -2196,7 +2276,7 @@ async def _check_earned(verdicts: List[Dict[str, Any]],
 
     Not news: the item becomes commentary. A kind Jev does not support: it
     takes Jev's kind when that is one shown on the page, and is commentary
-    otherwise. Jev unreachable: the first reading stands, unchecked.
+    otherwise. Jev unreachable: keep an update and retry the review next pass.
     """
     todo = [v for v in verdicts
             if v.get("verdict") == "signal" and v.get("kind") in EVENT_KINDS]
@@ -2207,6 +2287,7 @@ async def _check_earned(verdicts: List[Dict[str, Any]],
     async def one(v: Dict[str, Any]) -> None:
         post = by_uri.get(v["uri"]) or {}
         body = f"{post.get('title') or ''}\n\n{source_body(post)}"
+        v["check"] = None
         async with gate:
             try:
                 v["check"] = await asyncio.to_thread(
@@ -2218,6 +2299,7 @@ async def _check_earned(verdicts: List[Dict[str, Any]],
     for v in todo:
         check = v.get("check")
         if not check:
+            _hold_for_retry(v, "the checker did not answer")
             continue
         k = check.get("kind") or {}
         choice = (k.get("choice") or "").lower()
@@ -2308,7 +2390,7 @@ async def _judge_earned_each(market_name: str, posts: List[Dict[str, Any]],
 
     parts = await asyncio.gather(*(one(p) for p in posts))
     return ([v for part in parts if part for v in part],
-            sum(1 for part in parts if part is None))
+            sum(1 for part in parts if not part))
 
 
 async def _find_missed_earned(market_name: str, verdicts: List[Dict[str, Any]],
@@ -2462,7 +2544,10 @@ async def judge_earned_before_posting(verdicts: List[Dict[str, Any]],
             check["held"] = f"the judge: {v['judge'].get('why') or v['judge']['verdict']}"
             v["verdict"] = "commentary"
             stats["held"] += 1
+            if v["judge"]["verdict"] != "wrong":
+                check["retryable"] = True
         v["check"] = check
+    stats["retryable"] = sum(bool((v.get("check") or {}).get("retryable")) for v in verdicts)
     return stats
 
 
@@ -3019,7 +3104,7 @@ def check_customer_posts(market_id: int, *, days: int = 31, limit: int = 300,
         since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
         # The publisher is the vendor the post is filed under, found as the
         # review's own candidates find it.
-        rows = conn.execute(text("""
+        rows = conn.execute(text(f"""
             SELECT DISTINCT ON (a.uri)
                    ma.article_uri, a.title, a.summary, b.display_name,
                    ma.review_customer->>'name'
@@ -3036,7 +3121,7 @@ def check_customer_posts(market_id: int, *, days: int = 31, limit: int = 300,
                AND COALESCE(a.publication_date, a.submission_date) >= :since
                AND (:redo OR ma.review_check IS NULL
                     OR NOT (ma.review_check ? 'customer_fit'))
-             ORDER BY a.uri
+             ORDER BY a.uri, {_PUBLISHER_ORDER_SQL}
              LIMIT :lim
         """), {"m": market_id, "since": since, "lim": int(limit),
                "redo": bool(redo)}).fetchall()

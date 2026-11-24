@@ -1434,3 +1434,61 @@ def test_a_split_between_launch_and_partnership_is_not_doubt():
              "kind": {"choice": "award", "p_drafted": 0.39, "confidence": 0.56}}
     assert ma.review_confidence(award, "launch") == 0.39
     assert ma.review_confidence(check) == 0.39
+
+
+def test_distinct_versions_of_one_product_are_separate_developments():
+    vendors = [_vendor("DeepTempo", 901)]
+    one = _candidate("product_launch", "DeepTempo releases Vigil SOC 1.0",
+                     date="2026-10-28", vendors=vendors, voice="owned")
+    two = _candidate("product_launch", "DeepTempo releases Vigil 1.1 with OpenCTI integration",
+                     date="2026-11-11", vendors=vendors, voice="owned")
+    result = {d["headline"]: d for d in map(ma.finish, ma.dedupe([one, two]))}
+    assert len(result) == 2
+    assert [result[c["headline"]]["date"] for c in (one, two)] == ["2026-10-28", "2026-11-11"]
+
+
+def test_product_family_does_not_corroborate_a_regional_launch():
+    vendors = [_vendor("CrowdStrike", 902)]
+    launch = _candidate(
+        "product_launch", "CrowdStrike Falcon launches in Saudi Arabia with in-country data residency",
+        date="2026-11-05", vendors=vendors, voice="owned",
+        summary="CrowdStrike Falcon platform for cloud security and threat detection.")
+    other = _candidate(
+        "product_launch", "CrowdStrike Falcon adds managed detection for AI",
+        date="2026-11-05", vendors=vendors, voice="owned",
+        summary="CrowdStrike Falcon platform for cloud security and threat detection.")
+    social = _candidate(
+        "product_launch", "CrowdStrike Falcon adds managed detection for AI",
+        date="2026-11-05", vendors=vendors, seed=False, social=True,
+        uri="https://example.test/social-report",
+        summary="CrowdStrike Falcon platform for cloud security and threat detection.")
+    result = {d["headline"]: d for d in map(ma.finish, ma.dedupe([launch, other, social]))}
+    assert len(result) == 2
+    assert result[launch["headline"]]["independent_source_count"] == 0
+    assert result[other["headline"]]["independent_source_count"] == 1
+
+
+def test_product_cluster_cannot_merge_through_an_intermediate_headline():
+    vendors = [_vendor("Example", 903)]
+    titles = [
+        "Example adds platform Windows endpoint monitoring",
+        "Example adds platform Windows endpoint monitoring and Linux server auditing",
+        "Example adds platform Linux server auditing",
+    ]
+    candidates = [_candidate("product_launch", title, vendors=vendors, voice="owned")
+                  for title in titles]
+    result = ma.dedupe(candidates)
+    assert not any({titles[0], titles[2]} <= {e["title"] for e in d["evidence"]}
+                   for d in result)
+
+
+def test_an_unestablished_date_cannot_override_a_supported_event_date():
+    date = "2026-11-05"
+    actual = _candidate("product_launch", "Example launches Vigil 1.1",
+                        date=date, uri="https://example.test/launch")
+    uncertain = _candidate("product_launch", "Example launches Vigil 1.1",
+                           date="2026-11-04", uri="https://example.test/teaser")
+    uncertain["date_established"] = False
+    result, = ma.dedupe([actual, uncertain])
+    assert ma.finish(result)["date"] == date
+    assert ma.finish(result)["date_established"]

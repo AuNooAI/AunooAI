@@ -8,6 +8,7 @@ modules the way it did in the saas tree.
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 from datetime import timedelta
 from urllib.parse import urlparse
 
@@ -36,7 +37,75 @@ TRUNCATION_MARKER = "…truncated; narrow the query or lower the limit"
 MAX_CONCURRENT_TOOL_CALLS = 4
 
 
+# The origin the current request arrived on, when it is one of the site's
+# extra public origins. Set per request by ``PublicOriginMiddleware``.
+_request_origin: ContextVar[str | None] = ContextVar("mcp_request_origin", default=None)
+
+
+def extra_origins() -> tuple[str, ...]:
+    """Other public origins this site's connector answers on, from
+    ``MCP_EXTRA_ORIGINS`` (comma-separated, e.g. ``https://aisocnews.com``).
+
+    A market site has a public news domain as well as its app domain, and a
+    customer should be given the news domain. Each origin is its own OAuth
+    issuer and audience: a token issued at one is refused at the other."""
+    out = []
+    for raw in (os.getenv("MCP_EXTRA_ORIGINS") or "").split(","):
+        o = raw.strip().rstrip("/").lower()
+        if o.startswith("https://") and o not in out:
+            out.append(o)
+    return tuple(out)
+
+
+def origin_for_host(host: str | None) -> str | None:
+    """The extra origin a request's Host header names, or None."""
+    h = (host or "").strip().lower()
+    if not h:
+        return None
+    o = f"https://{h}"
+    return o if o in extra_origins() else None
+
+
+def customer_url() -> str:
+    """The origin to print in mail to a customer: ``MCP_PUBLIC_ORIGIN`` when
+    it is one of the extra origins, else the app's own."""
+    o = (os.getenv("MCP_PUBLIC_ORIGIN") or "").strip().rstrip("/").lower()
+    return o if o and o in extra_origins() else default_base_url()
+
+
+class PublicOriginMiddleware:
+    """Pure ASGI: remembers which public origin a request came in on, so the
+    discovery documents, the token issuer and audience, and the pages all
+    name the address the client is using."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+        host = None
+        for k, v in scope.get("headers") or ():
+            if k == b"host":
+                host = v.decode("latin-1")
+                break
+        origin = origin_for_host(host)
+        if origin is None:
+            return await self.app(scope, receive, send)
+        token = _request_origin.set(origin)
+        try:
+            return await self.app(scope, receive, send)
+        finally:
+            _request_origin.reset(token)
+
+
 def base_url() -> str:
+    """Public origin for the current request, without a trailing slash: the
+    extra origin it arrived on, else the site's own (``default_base_url``)."""
+    return _request_origin.get() or default_base_url()
+
+
+def default_base_url() -> str:
     """Public origin of this site, without a trailing slash.
 
     ``APP_URL`` is the documented variable. ``DOMAIN`` is the fallback every

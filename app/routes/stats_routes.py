@@ -80,6 +80,18 @@ def timeago_filter(value):
 # Register the filter
 templates.env.filters["timeago"] = timeago_filter
 
+@router.get("/operations/next", response_class=HTMLResponse)
+async def operations_next(request: Request, session=Depends(verify_session)):
+    """Operations HQ rebuilt on the aunoo design system (ui-next/), for side-by-side testing.
+
+    Unlike "/", it computes nothing server-side: the page loads its figures from the API.
+    """
+    from app.core.modules import is_dedicated_bw
+    if is_dedicated_bw():
+        return RedirectResponse(url="/explore")
+    return templates.TemplateResponse("operations_next.html", {"request": request, "session": session})
+
+
 @router.get("/", response_class=HTMLResponse)
 async def index(
     request: Request, 

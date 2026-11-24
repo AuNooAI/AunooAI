@@ -69,6 +69,17 @@ _DROPPED = 0
 _INSTALLED = False
 _FLUSH_INTERVAL_SEC = 5.0
 _BATCH_MAX = 500
+_PROCESS_SPEND_USD = 0.0
+_PROCESS_SPEND_LOCK = threading.Lock()
+#: The site's own models (the ingest classifier), not a job's: left out of every spend reader, so a
+#: budget watch and the ledger agree (review, 10 Nov 2026: the process reader counted them, spend_since
+#: did not). Substrings of the model name, case-insensitive.
+SITE_MODEL_PATTERNS = ("nova",)
+
+
+def _site_model(alias, resolved) -> bool:
+    name = f"{alias or ''} {resolved or ''}".lower()
+    return any(p in name for p in SITE_MODEL_PATTERNS)
 
 # Fallback price table (USD per 1M tokens, input/output) for when litellm
 # can't cost a call. Substring-matched against the resolved model id.
@@ -276,7 +287,13 @@ def _extract(kwargs: dict, response, start_time, end_time, status: str, err: str
 
 
 def _enqueue(row: tuple) -> None:
-    global _DROPPED
+    global _DROPPED, _PROCESS_SPEND_USD
+    # This callback runs in the process that incurred the charge. Count
+    # before buffering so a database outage or full queue cannot hide paid
+    # calls from that process's budget watch.
+    if not _site_model(row[1], row[2]):
+        with _PROCESS_SPEND_LOCK:
+            _PROCESS_SPEND_USD += float(row[7] or 0.0)
     try:
         _QUEUE.put_nowait(row)
     except queue.Full:
@@ -322,7 +339,26 @@ def _connect():
     )
 
 
-def spend_since(since, *, exclude_like=("%nova%",)) -> float:
+def process_spend_reader():
+    """A spend reader for one CLI job, isolated from other tenant jobs.
+
+    Each reader starts at the current process total. Its signature matches
+    BudgetWatch's time-based readers; timestamps are unnecessary because
+    the baseline is captured before the paid work starts.
+    """
+    if not _INSTALLED:
+        raise RuntimeError("LLM usage logging must be installed before starting a paid run")
+    with _PROCESS_SPEND_LOCK:
+        baseline = _PROCESS_SPEND_USD
+
+    def read(_since):
+        with _PROCESS_SPEND_LOCK:
+            return _PROCESS_SPEND_USD - baseline
+
+    return read
+
+
+def spend_since(since, *, exclude_like=None) -> float:
     """Model spend in USD recorded since ``since`` (a datetime or ISO text),
     buffered rows flushed first, so a running job can read its own bill.
     ``exclude_like`` drops models that are not the job's (the site's own
@@ -336,7 +372,9 @@ def spend_since(since, *, exclude_like=("%nova%",)) -> float:
         cur = conn.cursor()
         sql = "SELECT COALESCE(SUM(cost_usd), 0) FROM llm_usage_log WHERE created_at > %s"
         params = [since]
-        for pat in exclude_like or ():
+        if exclude_like is None:
+            exclude_like = tuple(f"%{p}%" for p in SITE_MODEL_PATTERNS)
+        for pat in exclude_like:
             sql += " AND model NOT LIKE %s"
             params.append(pat)
         cur.execute(sql, params)

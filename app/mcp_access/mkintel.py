@@ -145,10 +145,12 @@ def usage(usernames: list[str]) -> dict[str, dict[str, Any]]:
 
 def connect_info(username: str) -> dict[str, Any]:
     from . import config
+    from urllib.parse import urlparse
     return {
         "username": username,
-        "login_url": f"{config.base_url()}/login",
-        "connector_page": f"{config.base_url()}/connector",
-        "mcp_url": config.mcp_audience(),
-        "site": config.host_name(),
+        # The address a customer is given: the news domain where there is one.
+        "login_url": f"{config.customer_url()}/login",
+        "connector_page": f"{config.customer_url()}/connector",
+        "mcp_url": f"{config.customer_url()}/mcp",
+        "site": urlparse(config.customer_url()).netloc,
     }

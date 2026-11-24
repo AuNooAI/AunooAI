@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from app.middleware.non_admin_read_only import _role_for, _session_identity
 
@@ -34,8 +35,18 @@ ALLOWED_PREFIXES = (
 )
 
 
+# The public pages of a market's news site. They need no sign-in, and since
+# the connector also answers on the news domain a vendor's session cookie now
+# reaches them: without this the front page answered that vendor with 403.
+PUBLIC_MARKET_PATH = re.compile(
+    r"^/api/market-monitor/markets/\d+/(report\.html|feed\.json|feed\.xml|beacon|trial-request|"
+    r"vendor-request|news-tip|contact-request|(inquiry|subscribe)(/[a-z]+)?)$")
+
+
 def allowed_for_mkintel(path: str) -> bool:
     if path in ALLOWED_EXACT:
+        return True
+    if PUBLIC_MARKET_PATH.match(path):
         return True
     return any(path.startswith(p) for p in ALLOWED_PREFIXES)
 

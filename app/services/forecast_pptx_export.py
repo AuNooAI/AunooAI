@@ -2791,7 +2791,21 @@ def _add_assessment_register_slides(prs, lines: list, *, title: str = "Scenario 
     if not lines:
         return
     from pptx.util import Inches as _In, Pt as _Pt
-    chunks = [lines[i:i + per_slide] for i in range(0, len(lines), per_slide)]
+    # A fixed paragraph count allowed long findings to run below the card.
+    # Keep each publication line intact for the cross-format comparison,
+    # but start another slide when its estimated wrapped height needs it.
+    import textwrap
+    chunks, chunk, height = [], [], 0
+    for line in lines:
+        wrapped = sum(max(1, len(textwrap.wrap(part, width=120))) for part in str(line).split("\n"))
+        points = wrapped * 11 + 6
+        if chunk and (len(chunk) >= per_slide or height + points > 270):
+            chunks.append(chunk)
+            chunk, height = [], 0
+        chunk.append(line)
+        height += points
+    if chunk:
+        chunks.append(chunk)
     for n, chunk in enumerate(chunks, 1):
         slide = prs.slides.add_slide(prs.slide_layouts[6])
         _add_bg_image(slide, WILEY_BG_SOFT)

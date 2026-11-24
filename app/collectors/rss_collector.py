@@ -583,8 +583,20 @@ class RSSCollector(ArticleCollector):
                 else:
                     authors.append(str(author))
 
-        # Get source name from feed
+        # Get source name from feed. An aggregator feed (Google News search)
+        # names each item's own publisher in <source url="...">Outlet</source>
+        # and appends " - Outlet" to the headline; without this every item
+        # read as the feed's title ('"ScorePlay" - Google News') and the
+        # publisher was lost (dalet, 26 Oct 2026).
         source = feed.feed.get('title', '') or self._extract_domain(url)
+        item_source = entry.get('source') if isinstance(entry.get('source'), dict) else None
+        source_url = None
+        if item_source and (item_source.get('title') or '').strip():
+            source = item_source['title'].strip()
+            source_url = item_source.get('href') or None
+            suffix = f" - {source}"
+            if title and title.endswith(suffix) and len(title) > len(suffix) + 10:
+                title = title[: -len(suffix)].rstrip()
 
         # Get categories/tags
         tags = []
@@ -611,6 +623,7 @@ class RSSCollector(ArticleCollector):
                 'entry_id': entry.get('id', url),
                 'tags': tags,
                 'source_name': source,
+                'source_url': source_url,
                 'date_parse_status': parsed.status,
             }
         }

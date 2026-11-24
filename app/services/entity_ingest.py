@@ -563,7 +563,7 @@ def _advance_requested_policies(conn, run_id: int, status: str) -> None:
     point = conn.begin_nested()
     try:
         row = conn.execute(text("""
-            SELECT source, requested_brand_ids FROM bw_collection_runs
+            SELECT source, requested_brand_ids, metrics FROM bw_collection_runs
              WHERE id = :r
         """), {'r': run_id}).mappings().first()
         if not row or not row['requested_brand_ids']:
@@ -571,7 +571,19 @@ def _advance_requested_policies(conn, run_id: int, status: str) -> None:
             return
         ids = [int(b) for b in row['requested_brand_ids']]
         if status in ('succeeded', 'partial'):
-            sch.record_success(conn, row['source'], ids)
+            metrics = row.get('metrics') or {}
+            failed = set(metrics.get('provider_error_brand_ids') or []) if isinstance(metrics, dict) else set()
+            if row['source'] == 'ats_jobs' and isinstance(metrics, dict):
+                # ATS already records unreadable boards and backs them off.
+                # Closing the mixed run must not overwrite that with success.
+                failed.update(metrics.get('uncovered_brand_ids') or [])
+            failed_ids = [b for b in ids if b in failed]
+            successful_ids = [b for b in ids if b not in failed]
+            if successful_ids:
+                sch.record_success(conn, row['source'], successful_ids)
+            if failed_ids:
+                sch.record_failure(conn, row['source'], failed_ids,
+                                   error='provider returned an error for this vendor')
         else:
             sch.record_failure(conn, row['source'], ids,
                                error=f'run closed {status}')

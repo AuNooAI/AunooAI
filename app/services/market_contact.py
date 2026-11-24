@@ -94,6 +94,24 @@ def is_tor_exit(ip: Optional[str]) -> bool:
     return ip.strip() in _tor_cache["ips"]
 
 
+OWN_SITE_REASON = "names this site's own address"
+
+
+def names_own_site(host: Optional[str], values) -> bool:
+    """True when a request for advisory or data access spells out the address
+    of the site it was posted on, in any field or in the sender's email domain.
+    By 19 Nov 2026 all 20 advisory requests on the three market sites were
+    cold pitches (SEO, Instagram growth, "search index" invoices) and all 20
+    did this; a buyer describing what they need has no reason to. The form
+    tells the sender what to change, so a person can send it again."""
+    site = (host or "").split(":")[0].strip().lower()
+    if site.startswith("www."):
+        site = site[4:]
+    if "." not in site or site.replace(".", "").isdigit():
+        return False
+    return any(site in (v or "").lower() for v in values)
+
+
 def spam_reason(*, honeypot: Optional[str], elapsed_ms: Optional[float],
                 email: Optional[str], texts, ip: Optional[str] = None) -> Optional[str]:
     """Why a public-form post is a bot, or None. ``texts`` is a list of

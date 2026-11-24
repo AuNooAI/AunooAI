@@ -18,6 +18,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+@router.get("/settings", response_class=HTMLResponse)
+@router.get("/settings/{page}", response_class=HTMLResponse)
+async def settings_next_page(request: Request, page: str = "", session=Depends(verify_session)):
+    """The Settings pages rebuilt on the aunoo design (ui-next/); the page reads its sub-page from the path."""
+    return templates.TemplateResponse("settings_next.html", {"request": request, "session": session})
+
+
 @router.get("/config", response_class=HTMLResponse)
 async def config_page(request: Request, session=Depends(verify_session)):
     return templates.TemplateResponse("config.html", {

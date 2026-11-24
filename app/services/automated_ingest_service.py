@@ -691,10 +691,15 @@ class AutomatedIngestService:
             self.logger.debug(f"Scraping content for URI: {uri}")
             
             # Check if we already have raw content
+            from app.services.scrape_errors import is_scrape_error
             existing_raw = await self.async_db.get_raw_article_async(uri)
-            if existing_raw and existing_raw.get('raw_markdown'):
-                self.logger.debug(f"Found existing raw content ({len(existing_raw['raw_markdown'])} chars)")
-                return existing_raw['raw_markdown']
+            stored = (existing_raw or {}).get('raw_markdown')
+            if stored and is_scrape_error(stored):
+                # Saved before the guard below existed: the scraper's error message, not the article.
+                self.logger.warning(f"Stored raw content for {uri} is a scraper error message; scraping again")
+            elif stored:
+                self.logger.debug(f"Found existing raw content ({len(stored)} chars)")
+                return stored
             
             # Use cached Research instance for scraping
             research = self._get_research()
@@ -704,7 +709,14 @@ class AutomatedIngestService:
             
             if scrape_result and scrape_result.get('content'):
                 content = scrape_result['content']
-                
+
+                # research.scrape_article returns its error messages as content
+                # ("Failed to fetch article content..."). Stored as raw_markdown,
+                # they later read as the article's text (spec SOURCE_CHECK, phase 0).
+                if is_scrape_error(content):
+                    self.logger.warning(f"Scraper returned an error message, not content, for {uri}: {content[:120]!r}")
+                    return None
+
                 # Apply token limiting - truncate to reasonable size for processing
                 # Use ArticleAnalyzer's truncate_text method with 65K char limit (roughly 16K tokens)
                 from app.analyzers.article_analyzer import ArticleAnalyzer

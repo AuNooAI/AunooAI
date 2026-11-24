@@ -608,6 +608,22 @@ def test_repair_changes_only_flagged_statements():
     assert [x["applied"] for x in log] == [True, False, False]
 
 
+
+def test_a_repair_after_a_deletion_in_the_same_section_is_applied():
+    # 19 Nov 2026, wileytest Q4 build: the writer deleted what_changed.1 and
+    # then replaced what_changed.2; the lookup hit the deleted None and the
+    # whole scenario run crashed (TypeError), ending blocked.
+    arg = wac.normalise_argument({"what_changed": ["A.", "B."]})
+    findings = [{"statement_id": "what_changed.1", "section": "what_changed", "type": "overclaim"},
+                {"statement_id": "what_changed.2", "section": "what_changed", "type": "overclaim"}]
+    new, log = wac.apply_repairs(arg, [
+        {"statement_id": "what_changed.1", "replacement": None},
+        {"statement_id": "what_changed.2", "replacement": {"text": "B2.", "kind": "inference"}},
+        {"statement_id": "what_changed.1", "replacement": {"text": "again", "kind": "inference"}}], findings)
+    assert [s and s["text"] for s in new["what_changed"]] in (["B2."], [None, "B2."])
+    assert [x["applied"] for x in log] == [True, True, False]
+    assert log[2]["why"] == "no such statement"
+
 # ---------------------------------------------------------------------------
 # Replay
 # ---------------------------------------------------------------------------

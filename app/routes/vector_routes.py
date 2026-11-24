@@ -5712,6 +5712,12 @@ def _observer_window(last_run_at, now: datetime, days_back: int,
     Both are naive local times, matching the text dates in ``articles``.
     """
     if last_run_at is not None:
+        if isinstance(last_run_at, str):
+            # The facade hands the row's timestamps over as ISO text
+            # (get_signal_instructions), so every run after the first used to
+            # fail here with "unsupported operand type(s) for -: 'str' and
+            # 'datetime.timedelta'" and be logged as a success with no alerts.
+            last_run_at = datetime.fromisoformat(last_run_at)
         if getattr(last_run_at, "tzinfo", None) is not None:
             last_run_at = last_run_at.astimezone().replace(tzinfo=None)
         collected_since = last_run_at - _OBSERVER_OVERLAP

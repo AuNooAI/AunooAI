@@ -39,6 +39,11 @@ def setup_middleware(app):
         secret_key=secret_key,
     )
 
+    # Outermost: which public origin the request came in on (the app domain or
+    # a market's news domain), for the MCP connector's addresses and tokens.
+    from app.mcp_access.config import PublicOriginMiddleware
+    app.add_middleware(PublicOriginMiddleware)
+
     # Add other middleware as needed
     # app.add_middleware(HTTPSRedirectMiddleware)  # Uncomment if needed
 

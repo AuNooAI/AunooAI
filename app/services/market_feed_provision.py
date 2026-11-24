@@ -73,6 +73,93 @@ def _row(c, ref: str) -> Optional[Dict[str, Any]]:
     return dict(got) if got else None
 
 
+# Seats (pricing of 10 Nov 2026): a plan covers one or more named users, each with their own key. The
+# first user is the subscription's own row (``cf:<ref>``); every further seat is a row of its own tagged
+# ``cf:<ref>#<n>``, so one key can be revoked without touching the others.
+MAX_SEATS = 25
+
+
+def _seat_ref(ref: str, seat: int) -> str:
+    return REF_PREFIX + ref + (f"#{seat}" if seat > 1 else "")
+
+
+def _seat_rows(c, ref: str) -> List[Dict[str, Any]]:
+    """Every row of the subscription, the primary first, then seats in order."""
+    rows = c.execute(text("SELECT * FROM market_subscriptions WHERE stripe_session_id = :s OR stripe_session_id LIKE :p"),
+                     {"s": REF_PREFIX + ref, "p": REF_PREFIX + ref + "#%"}).mappings().all()
+    return sorted((dict(r) for r in rows), key=lambda r: _seat_no(r["stripe_session_id"]))
+
+
+def _seat_no(tag: str) -> int:
+    return int(tag.rsplit("#", 1)[1]) if "#" in tag else 1
+
+
+def _insert_seat(c, market: Dict[str, Any], primary: Dict[str, Any], ref: str, seat: int) -> Dict[str, Any]:
+    row = dict(c.execute(text("""
+        INSERT INTO market_subscriptions (market_id, plan, amount_cents, currency, name, email, site,
+                                          stripe_session_id, stripe_customer_id, stripe_subscription_id,
+                                          status, activated_at, notified_editors, notified_buyer)
+        VALUES (:m, 'mcp', 0, 'usd', :name, :email, :site, :ref, :cust, :sub, 'active', NOW(), true, true)
+        RETURNING *
+    """), {"m": market["id"], "name": f"{primary.get('name') or primary['email']} (user {seat})",
+           "email": primary["email"], "site": primary.get("site"), "ref": _seat_ref(ref, seat),
+           "cust": primary.get("stripe_customer_id"), "sub": primary.get("stripe_subscription_id")}).mappings().first())
+    c.commit()
+    return row
+
+
+def _seat_creds(c, row: Dict[str, Any], seat: int, *, revoke_old: bool = False) -> Dict[str, Any]:
+    access_token, mcp_key = msub.issue_credentials(c, row, revoke_old=revoke_old)
+    creds = _credentials(row, access_token, mcp_key)
+    return {"seat": seat, "row_id": row["id"], "access_url": creds["access_url"], "mcp_key": mcp_key}
+
+
+def _seat_count(body: Dict[str, Any], default: int = 1) -> int:
+    try:
+        seats = int(body.get("seats") or default)
+    except (TypeError, ValueError):
+        raise ProvisionError(400, "seats must be a number")
+    if not 1 <= seats <= MAX_SEATS:
+        raise ProvisionError(400, f"seats must be 1 to {MAX_SEATS}")
+    return seats
+
+
+def set_seats(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+    """Match the subscription's seat rows to ``seats``: new seats get a key each (returned in ``added``),
+    seats past the count are cancelled."""
+    ref = _clean_ref(body.get("ref"))
+    rows = _seat_rows(c, ref)
+    if not rows:
+        raise ProvisionError(404, "no such subscription")
+    primary = rows[0]
+    if primary["status"] == "cancelled":
+        raise ProvisionError(409, "cancelled")
+    seats = _seat_count(body)
+    live = {_seat_no(r["stripe_session_id"]): r for r in rows if r["status"] != "cancelled"}
+    dead = {_seat_no(r["stripe_session_id"]): r for r in rows if r["status"] == "cancelled"}
+    added = []
+    for n in range(2, seats + 1):
+        if n in live:
+            continue
+        if n in dead:
+            # A seat dropped earlier comes back as the same row with fresh keys (the tag is unique per seat).
+            c.execute(text("UPDATE market_subscriptions SET status = 'active', activated_at = NOW() WHERE id = :i"),
+                      {"i": dead[n]["id"]})
+            c.commit()
+            added.append(_seat_creds(c, dead[n], n, revoke_old=True))
+        else:
+            added.append(_seat_creds(c, _insert_seat(c, market, primary, ref, n), n))
+    removed = 0
+    for n, r in live.items():
+        if n > seats:
+            msub.cancel_row(c, r["id"])
+            removed += 1
+    logger.info("feed provision: %s now %s seats (+%s, -%s)", ref, seats, len(added), removed)
+    creds = _credentials(primary, "", None)
+    return {"row_id": primary["id"], "seats": seats, "added": added, "removed": removed,
+            "access_url": "", "help_url": creds["help_url"], "mcp_url": creds["mcp_url"]}
+
+
 def _credentials(row: Dict[str, Any], access_token: str, mcp_key: Optional[str]) -> Dict[str, Any]:
     market_id = int(row["market_id"])
     return {"row_id": row["id"], "access_token": access_token,
@@ -109,8 +196,10 @@ def activate(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
            "sub": body.get("stripe_subscription_id") or None}).mappings().first())
     c.commit()
     access_token, mcp_key = msub.issue_credentials(c, row)
-    logger.info("feed provision: subscription %s activated for Cyberfuturists %s", row["id"], ref)
-    return _credentials(row, access_token, mcp_key)
+    seats = _seat_count(body)
+    extra = [_seat_creds(c, _insert_seat(c, market, row, ref, n), n) for n in range(2, seats + 1)]
+    logger.info("feed provision: subscription %s activated for Cyberfuturists %s (%s seats)", row["id"], ref, seats)
+    return {**_credentials(row, access_token, mcp_key), "seats": extra}
 
 
 def reissue(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
@@ -120,8 +209,11 @@ def reissue(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
     if row["status"] == "cancelled":
         raise ProvisionError(409, "cancelled")
     access_token, mcp_key = msub.issue_credentials(c, row, revoke_old=True)
-    logger.info("feed provision: subscription %s credentials re-issued", row["id"])
-    return _credentials(row, access_token, mcp_key)
+    ref = _clean_ref(body.get("ref"))
+    extra = [_seat_creds(c, r, _seat_no(r["stripe_session_id"]), revoke_old=True)
+             for r in _seat_rows(c, ref)[1:] if r["status"] != "cancelled"]
+    logger.info("feed provision: subscription %s credentials re-issued (%s seats)", row["id"], 1 + len(extra))
+    return {**_credentials(row, access_token, mcp_key), "seats": extra}
 
 
 def set_status(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
@@ -133,13 +225,16 @@ def set_status(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any
         raise ProvisionError(404, "no such subscription")
     if row["status"] == "cancelled" and status != "cancelled":
         raise ProvisionError(409, "a cancelled subscription stays cancelled; activate a new one")
-    if status == "cancelled":
-        msub.cancel_row(c, row["id"])
-    elif status != row["status"]:
-        c.execute(text("UPDATE market_subscriptions SET status = :t WHERE id = :i AND status <> 'cancelled'"),
-                  {"t": status, "i": row["id"]})
-        c.commit()
-    return {"row_id": row["id"], "status": status}
+    rows = _seat_rows(c, _clean_ref(body.get("ref")))
+    for r in rows:
+        if status == "cancelled":
+            if r["status"] != "cancelled":
+                msub.cancel_row(c, r["id"])
+        elif status != r["status"]:
+            c.execute(text("UPDATE market_subscriptions SET status = :t WHERE id = :i AND status <> 'cancelled'"),
+                      {"t": status, "i": r["id"]})
+            c.commit()
+    return {"row_id": row["id"], "status": status, "seats": len([r for r in rows if r["status"] != "cancelled"])}
 
 
 def info(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
@@ -279,7 +374,7 @@ def mkintel_info(c, market: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, A
     return {"rows": rows}
 
 
-ACTIONS = {"activate": activate, "reissue": reissue, "set_status": set_status, "info": info,
+ACTIONS = {"activate": activate, "reissue": reissue, "set_status": set_status, "info": info, "set_seats": set_seats,
            "vendors": vendors, "mkintel_activate": mkintel_activate, "mkintel_reissue": mkintel_reissue,
            "mkintel_scope": mkintel_scope, "mkintel_set_status": mkintel_set_status, "mkintel_info": mkintel_info}
 
@@ -345,7 +440,8 @@ def developments(c, market: Dict[str, Any], days: int = 180) -> Dict[str, Any]:
     from app.services import market_assessment as ma
     days = max(1, min(int(days or 180), 365))
     out = []
-    for d in ma.material_developments(c, market["id"], days, market=market)["developments"]:
+    publication = ma.material_developments(c, market["id"], days, market=market)
+    for d in publication["developments"]:
         out.append({
             "date": d.get("date"),
             "event_type": d.get("event_type"),
@@ -356,7 +452,14 @@ def developments(c, market: Dict[str, Any], days: int = 180) -> Dict[str, Any]:
             "provenance": d.get("provenance_label"),
             "vendors": [v.get("vendor") for v in d.get("vendors") or [] if v.get("vendor")],
         })
-    return {"market_id": market["id"], "market_name": market["name"], "days": days, "developments": out}
+    result = {"market_id": market["id"], "market_name": market["name"],
+              "days": days, "developments": out}
+    if publication.get("publication_digest"):
+        result["publication_digest"] = publication["publication_digest"]
+        for row, development in zip(out, publication["developments"]):
+            row["event_id"] = development["event_id"]
+            row["claim_version"] = development.get("approved_claim_version")
+    return result
 
 
 def _developments_30d(c, market: Dict[str, Any]) -> Dict[str, Any]:

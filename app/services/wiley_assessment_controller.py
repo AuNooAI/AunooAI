@@ -1116,7 +1116,8 @@ def apply_repairs(argument: dict, repairs: List[dict], findings: List[dict]) -> 
                 log.append({"statement_id": sid, "applied": False, "why": "statement was not flagged"})
                 continue
             sec = sid.split(".")[0]
-            idx = next((i for i, s in enumerate(new.get(sec) or []) if s["id"] == sid), None)
+            # A statement an earlier repair in this list deleted is None.
+            idx = next((i for i, s in enumerate(new.get(sec) or []) if s is not None and s["id"] == sid), None)
             if idx is None:
                 log.append({"statement_id": sid, "applied": False, "why": "no such statement"})
                 continue

@@ -80,8 +80,8 @@ def main() -> int:
         print("not run: no budget confirmed; pass --confirm-budget <USD> (measured $2.56 to $6.38 per scenario) "
               "or set WILEY_RUN_BUDGET_USD", file=sys.stderr)
         return 2
-    from app.services.llm_usage_logger import spend_since
-    watch = wrb.BudgetWatch(cap, spend_since, interval_s=30,
+    from app.services.llm_usage_logger import process_spend_reader
+    watch = wrb.BudgetWatch(cap, process_spend_reader(), interval_s=30,
                             on_cap=lambda spent: print(f"STOPPED: spend ${spent:,.2f} passed the confirmed budget "
                                                        f"of ${cap:,.2f}", file=sys.stderr)).start()
     try:

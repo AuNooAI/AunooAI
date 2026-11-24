@@ -25,7 +25,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy import text
 
-from app.services import entity_events
+from app.services import entity_events, profile_comparability
 
 logger = logging.getLogger(__name__)
 
@@ -65,22 +65,26 @@ def run(conn, *, brand_id: Optional[int] = None,
     where = ['field_key = ANY(:fields)']
     params: Dict[str, Any] = {'fields': list(WATCHED), 'lim': limit or 5000}
     if brand_id is not None:
-        where.append('brand_id = :brand_id')
+        where.append('o.brand_id = :brand_id')
         params['brand_id'] = brand_id
 
     # Consecutive readings of one field from one source, oldest first.
     rows = conn.execute(text(f"""
-        SELECT id, brand_id, field_key, source, value_text, value_number,
-               observed_at,
+        SELECT o.id, o.brand_id, o.field_key, o.source, o.value_text, o.value_number,
+               o.observed_at,
+               {profile_comparability.linked_in_employee_series("s")} AS series,
+               LAG({profile_comparability.linked_in_employee_series("s")})
+                   OVER w AS prev_series,
                LAG(value_text)   OVER w AS prev_text,
                LAG(value_number) OVER w AS prev_number,
-               LAG(observed_at)  OVER w AS prev_observed_at,
-               LAG(id)           OVER w AS prev_id
-          FROM bw_entity_observations
+               LAG(o.observed_at) OVER w AS prev_observed_at,
+               LAG(o.id)           OVER w AS prev_id
+          FROM bw_entity_observations o
+          LEFT JOIN bw_vendor_snapshots s ON s.id = o.snapshot_id
          WHERE {' AND '.join(where)}
-           AND status = 'active' AND market_id IS NULL
-        WINDOW w AS (PARTITION BY brand_id, field_key, source
-                     ORDER BY observed_at, id)
+           AND o.status = 'active' AND o.market_id IS NULL
+        WINDOW w AS (PARTITION BY o.brand_id, o.field_key, o.source
+                     ORDER BY o.observed_at, o.id)
          LIMIT :lim
     """), params).mappings().all()
 
@@ -128,6 +132,9 @@ def run(conn, *, brand_id: Optional[int] = None,
 def _describe(row, threshold: Optional[float]) -> Optional[Dict[str, Any]]:
     """What changed, or None when the movement is not worth reporting."""
     if row['field_key'] == 'employee_count':
+        if row['source'] == 'linkedin_company_profile' and (
+                not row.get('series') or row['series'] != row.get('prev_series')):
+            return None
         old, new = row['prev_number'], row['value_number']
         if old is None or new is None or old == 0:
             return None

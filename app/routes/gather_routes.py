@@ -21,3 +21,21 @@ async def gather_page(request: Request, session: dict = Depends(verify_session))
         "gather_react.html",
         {"request": request, "session": session}
     )
+
+
+@router.get("/submit-articles/next", response_class=HTMLResponse)
+async def submit_articles_next_page(request: Request, session: dict = Depends(verify_session)):
+    """Render Submit Articles rebuilt on the aunoo design system (ui-next/), beside the old /submit-articles."""
+    return templates.TemplateResponse(
+        "submit_next.html",
+        {"request": request, "session": session}
+    )
+
+
+@router.get("/gather/next", response_class=HTMLResponse)
+async def gather_next_page(request: Request, session: dict = Depends(verify_session)):
+    """Render Gather rebuilt on the aunoo design system (ui-next/), for side-by-side testing."""
+    return templates.TemplateResponse(
+        "gather_next.html",
+        {"request": request, "session": session}
+    )

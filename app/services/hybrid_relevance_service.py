@@ -34,9 +34,19 @@ import math
 import os
 import random
 import re
+import threading
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 import numpy as np
+
+# How long the loader waits after a failed model load before trying again.
+# 30/31 Oct 2026 outage: the loader retried on every article, each retry re-ran
+# the torch import chain and kept ~2.4 MiB, and two tenants grew to ~19 GiB
+# before the kernel killed them. One failure now switches local scoring off
+# for this long (the paid fallback tiers carry on) and logs one CRITICAL line
+# the health cron can alert on.
+MODEL_LOAD_RETRY_SECONDS = int(os.environ.get("RELEVANCE_MODEL_RETRY_SECONDS", "900"))
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +207,19 @@ class HybridRelevanceService:
 
     _instance = None
     _initialized = False
+    _load_lock = threading.Lock()
+    _load_failed_at: Dict[str, float] = {}
+
+    def _load_blocked(self, which: str) -> bool:
+        """True while a recent failed load of `which` is inside its cooldown."""
+        failed = self._load_failed_at.get(which)
+        return failed is not None and (time.monotonic() - failed) < MODEL_LOAD_RETRY_SECONDS
+
+    def _record_load_failure(self, which: str, reason: str, critical: bool = True) -> None:
+        self._load_failed_at[which] = time.monotonic()
+        msg = (f"RELEVANCE MODEL LOAD FAILED ({which}): {reason} -- local {which} scoring off "
+               f"for {MODEL_LOAD_RETRY_SECONDS}s, fallback tiers carry on")
+        (logger.critical if critical else logger.warning)(msg)
 
     def __new__(cls):
         if cls._instance is None:
@@ -223,28 +246,46 @@ class HybridRelevanceService:
         """Load the sentence embedding model."""
         if self._embedding_loaded:
             return True
-
-        try:
-            from sentence_transformers import SentenceTransformer
-
-            logger.info(f"Loading embedding model: {EMBEDDING_MODEL} (CPU mode)")
-            self.embedding_model = SentenceTransformer(EMBEDDING_MODEL, device='cpu')
-            self._embedding_loaded = True
-            logger.info("Embedding model loaded successfully on CPU")
-            return True
-
-        except ImportError:
-            logger.warning("sentence-transformers not installed. Run: pip install sentence-transformers")
+        if self._load_blocked("embedding"):
             return False
-        except Exception as e:
-            logger.error(f"Failed to load embedding model: {e}")
-            return False
+
+        with self._load_lock:
+            if self._embedding_loaded:
+                return True
+            if self._load_blocked("embedding"):
+                return False
+            try:
+                from sentence_transformers import SentenceTransformer
+
+                logger.info(f"Loading embedding model: {EMBEDDING_MODEL} (CPU mode)")
+                self.embedding_model = SentenceTransformer(EMBEDDING_MODEL, device='cpu')
+                self._embedding_loaded = True
+                logger.info("Embedding model loaded successfully on CPU")
+                return True
+
+            except ImportError as e:
+                self._record_load_failure("embedding", f"sentence-transformers not importable: {e}")
+                return False
+            except Exception as e:
+                logger.error(f"Failed to load embedding model: {e}")
+                self._record_load_failure("embedding", str(e))
+                return False
 
     def _load_classifier(self) -> bool:
         """Load the fine-tuned relevance classifier."""
         if self._classifier_loaded:
             return True
+        if self._load_blocked("classifier"):
+            return False
 
+        with self._load_lock:
+            if self._classifier_loaded:
+                return True
+            if self._load_blocked("classifier"):
+                return False
+            return self._load_classifier_locked()
+
+    def _load_classifier_locked(self) -> bool:
         try:
             from transformers import AutoTokenizer, AutoModelForSequenceClassification
             import torch
@@ -253,7 +294,7 @@ class HybridRelevanceService:
             model_path = Path(__file__).parent.parent.parent / "models" / "relevance_classifier" / "final"
 
             if not model_path.exists():
-                logger.warning(f"Classifier not found at {model_path}")
+                self._record_load_failure("classifier", f"not found at {model_path}", critical=False)
                 return False
 
             logger.info(f"Loading classifier from {model_path}")
@@ -274,6 +315,7 @@ class HybridRelevanceService:
 
         except Exception as e:
             logger.error(f"Failed to load classifier: {e}")
+            self._record_load_failure("classifier", str(e))
             return False
 
     def load_models(self) -> Dict[str, bool]:

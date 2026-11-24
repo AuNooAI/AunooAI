@@ -71,7 +71,7 @@ class ProfileCreateRequest(BaseModel):
     competitive_landscape: List[str] = []
     regulatory_environment: List[str] = []
     custom_context: Optional[str] = None
-    monitored_brands: List[str] = []  # Brand names to track in PAM analysis
+    monitored_brands: List[str] = []  # Brand names the daily briefings track
 
 #: "All Time" in the Explore settings sends timeframe_days=0. Read from here.
 _ALL_TIME_START = datetime(2000, 1, 1)
@@ -2784,7 +2784,30 @@ async def trend_convergence_page(request: Request, session: dict = Depends(verif
         {"request": request, "session": session}
     )
 
+@router.get("/anticipate", response_class=HTMLResponse)
+@router.get("/anticipate/{tab}", response_class=HTMLResponse)
+async def anticipate_next_page(request: Request, tab: str = "", session: dict = Depends(verify_session)):
+    """Anticipate rebuilt on the aunoo design system (ui-next/), for side-by-side testing.
+
+    The page reads the tab from the path itself, so every tab id serves the same template.
+    """
+    return templates.TemplateResponse("anticipate_next.html", {"request": request, "session": session})
+
 # Organizational Profile Management Endpoints
+
+def _brand_list(raw) -> List[str]:
+    """monitored_brands as a list. It is TEXT holding a JSON array, but rows
+    written by hand may hold a comma-separated string."""
+    if not raw:
+        return []
+    try:
+        val = json.loads(raw)
+    except (TypeError, ValueError):
+        val = str(raw).split(",")
+    if isinstance(val, str):
+        val = val.split(",")
+    return [str(b).strip() for b in val if str(b).strip()] if isinstance(val, list) else []
+
 
 @router.get("/api/organizational-profiles", dependencies=[Depends(verify_session_api)])
 async def get_organizational_profiles(db: Database = Depends(get_database_instance)):
@@ -2810,6 +2833,9 @@ async def get_organizational_profiles(db: Database = Depends(get_database_instan
                 'competitive_landscape': json.loads(profile_row['competitive_landscape']) if profile_row['competitive_landscape'] else [],
                 'regulatory_environment': json.loads(profile_row['regulatory_environment']) if profile_row['regulatory_environment'] else [],
                 'custom_context': profile_row['custom_context'],
+                # Read so an editor can show and keep them; the PUT writes the
+                # whole profile, so a missing list would clear the brands
+                'monitored_brands': _brand_list(profile_row.get('monitored_brands')),
                 'is_default': bool(profile_row['is_default']),
                 'created_at': profile_row['created_at'],
                 'updated_at': profile_row['updated_at']

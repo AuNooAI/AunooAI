@@ -188,9 +188,9 @@
         "Switzerland neutrality initiative Russia",
         "Desinformation Schweiz",
         "Einflussnahme Schweiz",
-        "Neutralit\u00e4tsinitiative Russland",
-        "d\u00e9sinformation Suisse",
-        "ing\u00e9rence Suisse",
+        "Neutralitätsinitiative Russland",
+        "désinformation Suisse",
+        "ingérence Suisse",
         "\"neutrality initiative\"",
         "\"Swiss federal elections\""
       ]
@@ -380,6 +380,96 @@
         "Blocker"
       ],
       "include_press_releases": false
+    },
+    {
+      "name": "Reddit Watch: AI SOC",
+      "description": "Reddit posts about AI SOC from named subreddits, collected for the seeding detector and the market's social view.",
+      "categories": [
+        "Product & Innovation",
+        "Financial Performance",
+        "Leadership & Governance",
+        "Brand Sentiment & Perception",
+        "Competitive Landscape",
+        "Legal & Regulatory",
+        "Partnerships & Alliances",
+        "ESG & Social Responsibility",
+        "Customer & Product Issues",
+        "Market Strategy & Expansion",
+        "Media & Advertising"
+      ],
+      "future_signals": [
+        "Vendor gaining momentum",
+        "Vendor losing momentum",
+        "New entrant",
+        "Consolidation underway",
+        "Category boundary shifting",
+        "Funding cycle turning",
+        "Customer adoption accelerating",
+        "Competitive threat detected"
+      ],
+      "sentiment": [
+        "Positive",
+        "Negative",
+        "Neutral"
+      ],
+      "time_to_impact": [
+        "Immediate (0-6 months)",
+        "Short-term (6-18 months)",
+        "Mid-term (18-60 months)",
+        "Long-term (60+ months)"
+      ],
+      "driver_types": [
+        "Initiator",
+        "Accelerator",
+        "Catalyst",
+        "Inhibitor",
+        "Blocker"
+      ]
+    },
+    {
+      "name": "Reddit Watch: AI security operations",
+      "description": "Reddit posts about AI security operations from named subreddits, collected for the seeding detector and the market's social view.",
+      "categories": [
+        "Product & Innovation",
+        "Financial Performance",
+        "Leadership & Governance",
+        "Brand Sentiment & Perception",
+        "Competitive Landscape",
+        "Legal & Regulatory",
+        "Partnerships & Alliances",
+        "ESG & Social Responsibility",
+        "Customer & Product Issues",
+        "Market Strategy & Expansion",
+        "Media & Advertising"
+      ],
+      "future_signals": [
+        "Vendor gaining momentum",
+        "Vendor losing momentum",
+        "New entrant",
+        "Consolidation underway",
+        "Category boundary shifting",
+        "Funding cycle turning",
+        "Customer adoption accelerating",
+        "Competitive threat detected"
+      ],
+      "sentiment": [
+        "Positive",
+        "Negative",
+        "Neutral"
+      ],
+      "time_to_impact": [
+        "Immediate (0-6 months)",
+        "Short-term (6-18 months)",
+        "Mid-term (18-60 months)",
+        "Long-term (60+ months)"
+      ],
+      "driver_types": [
+        "Initiator",
+        "Accelerator",
+        "Catalyst",
+        "Inhibitor",
+        "Blocker"
+      ]
     }
   ],
   "ai_models": [

@@ -50,6 +50,9 @@ def _market_or_404(c, market_id: int, *, public_only: bool = True):
 @router.get("/markets/{market_id}/inquiry", response_class=HTMLResponse)
 async def inquiry_form(market_id: int, request: Request):
     front, about = _links(request, market_id)
+    # The pricing page's call cards link here with the length preselected.
+    minutes = request.query_params.get("minutes")
+    minutes = int(minutes) if minutes in ("30", "60") else None
 
     def _work():
         c = inq.conn()
@@ -62,7 +65,7 @@ async def inquiry_form(market_id: int, request: Request):
         return inq.build_inquiry_page(
             market, front_href=front, about_href=about,
             action=f"{inq.inquiry_href(market_id)}/checkout",
-            proposal_action=f"{inq.inquiry_href(market_id)}/proposal")
+            proposal_action=f"{inq.inquiry_href(market_id)}/proposal", minutes=minutes)
 
     html = await asyncio.to_thread(_work)
     return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
@@ -170,6 +173,9 @@ async def inquiry_proposal(market_id: int, request: Request,
         return await asyncio.to_thread(_page, "That email address does not look right.", 422)
     ip, ua = inq.client_ip(request), inq.user_agent(request)
     spam = "Tor exit address" if mc.is_tor_exit(ip) else None
+    own_site = mc.names_own_site(request.headers.get("host"), values.values())
+    if own_site and not spam:
+        spam = mc.OWN_SITE_REASON
 
     def _work():
         c = inq.conn()
@@ -189,6 +195,12 @@ async def inquiry_proposal(market_id: int, request: Request,
     if html is None:
         return await asyncio.to_thread(
             _page, "Too many requests from this address today. Please try tomorrow.", 429)
+    if own_site:
+        # Stored as held and not mailed. A person reads this and sends it
+        # again; the pitch scripts do not.
+        return await asyncio.to_thread(
+            _page, "Please take this site's web address out of your request and send it "
+                   "again. Tell us about your own organisation and what you need.", 422)
     return HTMLResponse(html, headers=_NO_STORE)
 
 

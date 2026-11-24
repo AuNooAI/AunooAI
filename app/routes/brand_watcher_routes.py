@@ -2460,7 +2460,8 @@ async def _run_classification_task_inline(run_id: int, brand_id: Optional[int], 
     try:
         from app.services.hybrid_relevance_service import get_hybrid_relevance_service
         _brand_rel_svc = get_hybrid_relevance_service()
-        _brand_rel_svc.load_models()
+        # A model load on the loop thread stalls every request for its duration (review, 10 Nov 2026).
+        await _bw_asyncio.to_thread(_brand_rel_svc.load_models)
     except Exception as e:
         logger.warning(f"Brand relevance scorer unavailable ({e}) — relevance_score will fall back to topic score")
 
@@ -2729,7 +2730,8 @@ async def _run_classification_task_inline(run_id: int, brand_id: Optional[int], 
                         brand_rel = float(art_score)
                     elif _brand_rel_svc is not None:
                         try:
-                            _r = _brand_rel_svc.score_relevance(
+                            _r = await _bw_asyncio.to_thread(
+                                _brand_rel_svc.score_relevance,
                                 brand_topic, title, (summary or '')[:2000], keywords=search_terms)
                             brand_rel = float(_r.get("score") or 0.0)
                         except Exception as e:

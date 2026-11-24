@@ -72,7 +72,7 @@ ITEMS:
 
 
 def _source(row: Dict[str, Any]) -> str:
-    return f"{row.get('title') or ''}\n\n{row.get('summary') or ''}".strip()
+    return f"{row.get('title') or ''}\n\n{row.get('source_summary') or ''}".strip()
 
 
 def _render(items: List[Dict[str, Any]], with_objections: bool = False) -> str:
@@ -241,7 +241,10 @@ def pending(conn, market_id: int, days: int = 30) -> List[Dict[str, Any]]:
     """Strip candidates with no stored reading, as the page would pick them."""
     from app.services import market_assessment as ma
 
-    result = ma.material_developments(conn, market_id, days)
+    from app.services.market_publication_store import build_scope
+
+    with build_scope():
+        result = ma.material_developments(conn, market_id, days)
     return result.get("wider_unchecked") or []
 
 
@@ -252,7 +255,8 @@ async def review(conn, market_id: int, *, days: int = 30,
 
     market = conn.execute(text("SELECT name FROM bw_markets WHERE id = :m"),
                           {"m": market_id}).scalar() or ""
-    items = pending(conn, market_id, days)[:limit]
+    items = [{**row, "source_summary": row.get("summary")}
+             for row in pending(conn, market_id, days)[:limit]]
     stats = {"candidates": len(items), "passed": 0, "corrected": 0, "failed": 0}
     drafter, corrector = _model(), _corrector_model()
     for start in range(0, len(items), BATCH):

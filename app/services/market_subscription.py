@@ -1,6 +1,6 @@
 """The intelligence feed: monthly subscriptions sold from the front page.
 
-One plan. **MCP access** ($139/month; $279 until 2026-10-08) is a bearer key for the app's MCP
+One plan. **MCP access** ($279/month since 10 Nov 2026; $139 from 8 Oct to 10 Nov; sold through the Cyberfuturists checkout now) is a bearer key for the app's MCP
 server, so the buyer's AI tools query the data directly instead of reading
 it off a page.
 
@@ -35,6 +35,7 @@ flow; a session or subscription is ours only when its metadata says so.
 
 import json
 import logging
+import html
 import os
 import secrets
 import time
@@ -68,7 +69,7 @@ MCP_SERVICE_EMAIL = "mcp-subscriber@aisocnews.com"
 
 PLANS: Dict[str, Dict[str, Any]] = {
     "mcp": {
-        "label": "MCP access", "cents": 13900,
+        "label": "MCP access", "cents": 27900,
         "env_price": "STRIPE_PRICE_SUB_MCP",
         "blurb": "One key for you and your team, for any MCP client."},
 }
@@ -538,47 +539,88 @@ def _whats_inside(totals: Optional[Dict[str, int]]) -> str:
         "</ul>")
 
 
-_AGENTS_CSS = """<style>
-.mm-v2 .v2-inq .agents-card { margin-top:var(--s-6); background:var(--wrap); border:1px solid var(--sidebar-border);
+_SITES_CSS = """<style>
+.mm-v2 .v2-inq .sites-card { margin-top:var(--s-6); background:var(--wrap); border:1px solid var(--sidebar-border);
   border-top:2px solid var(--accent); border-radius:var(--r-card); padding:var(--s-5) var(--s-6); }
-.mm-v2 .v2-inq .agents-card h2 { margin:0 0 var(--s-2); font-size:var(--fs-h3); }
-.mm-v2 .v2-inq .agents-card p { margin:0 0 var(--s-4); }
+.mm-v2 .v2-inq .sites-card h2 { margin:0 0 var(--s-2); font-size:var(--fs-h3); }
+.mm-v2 .v2-inq .sites-card p { margin:0 0 var(--s-4); }
+.mm-v2 .v2-inq .sites-card .sites { display:flex; flex-wrap:wrap; gap:var(--s-3); }
 </style>"""
 
+#: The three market sites, by their feed slug in the Cyberfuturists shop (feed_slug()). The pricing page points
+#: readers at the other two (Oliver, 10 Nov 2026: link our other estates, not Aunoo for Agents).
+SISTER_SITES: Dict[str, Dict[str, str]] = {
+    "aisocnews": {"name": "AI SOC News", "url": "https://aisocnews.com",
+                  "what": "AI in the security operations centre: the vendors, their funding, hiring and news."},
+    "aisecwire": {"name": "Securing AI News", "url": "https://securingainews.com",
+                  "what": "Security for AI itself: runtime protection, agent governance, AI gateways and red teaming."},
+    "ctem": {"name": "Exposure Management News", "url": "https://exposuremanagementnews.com",
+             "what": "Exposure management and validation: the vendors ranked, with a European view."},
+}
 
-def _agents_card() -> str:
-    """A card at the foot of the page for readers who want more than this
-    market: Aunoo for Agents, the same kind of access on any topic."""
-    return (_AGENTS_CSS + '<section class="agents-card">'
-            "<h2>Want more markets or topics?</h2>"
-            "<p>Aunoo for Agents covers any topic you choose, with sourced news and forecasts "
-            "for your AI tools. You can start with a free workspace.</p>"
-            f'<a class="mm-btn" href="{AGENTIC_URL}">Check out Aunoo for Agents</a>'
+
+def _sites_card() -> str:
+    """A card at the foot of the page pointing at our other two market sites, each with its own feed and
+    pricing. The site itself is left out, found by its feed slug."""
+    here = feed_slug()
+    others = [v for k, v in SISTER_SITES.items() if k != here]
+    if not others:
+        return ""
+    items = "".join(f'<a class="mm-btn" href="{html.escape(v["url"])}">{html.escape(v["name"])}</a>' for v in others)
+    whats = " ".join(f'<strong>{html.escape(v["name"])}</strong>: {html.escape(v["what"])}' for v in others)
+    return (_SITES_CSS + '<section class="sites-card">'
+            "<h2>Our other markets</h2>"
+            f"<p>We run the same kind of site, with its own feed and the same plans, for two more markets. {whats}</p>"
+            f'<div class="sites">{items}</div>'
             "</section>")
 
 
-# The two products on the pricing page (user, 27 Oct 2026), each billed
-# monthly or yearly. The MCP feed's annual price is 20% off twelve months.
-# Both are arranged by request and invoiced: alerts and the monthly call are
-# set up by hand, so nothing here is sold by card. PLANS above is the old
-# card checkout, kept for any key already sold.
+# The plans on the pricing page (Oliver, 10 Nov 2026, docs/PRICING_2026_11_SPEC.md): the MCP feed per user,
+# Advisory by the quarter with two seats, extra users, and single calls on the Advisory page. Cyberfuturists runs
+# the card checkout for every feed (one Stripe account; the market site issues the keys through
+# market_feed_provision); the buttons here open it. PLANS above is the old card checkout on this site, kept for
+# any key already sold. No analyst firm is named and no alerts are promised (both Oliver, 10 Nov 2026).
 PRODUCTS: Dict[str, Dict[str, str]] = {
-    "feed": {"label": "MCP feed", "monthly": "$139", "annual": "$1,334",
-             "saving": "20% off monthly",
-             "blurb": "The curated dataset through our MCP server, for you and your team, "
-                      "with the source on every finding."},
-    "advisory": {"label": "Advisory subscription", "monthly": "$700", "annual": "$7,200",
-                 "saving": "about 14% off monthly",
-                 "blurb": "The MCP feed, alerts tailored to the vendors and topics you track, "
-                          "and a 60 minute analyst inquiry every month."},
+    "feed": {"label": "MCP feed", "monthly": "$279", "annual": "$2,680", "saving": "20% off monthly",
+             "blurb": "The market's dataset through our MCP server, for one user, with the source on every "
+                      "finding."},
+    "advisory": {"label": "Advisory", "quarterly": "$2,100", "annual": "$7,200", "saving": "about 14% off quarterly",
+                 "blurb": "The MCP feed for two users and two 45-minute analyst calls a month."},
+    "seat": {"label": "Extra user", "monthly": "$99", "annual": "$950", "saving": "20% off monthly",
+             "blurb": "One more named user at the same company, on either plan."},
 }
-# What a reader can ask for: product and billing period.
+# What the invoice / company-licence form can ask for (annual plans by invoice; a licence is quoted).
 OFFERS: Dict[str, Dict[str, str]] = {
-    f"{k}-{period}": {"label": f"{p['label']}, {period}",
-                      "price": p[period], "per": "per month" if period == "monthly" else "per year"}
-    for k, p in PRODUCTS.items() for period in ("monthly", "annual")
+    "feed-annual": {"label": "MCP feed, annual, by invoice", "price": "$2,680", "per": "per year, one user"},
+    "advisory-annual": {"label": "Advisory, annual, by invoice", "price": "$7,200", "per": "per year, two users"},
+    "licence": {"label": "Company licence, several users", "price": "", "per": "we quote"},
 }
 DEFAULT_OFFER = "advisory-annual"
+
+#: The Cyberfuturists feed shop, which runs the checkout. CF_FEED_SLUG names this site's feed there; without
+#: it the public site's host picks it.
+CF_SHOP = "https://cyberfuturists.com/feeds"
+_FEED_SLUG_BY_HOST = {"aisocnews.com": "aisocnews", "securingainews.com": "aisecwire", "aisecwire.com": "aisecwire",
+                      "exposuremanagementnews.com": "ctem"}
+
+
+def _usd(cents: int) -> str:
+    return f"${cents // 100:,}"
+
+
+def feed_slug() -> str:
+    from urllib.parse import urlparse
+    slug = os.getenv("CF_FEED_SLUG")
+    if slug:
+        return slug
+    host = (urlparse(os.getenv("FEED_PUBLIC_SITE") or "").hostname or "").removeprefix("www.")
+    return _FEED_SLUG_BY_HOST.get(host, "")
+
+
+def checkout_href(plan: str, interval: str) -> str:
+    """The Cyberfuturists checkout for this site's feed, with the plan preselected."""
+    slug = feed_slug()
+    return f"{CF_SHOP}?feed={slug}&plan={plan}&interval={interval}" if slug else CF_SHOP
 
 _PRICING_CSS = """<style>
 .mm-v2 .v2-inq .plans { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:var(--s-4); margin:var(--s-4) 0 var(--s-6); }
@@ -599,13 +641,56 @@ def build_pricing_page(market: Dict[str, Any], *, front_href: str, about_href: s
     market_trial_requests as a data access request with the plan named."""
     from app.services.market_inquiry import _field
 
+    from app.services import market_inquiry as inq
+
     v = values or {}
     chosen = v.get("plan") if v.get("plan") in OFFERS else DEFAULT_OFFER
-    cards = "".join(
-        f'<div class="plan"><h3>{esc(p["label"])}</h3>'
-        f'<p class="amt">{esc(p["monthly"])}</p><p class="per">per month</p>'
-        f'<p class="amt">{esc(p["annual"])}</p><p class="per">per year, {esc(p["saving"])}</p>'
-        f'<p>{esc(p["blurb"])}</p></div>' for p in PRODUCTS.values())
+    total = (totals or {}).get("total")
+    vendors = f"the {total} vendors we track" if total else "every vendor we track"
+    feed = PRODUCTS["feed"]
+    adv = PRODUCTS["advisory"]
+    seat = PRODUCTS["seat"]
+    cards = (
+        '<div class="plan"><h3>MCP feed</h3>'
+        f'<p class="amt">{esc(feed["monthly"])} a month</p>'
+        f'<p class="per">or {esc(feed["annual"])} a year ({esc(feed["saving"])}), for one user</p><ul>'
+        f"<li>Profiles of {esc(vendors)}, with headcount, funding, founding year and headquarters, each with "
+        "its source and date.</li>"
+        "<li>Each vendor's dated events, such as product launches and funding rounds, and its open job "
+        "listings.</li>"
+        "<li>The Market Maturity Map, and benchmarks of each vendor against the market on hiring, funding and "
+        "announcements.</li>"
+        "<li>News coverage, LinkedIn posts and Reddit threads on each vendor, with a link to every source.</li>"
+        "<li>Updated daily and checked weekly by our analysts. Query it from Claude or any other AI tool that "
+        "supports MCP.</li>"
+        f'<li>Extra users at your company: {esc(seat["monthly"])} a month each, or {esc(seat["annual"])} a year.</li></ul>'
+        f'<p><a class="mm-btn big" href="{esc(checkout_href("feed", "month"))}">Start 7-day free trial</a></p>'
+        '<p class="fine">We take card details at sign-up and charge nothing if you cancel within 7 days.</p></div>'
+        '<div class="plan"><h3>Advisory</h3>'
+        f'<p class="amt">{esc(adv["quarterly"])} a quarter</p>'
+        f'<p class="per">or {esc(adv["annual"])} a year ({esc(adv["saving"])})</p><ul>'
+        "<li>The MCP feed for two users.</li>"
+        "<li>Two 45-minute calls a month with our analysts, about what the data means for you.</li>"
+        "<li>Unused calls carry over for one month.</li>"
+        f'<li>Extra users: {esc(seat["monthly"])} a month each, or {esc(seat["annual"])} a year.</li></ul>'
+        f'<p><a class="mm-btn big" href="{esc(checkout_href("advisory", "quarter"))}">Subscribe</a></p>'
+        '<p class="fine">Annual plans can be paid by invoice.</p></div>')
+    book = inq.inquiry_href(market["id"])
+    call_cards = (
+        '<div class="plan"><h3>30-minute call</h3>'
+        f'<p class="amt">{_usd(inq.OPTIONS[30]["cents"])}</p>'
+        '<p class="per">one call, paid when you book</p><ul>'
+        "<li>One question about one vendor, such as whether it belongs on your shortlist or whether a claim in "
+        "its press release holds up.</li>"
+        "<li>Our analyst reads the vendor's record in the data before the call.</li></ul>"
+        f'<p><a class="mm-btn big" href="{esc(book)}?minutes=30#call">Book 30 minutes</a></p></div>'
+        '<div class="plan"><h3>60-minute call</h3>'
+        f'<p class="amt">{_usd(inq.OPTIONS[60]["cents"])}</p>'
+        '<p class="per">one call, paid when you book</p><ul>'
+        "<li>A question that spans the market, such as building a shortlist or comparing your product with "
+        "named competitors.</li>"
+        "<li>A written summary of the answer after the call.</li></ul>"
+        f'<p><a class="mm-btn big" href="{esc(book)}?minutes=60#call">Book 60 minutes</a></p></div>')
     radios = "".join(
         f'<label class="opt"><input type="radio" name="plan" value="{k}"'
         + (" checked" if k == chosen else "") + ">"
@@ -614,41 +699,30 @@ def build_pricing_page(market: Dict[str, Any], *, front_href: str, about_href: s
         for k, o in OFFERS.items())
     inner = (
         _PRICING_CSS
-        + "<section><p>The news, charts and reports on this site stay free to read. The "
-        "feed is the data underneath them, curated by research analysts who previously "
-        "worked at Gartner. You can query it directly or through your own AI tools, "
-        "and the advisory subscription adds a monthly analyst inquiry to help you interpret "
-        "it.</p>"
-        "<h2>Who it is for</h2><ul>"
-        "<li>Vendors in this market, above all their product marketing, product management, "
-        "analyst relations and PR teams.</li>"
-        "<li>Investors looking at the market.</li>"
-        "<li>Enterprise CISOs evaluating these products.</li></ul>"
-        "<h2>Why it exists</h2>"
-        "<p>This market is new and changes every week. There is little reliable competitive "
-        "data, vendors describe similar products in different terms, and buyers are often "
-        "unsure what the products actually do.</p>"
-        "<h2>Why not build it yourself?</h2>"
-        "<p>Competitive intelligence teams try to build this dataset themselves. Keeping it "
-        "accurate takes us two days of data quality work every week, which most internal "
-        "teams cannot sustain.</p>"
-        "<h2>Why not a large advisory firm?</h2>"
-        "<p>The large advisory firms keep emerging vendors at arm's length and do not show the "
-        "data behind their positions, so clients have to take the opinion without the "
-        "evidence. Every finding in the feed shows where it comes from.</p>"
-        "<h2>What you get</h2><ul>"
-        "<li>A dataset on this market that our analysts curate and check every week.</li>"
-        "<li>Access through our MCP server, so the data goes straight into Claude, ChatGPT, "
-        "Copilot or your own agents. You can also read it directly.</li>"
-        "<li>The source of every finding, so you can check it yourself.</li>"
-        "<li>Alerts tailored to the vendors and topics you track (advisory subscription).</li>"
-        "<li>A 60 minute call each month with an analyst about what the data means for you "
-        "(advisory subscription).</li></ul>"
+        + "<section><p>The news, maturity maps and reports on this site stay free to read. The paid plans are "
+        "for people who want to query the data behind them, or talk to the analysts who maintain it.</p>"
+        f'<h2 id="pricing">Plans</h2><div class="plans">{cards}</div>'
+        '<h2 id="calls">Single calls</h2>'
+        "<p>One call with an analyst, no subscription. You pay by card when you book, and you can reschedule once "
+        "at no charge.</p>"
+        f'<div class="plans">{call_cards}</div>'
         + _whats_inside(totals).replace("What the key adds", "What is in the data")
-        + f'<h2 id="pricing">Pricing</h2><div class="plans">{cards}</div>'
-        '<section id="request"><h2>Ask for access</h2>'
-        "<p>Tell us which plan and billing period you want. We will reply by email to set up your access and "
-        "send an invoice.</p>"
+        + '<h2 id="questions">Questions</h2>'
+        "<h3>What is MCP?</h3><p>MCP (Model Context Protocol) lets an AI assistant query an outside data "
+        "source. Once you add our MCP server to Claude or another MCP client, you can ask \"Which vendors "
+        "raised money this quarter?\" and get an answer from our data, with sources.</p>"
+        "<h3>Who counts as a user?</h3><p>A user is one named person. The feed includes one user and Advisory "
+        f"two; extra users at the same company cost {esc(seat['monthly'])} a month each. For larger teams, ask "
+        "for a company licence below.</p>"
+        "<h3>Can I switch from monthly to annual?</h3><p>Yes. If you switch within three months, we deduct "
+        "what you have already paid from the annual price.</p>"
+        "<h3>How do I cancel?</h3><p>You can cancel at any time, and your plan runs to the end of the period "
+        "you have paid for. Advisory is billed by the quarter.</p>"
+        "<h3>Can I pay by invoice?</h3><p>Annual plans can be paid by invoice. Monthly and quarterly plans are "
+        "paid by card.</p>"
+        '<section id="request"><h2>Company licence or invoice</h2>'
+        "<p>Tell us which plan you want on an annual invoice, or how many people need access for a company "
+        "licence. We reply by email.</p>"
         + (f'<p class="err" role="alert">{esc(error)}</p>' if error else "")
         + f'<form method="post" action="{esc(action)}">'
         f'<div class="opts">{radios}</div>'
@@ -657,18 +731,16 @@ def build_pricing_page(market: Dict[str, Any], *, front_href: str, about_href: s
                  auto="email")
         + _field("company", "Company", v.get("company") or "", auto="organization")
         + _field("note", "Anything we should know? (optional)", v.get("note") or "", area=True,
-                 placeholder="The vendors you track, how many people need access, "
-                             "when you want to start.")
+                 placeholder="How many people need access, when you want to start.")
         + '<div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" '
           'tabindex="-1" autocomplete="off"></label></div>'
-        '<div><button type="submit" class="mm-btn big">Ask for access</button></div>'
-        '<p class="fine">Prices in US dollars. The access key is for you and your team, '
+        '<div><button type="submit" class="mm-btn big">Send</button></div>'
+        '<p class="fine">Prices in US dollars. Invoices come from Aunoo AI Ltd. A key is for its named user, '
         "not for republication.</p>"
-        "</form></section></section>" + _agents_card())
-    return _shell(market, title=f"Intelligence feed — {market['name']}",
-                  kicker="Intelligence feed", h1="This market as a curated data feed",
-                  sub="Checked by our analysts every week, with the source on every finding, "
-                      "for your team and your AI tools.",
+        "</form></section></section>" + _sites_card())
+    return _shell(market, title=f"Pricing — {market['name']}",
+                  kicker="Pricing", h1="Pricing",
+                  sub="The data behind this site for your AI tools, and the analysts who maintain it.",
                   inner=inner, front_href=front_href, about_href=about_href)
 
 
@@ -727,7 +799,7 @@ def build_subscribe_page(market: Dict[str, Any], *, front_href: str, about_href:
         '<p class="fine">Prices in US dollars, billed monthly by Stripe; we never see your card. '
         "Cancel any time from the Stripe receipt; access runs to the end of the paid month. "
         "The access link and key are for you and your team, not for republication.</p>"
-        "</form></section>" + _agents_card())
+        "</form></section>" + _sites_card())
     return _shell(market, title=f"MCP access — {market['name']}",
                   kicker="MCP access", h1="Put this market in your AI tools",
                   sub="Benchmark any vendor against the market, check its funding, "

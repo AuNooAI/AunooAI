@@ -120,9 +120,12 @@ async def list_brands(ctx=None) -> dict[str, Any]:
             """)).mappings().all()
             g = _grants.current.get()
             rows = [r for r in rows if g.allows_brand(int(r["id"]))]
-            return {"brands": [_plain(dict(r)) for r in rows],
+            brands = _grants.own_brand_first([_plain(dict(r)) for r in rows], "id")
+            return {"brands": brands,
                     "note": "Pass display_name as `brand` to the other brand tools. "
-                            "The primary brand is the site's own; the rest are competitors."}
+                            + ("The primary brand is this account's own; the rest are its competitors."
+                               if g.restricted and g.own_brand_ids else
+                               "The primary brand is the site's own; the rest are competitors.")}
         finally:
             conn.close()
 
@@ -183,7 +186,8 @@ async def get_brand_perception(ctx=None, days_back: int = 90) -> dict[str, Any]:
     out = _plain(res)
     g = _grants.current.get()
     if g.restricted and isinstance(out, dict):
-        out["brands"] = [b for b in out.get("brands") or [] if g.allows_brand(int(b.get("brand_id", -1)))]
+        out["brands"] = _grants.own_brand_first(
+            [b for b in out.get("brands") or [] if g.allows_brand(int(b.get("brand_id", -1)))], "brand_id")
     out["note"] = ("Per brand, five perception surfaces: media (news sentiment), social, community "
                    "(Reddit), employee (Glassdoor), investor. score = (positive - negative) / n x 100.")
     return out

@@ -82,5 +82,9 @@ json_repair
 pyflakes==3.2.0
 stripe>=11.3.0
 
+# Source check (app/sourcecheck): page body extraction and date parsing
+trafilatura>=2.0
+dateparser>=1.2
+
 # Readers tab: DB-IP country and ASN lookups (scripts/visitor_networks.py)
 maxminddb==3.2.0

@@ -51,6 +51,7 @@ CIRCUIT_THRESHOLD = 3
 SOURCE_POSTS = "linkedin_company_post"
 SOURCE_PROFILE = "linkedin_company_profile"
 SOURCE_PAGES = "vendor_web"
+SOURCE_PUBLISHER_ARTICLES = "vendor_publisher_articles"
 SOURCE_DISCOVERY = "vendor_web_discovery"
 SOURCE_ATS_JOBS = "ats_jobs"
 SOURCE_ATS_DISCOVERY = "ats_discovery"
@@ -201,6 +202,7 @@ def cadence(source: str) -> timedelta:
     return {
         SOURCE_POSTS: fast,
         SOURCE_PAGES: fast,
+        SOURCE_PUBLISHER_ARTICLES: timedelta(hours=4),
         SOURCE_PROFILE: slow * 7,     # weekly
         SOURCE_CRUNCHBASE: slow * 7,  # weekly — rounds do not close daily
         SOURCE_JOBS: slow * 3,        # twice weekly — the spec's hiring signal
@@ -225,17 +227,24 @@ def cadence(source: str) -> timedelta:
 # ---------------------------------------------------------------------------
 
 def _last_success(conn, market_id: int, source: str) -> Optional[datetime]:
-    """When the market-wide sweep for this source last succeeded.
+    """When the market-wide sweep for this source last completed usefully.
 
     Market-wide only (``brand_id IS NULL``). A vendor's own "Fetch now" is a
     run for the same source, and counting it here restarted the weekly clock
     every time somebody read one vendor by hand: the Crunchbase sweep ran on
     20 August and then never, because a single-vendor read landed inside
     every following week, and 66 of 86 vendors were never read at all.
+    A provider batch with documented per-vendor errors also closes the market
+    cadence. Successful vendors must not be billed again every ten minutes
+    because another vendor's page is dead; the failed policies retain their
+    error/backoff and the run remains visibly partial.
     """
     return conn.execute(text("""
         SELECT MAX(started_at) FROM bw_collection_runs
-        WHERE market_id = :m AND source = :s AND status = 'succeeded'
+        WHERE market_id = :m AND source = :s
+          AND (status = 'succeeded' OR (status = 'partial'
+               AND (metrics ? 'provider_error_brand_ids'
+                    OR (source = 'vendor_publisher_articles' AND metrics ? 'publisher_channels'))))
           AND brand_id IS NULL
     """), {"m": market_id, "s": source}).scalar()
 
@@ -255,6 +264,61 @@ def _in_flight(conn, market_id: int, source: str) -> bool:
     """), {"m": market_id, "s": source}).fetchone())
 
 
+_INPUT_RECEIPTS = (SOURCE_POSTS, SOURCE_PAGES, SOURCE_FOLLOW, SOURCE_PROFILE,
+                   SOURCE_CRUNCHBASE, SOURCE_ATS_JOBS, SOURCE_JOBS)
+_PUBLICATION_DEPENDENCIES = {
+    SOURCE_CORPUS: (SOURCE_PAGES, SOURCE_FOLLOW),
+    SOURCE_POST_REVIEW: (SOURCE_POSTS, SOURCE_PAGES, SOURCE_CORPUS, SOURCE_FOLLOW,
+                         SOURCE_PUBLISHER_ARTICLES),
+    SOURCE_EVENTS: (*_INPUT_RECEIPTS, SOURCE_POST_REVIEW),
+    SOURCE_WIDER_REVIEW: (SOURCE_CORPUS, SOURCE_POST_REVIEW),
+    SOURCE_ACTOR_REVIEW: (SOURCE_POST_REVIEW, SOURCE_CORPUS, SOURCE_EVENTS, SOURCE_WIDER_REVIEW),
+}
+
+
+def _market_topic_has_fresh_articles(conn, market_id):
+    return bool(conn.execute(text("""
+        SELECT EXISTS (
+            SELECT 1 FROM bw_markets m
+            JOIN articles a ON a.topic=m.config->'collection'->>'topic_name'
+            WHERE m.id=:market AND COALESCE(a.article_origin,'') <> 'report'
+              AND (m.config->'publication'->>'build_verified_generation'='true'
+                   OR m.config->'publication'->>'require_verified_generation'='true')
+              AND a.submission_date >= (NOW() - INTERVAL '2 days')::text
+              AND a.submission_date::timestamptz > COALESCE(
+                     (SELECT MAX(started_at) FROM bw_collection_runs
+                       WHERE market_id=:market AND source=:source AND status='succeeded'),
+                     '-infinity')
+              AND NOT EXISTS (SELECT 1 FROM bw_market_articles ma
+                               WHERE ma.market_id=m.id AND ma.article_uri=a.uri)
+              AND NOT EXISTS (SELECT 1 FROM bw_market_refusals rf
+                               WHERE rf.market_id=m.id AND rf.article_uri=a.uri)
+        )
+    """), {"market":market_id,"source":SOURCE_CORPUS}).scalar())
+
+
+def _has_new_publication_inputs(conn, market_id, source):
+    if source == SOURCE_CORPUS and _market_topic_has_fresh_articles(conn, market_id):
+        return True
+    dependencies = _PUBLICATION_DEPENDENCIES.get(source)
+    if not dependencies:
+        return False
+    return bool(conn.execute(text("""
+        SELECT 1
+          FROM bw_collection_runs up
+          JOIN bw_markets m ON m.id=up.market_id
+         WHERE up.market_id=:market AND up.source=ANY(:upstream)
+           AND (m.config->'publication'->>'build_verified_generation'='true'
+                OR m.config->'publication'->>'require_verified_generation'='true')
+           AND up.status IN ('partial', 'succeeded') AND COALESCE(up.records_new,0)>0
+           AND up.completed_at > COALESCE(
+                 (SELECT MAX(down.started_at) FROM bw_collection_runs down
+                   WHERE down.market_id=up.market_id AND down.source=:source
+                     AND down.status='succeeded'), '-infinity')
+         LIMIT 1
+    """), {"market":market_id, "upstream":list(dependencies), "source":source}).scalar())
+
+
 def _is_due(conn, market_id: int, source: str, now: datetime) -> Optional[datetime]:
     """``since`` for this source, or None when it is not due yet."""
     if not source_enabled(conn, market_id, source):
@@ -266,7 +330,8 @@ def _is_due(conn, market_id: int, source: str, now: datetime) -> Optional[dateti
         return now - INITIAL_LOOKBACK
     if last.tzinfo is None:
         last = last.replace(tzinfo=timezone.utc)
-    if now - last < cadence_for(conn, market_id, source):
+    if (now - last < cadence_for(conn, market_id, source)
+            and not _has_new_publication_inputs(conn, market_id, source)):
         return None
     return last
 
@@ -489,6 +554,12 @@ async def _refresh_horizon(conn, market: Dict[str, Any], now: datetime) -> None:
                 market["id"], row_id)
 
 
+# A market with a post day tries its weekly post at most this often, so a
+# compose or mail that fails is not repeated on every tick.
+POST_RETRY_HOURS = 6
+_POST_RETRY_AFTER: Dict[Tuple[int, Any], datetime] = {}
+
+
 async def _refresh_chart(market: Dict[str, Any]) -> None:
     """Freeze the weekly vendor chart once a week is ready, then, for a
     market that has the weekly LinkedIn post on, compose and mail it. Most
@@ -504,17 +575,44 @@ async def _refresh_chart(market: Dict[str, Any]) -> None:
             own.close()
 
     weeks = await asyncio.to_thread(_work)
-    if not weeks:
-        return
-    logger.info("market %s: froze vendor chart weeks %s", market["id"],
-                ", ".join(w.isoformat() for w in weeks))
+    if weeks:
+        logger.info("market %s: froze vendor chart weeks %s", market["id"],
+                    ", ".join(w.isoformat() for w in weeks))
     if not mc.post_enabled(market):
         return
+    day = mc.post_weekday(market)
+    if day is None:
+        # No post day set: mail when the week is frozen, on the Monday.
+        if not weeks:
+            return
+        week = weeks[-1]
+    else:
+        # A post day is set (config.chart.post_weekday): from that day on,
+        # mail the newest frozen week once. send() skips a week already
+        # mailed; the retry gap keeps a failing compose, which is a model
+        # call, from repeating every tick.
+        now = datetime.now(timezone.utc)
+        today = datetime.now(mc._TZ).date()
+        if today.weekday() < day:
+            return
+        week = mc.last_frozen_week(today)
+        key = (int(market["id"]), week)
+        if _POST_RETRY_AFTER.get(key, now) > now:
+            return
     from app.services import market_weekly_post as mwp
     own = get_database_instance()._temp_get_connection()
     try:
-        if await mwp.send(own, market, weeks[-1]):
-            logger.info("market %s: mailed weekly post for %s", market["id"], weeks[-1])
+        if day is not None:
+            # compose() reads the newest stored chart, so after a failed freeze it would describe the
+            # week before as this one (review, 10 Nov 2026). A week not frozen yet is left for the next
+            # tick, with no retry gap, so the post goes out on the first tick after the freeze lands.
+            if not mc.week_frozen(own, market["id"], week):
+                logger.info("market %s: chart week %s not frozen yet; the weekly post waits",
+                            market["id"], week)
+                return
+            _POST_RETRY_AFTER[key] = now + timedelta(hours=POST_RETRY_HOURS)
+        if await mwp.send(own, market, week):
+            logger.info("market %s: mailed weekly post for %s", market["id"], week)
     except Exception:
         own.rollback()
         logger.exception("market %s: weekly post failed", market["id"])
@@ -610,19 +708,34 @@ async def _poll_market(conn, market: Dict[str, Any], now: datetime) -> int:
     runs = 0
     # Before spending on anything new, claim what is already paid for.
     runs += await _reconcile_open_jobs(conn, market)
+    from app.services import market_publisher_channels
+
+    runs += await market_publisher_channels.poll(conn, market, now)
     runs += _discover_candidates(conn, market, now)
     # The corpus scan is synchronous SQL plus scoring over up to 50,000
     # articles; on the event loop it froze bugfixing for 69s (9 Oct 2026).
     runs += await asyncio.to_thread(_match_corpus, conn, market, now)
     runs += await _detect_seeding(conn, market, now)
-    runs += await _review_posts(conn, market, now)
-    runs += _extract_events(conn, market, now)
+    review_runs = await _review_posts(conn, market, now)
+    event_runs = _extract_events(conn, market, now)
+    runs += review_runs + event_runs
     runs += await _collect_followed(conn, market, now)
     runs += await _write_briefing(conn, market, now)
     runs += await _profile_voices(conn, market, now)
     runs += await _check_social(conn, market, now)
-    runs += await _review_wider(conn, market, now)
-    runs += await _review_actors(conn, market, now)
+    wider_runs = await _review_wider(conn, market, now)
+    actor_runs = await _review_actors(conn, market, now)
+    runs += wider_runs + actor_runs
+    if review_runs or event_runs or wider_runs or actor_runs:
+        from app.services import market_publication_store
+
+        if market_publication_store.policy_enabled(market):
+            try:
+                with conn.begin_nested():
+                    market_publication_store.stage_scheduled_candidates(conn, market)
+                conn.commit()
+            except Exception:
+                logger.exception("market %s could not stage a verified publication", market["id"])
     runs += await _discover_feeds(conn, market, vendors, now,
                                   forced_run_id=manual.get((SOURCE_DISCOVERY, None)))
     runs += await _poll_pages(conn, market, vendors, now,
@@ -705,6 +818,13 @@ async def _poll_market(conn, market: Dict[str, Any], now: datetime) -> int:
     # dispatches is a wiring bug, and silence is how the last one survived
     # five runs apiece across three sources.
     _fail_undispatched(conn, market_id, manual)
+    from app.services import market_publication_worker
+
+    try:
+        await market_publication_worker.advance(conn, market)
+    except Exception:
+        conn.rollback()
+        logger.exception("market %s publication continuation failed", market_id)
     return runs
 
 
@@ -812,6 +932,16 @@ async def _reconcile_open_jobs(conn, market: Dict[str, Any]) -> int:
             claimed += 1
             logger.info("market %s: claimed %s job %s by polling — %s",
                         market["id"], source, job_id, result)
+            if source == mc.JOBS_SOURCE:
+                try:
+                    filled = await asyncio.to_thread(
+                        mc.fill_job_functions, conn, run_id)
+                    logger.info("market %s: Jev named the function of %d jobs",
+                                market["id"], filled)
+                except Exception as e:  # noqa: BLE001 - the jobs are stored either way
+                    conn.rollback()
+                    logger.warning("market %s: job function fill failed: %s",
+                                   market["id"], e)
         except Exception as e:
             conn.rollback()
             mc.close_run(conn, run_id, status="failed", error=str(e))
@@ -909,6 +1039,37 @@ async def _write_period_briefing(conn, market: Dict[str, Any], now: datetime,
     return 1
 
 
+def _post_review_retry_ready(conn, market_id: int, now: datetime) -> bool:
+    """A failed review may retry sooner than daily, but not on every tick."""
+    last = conn.execute(text("""
+        SELECT MAX(started_at) FROM bw_collection_runs
+         WHERE market_id = :m AND source = :s AND brand_id IS NULL
+           AND status IN ('failed', 'partial')
+    """), {"m": market_id, "s": SOURCE_POST_REVIEW}).scalar()
+    if last is None:
+        return True
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    return now - last >= timedelta(hours=1)
+
+
+def _post_review_outcome(result: Dict[str, Any]) -> Tuple[str, Optional[str]]:
+    """A green run means both readers completed, including individual posts."""
+    problems = list(result.get("errors") or [])
+    completed = 0
+    for label, part in (("vendor", result), ("press", result.get("earned") or {})):
+        failed = int(part.get("failed_posts") or 0)
+        batches = int(part.get("failed_batches") or 0)
+        retryable = int((part.get("validation") or {}).get("retryable") or 0)
+        completed += max(0, int(part.get("reviewed") or 0) - retryable)
+        if failed or batches or retryable:
+            problems.append(f"{label}: {failed} posts failed, {batches} batches failed, "
+                            f"{retryable} posts awaiting retry")
+    if not problems:
+        return "succeeded", None
+    return ("partial" if completed else "failed"), "; ".join(problems)
+
+
 async def _review_posts(conn, market: Dict[str, Any], now: datetime) -> int:
     """Read vendor posts that arrived since the last pass and judge each one.
 
@@ -919,6 +1080,8 @@ async def _review_posts(conn, market: Dict[str, Any], now: datetime) -> int:
     """
     market_id = market["id"]
     if _is_due(conn, market_id, SOURCE_POST_REVIEW, now) is None:
+        return 0
+    if not _post_review_retry_ready(conn, market_id, now):
         return 0
 
     from app.services import market_post_review as mpr
@@ -946,6 +1109,8 @@ async def _review_posts(conn, market: Dict[str, Any], now: datetime) -> int:
             for verdict, n in earned["counts"].items():
                 counts[verdict] = counts.get(verdict, 0) + n
         except Exception as exc:  # noqa: BLE001
+            conn.rollback()
+            result.setdefault("errors", []).append("press review failed")
             logger.warning("market %s earned review failed: %s", market_id, exc)
         # Whether each new customer post is a deal in this market, with the
         # vendor as the supplier. Reads only posts not yet checked, on its own
@@ -954,6 +1119,7 @@ async def _review_posts(conn, market: Dict[str, Any], now: datetime) -> int:
             conn.commit()
             await asyncio.to_thread(mpr.check_customer_posts, market_id, days=31)
         except Exception as exc:  # noqa: BLE001
+            result.setdefault("errors", []).append("customer check failed")
             logger.warning("market %s customer check failed: %s", market_id, exc)
         # The relevance assessment for the posts just reviewed, against the
         # market's topic (market_post_relevance); ingest never sees them.
@@ -969,20 +1135,14 @@ async def _review_posts(conn, market: Dict[str, Any], now: datetime) -> int:
 
             result["relevance"] = await asyncio.to_thread(_assess)
         except Exception as exc:  # noqa: BLE001
+            result.setdefault("errors", []).append("post relevance failed")
             logger.warning("market %s post relevance failed: %s", market_id, exc)
-        # A run where every batch failed is a failed run, not a quiet one.
-        if result["batches"] and result["failed_batches"] == result["batches"]:
-            status = "failed"
-        elif result["failed_batches"]:
-            status = "partial"
-        else:
-            status = "succeeded"
+        status, error = _post_review_outcome(result)
         mc.close_run(conn, run_id, status=status,
                      received=result["candidates"],
                      new=counts["signal"],
                      skipped=counts["commentary"] + counts["noise"],
-                     error=(f"{result['failed_batches']} of {result['batches']}"
-                            " batches failed") if result["failed_batches"] else None)
+                     error=error)
         conn.commit()
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
@@ -2047,9 +2207,18 @@ async def _poll_dataset(conn, market: Dict[str, Any], source: str,
         # happens on the company_url the provider returns, matched against the
         # vendor's stored identifier — a name match alone is too loose to
         # attribute a posting.
+        # The employer name LinkedIn itself uses, when we have read the
+        # vendor's company page: the registry's display name is often not it
+        # ("Twelve Labs" finds nothing, "TwelveLabs" finds 13 roles; "Avid
+        # Technology" finds a staffing firm, "Avid" finds Avid). Measured on
+        # dalet, 26 Oct 2026.
         rows = conn.execute(text("""
             SELECT mb.brand_id, b.display_name,
-                   mb.baseline->>'hq_country' AS country
+                   mb.baseline->>'hq_country' AS country,
+                   (SELECT NULLIF(s.data->>'name', '') FROM bw_vendor_snapshots s
+                     WHERE s.brand_id = mb.brand_id AND s.source = 'linkedin_company_profile'
+                       AND s.snapshot_type = 'profile'
+                     ORDER BY s.observed_at DESC LIMIT 1) AS linkedin_name
             FROM bw_market_brands mb
             JOIN bw_brands b ON b.id = mb.brand_id
             WHERE mb.market_id = :m AND mb.collection_enabled AND NOT EXISTS (SELECT 1 FROM bw_markets cur_m JOIN bw_market_brands src_mb ON src_mb.brand_id = mb.brand_id AND src_mb.market_id <> mb.market_id AND src_mb.collection_enabled AND src_mb.role <> 'excluded' WHERE cur_m.id = mb.market_id AND COALESCE(cur_m.config->'shares_collection_from', '[]'::jsonb) @> to_jsonb(src_mb.market_id))
@@ -2058,7 +2227,7 @@ async def _poll_dataset(conn, market: Dict[str, Any], source: str,
             ORDER BY mb.sort_order
         """), {"m": market["id"], "bid": forced_brand_id}).fetchall()
         companies = [{"brand_id": int(r[0]),
-                      "name": r[1].split("(")[0].strip(),
+                      "name": (r[3] or r[1]).split("(")[0].strip(),
                       "location": r[2] or "United States"} for r in rows]
         if claimed_brand_ids:
             # The batch is the claimed vendors, all of them. This used to slice

@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 import json
 import logging
 import os
+import threading
 import re
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -1383,6 +1384,14 @@ REPORT_LINK_TTL_SECONDS = 7 * 24 * 3600
 #: subscription is meant to keep working.
 FEED_LINK_TTL_SECONDS = 365 * 24 * 3600
 
+#: How many report pages build at once. A build is 10-30 s of CPU in a thread; a burst of distinct query
+#: strings (14 in one minute at 20:02 on 10 Nov 2026, each a cache miss) ran them all concurrently, the
+#: threads fought over the GIL, and the event loop stalled 14 s for every request on the site. Past the
+#: cap a build waits its turn in its thread, which holds no GIL. nginx's proxy_cache_lock already
+#: collapses repeats of one URL; this covers different URLs.
+REPORT_BUILD_SLOTS = int(os.getenv("MARKET_REPORT_BUILD_SLOTS", "2"))
+_REPORT_BUILD_GATE = threading.BoundedSemaphore(REPORT_BUILD_SLOTS)
+
 
 def _feed_signed(market_id: int, exp: Optional[int], token: Optional[str]) -> bool:
     """True when ``exp``/``token`` are a valid, unexpired report signature.
@@ -1634,7 +1643,17 @@ async def market_report(
         finally:
             conn.close()
 
-    html = await asyncio.to_thread(_work)
+    def _gated_work():
+        import time as _time
+
+        t0 = _time.monotonic()
+        with _REPORT_BUILD_GATE:
+            waited = _time.monotonic() - t0
+            if waited > 1:
+                logger.info("market %s report build waited %.1f s for a build slot", market_id, waited)
+            return _work()
+
+    html = await asyncio.to_thread(_gated_work)
     # The reader counter goes on the shared, public view only: an operator
     # signed in to the app is not a reader, and a subscriber's own copy is
     # not the public site.

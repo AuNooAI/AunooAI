@@ -280,9 +280,10 @@ def run(conn, *, brand_id: Optional[int] = None,
 
     rows = conn.execute(text(f"""
         SELECT ma.article_uri, ma.review_kind, ma.review_reason, ma.review_check,
-               l.brand_id, a.title, a.summary, a.publication_date,
+               bm.config AS market_config, l.brand_id, a.title, a.summary, a.publication_date,
                a.news_source, a.url, a.bias_source, b.display_name
           FROM bw_market_articles ma
+          JOIN bw_markets bm ON bm.id=ma.market_id
           JOIN bw_entity_content_links l ON l.article_uri = ma.article_uri
           JOIN articles a ON a.uri = ma.article_uri
           JOIN bw_brands b ON b.id = l.brand_id
@@ -319,10 +320,14 @@ def run(conn, *, brand_id: Optional[int] = None,
         blob = f"{row['title'] or ''} {row['summary'] or ''} {row['review_reason'] or ''}"
         exclude = _name_tokens(row["display_name"])
 
-        match = _best_match(
-            blob,
-            _candidate_events(conn, int(row["brand_id"]), event_type, occurred),
-            exclude)
+        from app.services.market_publication_store import policy_enabled
+
+        match = None
+        if not policy_enabled({"config": row["market_config"]}):
+            match = _best_match(
+                blob,
+                _candidate_events(conn, int(row["brand_id"]), event_type, occurred),
+                exclude)
 
         if match is not None:
             before = match["corroboration"]
