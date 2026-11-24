@@ -1,3 +1,96 @@
+## 2026-11-24 — Weekly post published under Analysis; guide review form reachable on return visits; five vendor reviews applied; both repositories committed
+
+### Goal
+Oliver asked for the weekly market post to appear on the public sites, for two vendors who could
+not find the guide review form to be unblocked, for the vendor reviews that had come in to be
+applied to the market map, and at the end of the day for all uncommitted work to be committed.
+
+### Feature: the weekly post is also a note under Analysis (`2cfae495`)
+**`app/services/market_weekly_post.py`** has a new `publish_note()`. It stores the week's post in
+`bw_market_briefings` as kind `note`, beside the pieces people write, and runs the same citation
+check (`piece_citations.check`) before approving it. The model finds a citation its source does
+not support, and code decides what happens:
+
+- A sentence whose source the check refuses ("no") is left out of the note.
+- A week with no written sentence left is not published.
+- A note with sources the check gave no verdict on waits as a draft.
+- A note a person has edited is left alone (`generation <> 'edited'`).
+
+The editors' mail carries the note's link and lists any sentence left out or questioned. The
+note is published before the mail goes out, and a failure in publishing does not hold the mail.
+
+We tried leaving out "partly supported" sentences as well and dropped it the same day. It removed
+three true sentences from one note, because the verdict changed between runs and rested on
+quibbles such as "Amazon Bedrock AgentCore Gateway" being more specific than "AWS's AgentCore
+Gateway".
+
+### Fix: the citation check read too little of the source (`2cfae495`)
+**`app/services/piece_citations.py`**: the check now reads 4,000 characters of the stored source
+(`SOURCE_CHARS`), up from 700. The 700 limit cut a 1,000-character social post short, so the
+Exaforce and BlinkOps launches were judged "partly supported": the supporting line sat after the
+cut.
+
+### Fix: the weekly note was missing from the Analysis row (`2cfae495`)
+**`app/services/market_report_html.py`** (`build_market_report_v2`): a note the pipeline wrote
+(`generation = 'generated'`) no longer takes the front page's lead slot. As the lead it was left
+out of the Analysis row for three days, where readers looked for it. A piece a person wrote still
+leads while it is fresh.
+
+### Cyberfuturists site (its own repository, `/home/orochford/sites/cyberfuturists`)
+- **Guide review form on return visits (`1a4eeec`).** A reminder used to issue a new link and
+  kill the one in the first email; Vinci Logic opened the dead link three times. Earlier links
+  now stay valid (`db/migrations/025_guide_review_old_links.sql`, column `old_token_hashes`). A
+  signed-in vendor with an open invitation gets the review view without a link, so the portal's
+  "Open the guide" button and bookmarks work (`api/guide_reviews.py`, `_invite_for_account`).
+- **RFP contact for invited vendors (`1a4eeec`).** `api/rfp.py` matches a company name on
+  letters and digits alone, so "VinciLogic" finds "Vinci Logic". An account that staff invited
+  for a company may set its contact from that account's own mail domain.
+- **Market map revision 23 (`86dc6cc`).** Reviews from Binalyze, Mindflow, Seculyze, Huntbase
+  and VinciLogic applied, trimmed to the guide's style. VinciLogic's customer list names the
+  eight shown as client logos on its site. LOXAM is removed and seven others wait for evidence.
+  The directory entry and logo were updated in the database (`vendordata`, `vendor_logos`).
+- **Vendor search on `/vendors` (`e17878f`).** The suggestions opened underneath the
+  "Submit your company" and "Vendor sign-in" buttons, which took the clicks. The hero's text
+  column now sits above the button row (`web/src/components/cf/PageHero.tsx`). Square logos no
+  longer spill out of the suggestion tile (`web/src/components/vendors/SearchCard.css`).
+
+### Ops: uncommitted work committed
+Work that was live but had never been committed is now in git. Nothing is pushed.
+
+- Monolith: `8c52b0da` (Cyber Futurists design in the Python renderer, `market_cf.py`),
+  `09eef559` (UI source and built bundles), `e009075d` (docs), `cb8b9724` (the rest of the
+  application code, tests, scripts and prompts, as one commit because many sessions changed the
+  same files), `99b88ba9` (ignore rules).
+- Cyberfuturists: `9969183` (November pricing, migration 024), `bde9152` (investor graph embed
+  page), `a6b0435` (ignore rules).
+- `.gitignore` now covers `xpozkey`, `webninjakey`, `.env.bak*` and backup copies (`*.bak`,
+  `*.bak-*`, `*.bak_*`, `*.reverted_*`, `*.pre_bedrock_*`). These sat untracked in the root,
+  where a `git add -A` would have picked them up.
+
+### Verification
+- Weekly post: `pytest tests/test_market_weekly_post.py`, 42 passed. The note was live on
+  aisocnews.com and securingainews.com, and the piece pages returned 200 (checked 24 Nov).
+- Before the large commits: the new and changed tests ran against an export of only the staged
+  files, 665 passed and 1 skipped. 505 Python files under `app/` imported from that export. One
+  failed, `app/routes/vector_routes_enhanced.py`, because the `cachetools` package is not
+  installed. A scan of the staged files for keys and passwords found none.
+- Vendor search: hit tests in headless Chromium at 1280, 1920 and 390 pixels wide returned the
+  suggestion, and the click opened `/vendors/vinci-logic`. Firefox and Safari were not tested.
+
+### Propagation
+- `market_weekly_post.py` and `piece_citations.py` are byte-identical on bugfixing, ctem and
+  aisecurity. The lead-slot change is in all three copies of `market_report_html.py`. All three
+  services restarted at about 11:40 CET on 24 Nov.
+- ctem and aisecurity are deploy targets: they hold the files as copies and got no commit.
+- The 20 Nov design changes in `market_cf.py` are still on bugfixing only.
+
+### Known gaps
+- `tests/test_market_owned_publisher_precedence.py` imports `test_market_publication_store`,
+  which does not exist in the tree, so it fails to collect.
+- 45 untracked items remain in the monolith root on purpose: customer decks and PDFs, zips, data
+  exports, and the folders `saasmvp-app/` (9 GB, its own repository), `nl-fix/`, `dalet/`,
+  `work/` and `eval/model_comparison/`.
+
 ## 2026-11-21 — Whole server slow for three hours: bugfixing hit its memory cap and thrashed the disk; every site now runs with 4 allocator pools
 
 ### What happened
