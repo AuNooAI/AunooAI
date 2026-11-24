@@ -137,3 +137,16 @@ data/training/
 
 # Opoint API token file (secrets)
 opointkeys
+
+# Key files and backups of the environment file (secrets). Added 24 Nov 2026:
+# these sat untracked in the root, where `git add -A` would have picked them up.
+xpozkey
+webninjakey
+.env.bak*
+
+# Backup copies made before an edit (file.py.bak-reason-date and similar).
+*.bak
+*.bak-*
+*.bak_*
+*.reverted_*
+*.pre_bedrock_*
