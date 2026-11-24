@@ -1395,6 +1395,8 @@ async def compose(conn, market: Dict[str, Any], week_start: date) -> Dict[str, A
         lines.append("")
         lines.append(f"Tracking {registry} vendors based on scale and momentum.")
     return {"content": "\n".join(lines), "bullets": bullets, "summary": summary,
+            "data_lines": [ln for ln in (movers, hiring) if ln],
+            "tracking": (f"Tracking {registry} vendors based on scale and momentum." if registry else None),
             "dropped": dropped, "open_roles": open_roles, "model": model, "span": span,
             "week_start": week_start, "review": review, "grouping": grouping, "selection": selection}
 
@@ -1414,6 +1416,134 @@ def store(conn, market_id: int, post: Dict[str, Any]) -> int:
            "o": post["open_roles"], "model": post["model"]}).scalar()
     conn.commit()
     return row
+
+
+# --- The post as a note on the site ----------------------------------------
+# The same post, published under Analysis on the market's public page. It is
+# stored beside the pieces people write (bw_market_briefings, kind "note") so
+# it gets the same page, feed row and revisions, and it passes the same
+# citation check before it is approved (piece_citations). A model finds a
+# citation its source does not support; code decides what happens: that
+# sentence is left out of the note. A week with no written sentence left is not published, and
+# neither is a note whose citations the model did not check.
+
+def note_text(post: Dict[str, Any], skip: frozenset = frozenset()
+              ) -> Tuple[str, Dict[str, Any], List[str]]:
+    """The note's markdown, its citation index, and the sentences left out
+    because one of their sources is in ``skip``. One paragraph per bullet;
+    each written sentence carries its source ids before its full stop, which
+    is where the citation check and the page look for them. Pure."""
+    index: Dict[str, Any] = {}
+    paras: List[str] = []
+    left_out: List[str] = []
+    for b in post.get("bullets") or []:
+        out = []
+        for u in b.get("units") or []:
+            sentence = (u.get("text") or "").strip()
+            ids = [s["id"] for s in u.get("sources") or [] if s.get("id")]
+            if not sentence or not ids:
+                continue  # a sentence with no source is not published
+            if skip.intersection(ids):
+                left_out.append(sentence)
+                continue
+            for s in u["sources"]:
+                if s.get("id"):
+                    index[s["id"]] = {k: s[k] for k in ("uri", "title", "vendor", "source") if s.get(k)}
+            mark = f" [{', '.join(ids)}]"
+            out.append(sentence[:-1] + mark + sentence[-1] if sentence[-1] in ".!?" else sentence + mark + ".")
+        if out:
+            paras.append(" ".join(out))
+    if not paras:
+        return "", {}, left_out
+    paras += list(post.get("data_lines") or [])
+    if post.get("tracking"):
+        paras.append(post["tracking"])
+    return "\n\n".join(paras), index, left_out
+
+
+def note_url(market: Dict[str, Any], note_id: int) -> str:
+    """The note on the public site when the market has one (config.chart.post_url)."""
+    from app.services import market_briefing as mbr
+    from app.services import market_chart as mc
+    site = str(mc._config(market).get("post_url") or "").rstrip("/")
+    if site:
+        return f"{site}/?view=v2&piece={note_id}"
+    return mbr.briefing_page_url(market["id"], note_id, "note")
+
+
+def publish_note(conn, market: Dict[str, Any], post: Dict[str, Any]) -> Dict[str, Any]:
+    """Store the week's post as a note and approve it when its citations
+    hold. Returns {"status": "published" | "draft" | "skipped", ...} for the
+    editors' mail. A note a person has edited since is left alone."""
+    from app.services import market_briefing as mbr
+    from app.services import piece_citations as pc
+
+    week = post["week_start"]
+    end = week + timedelta(days=6)
+    content, index, _ = note_text(post)
+    if not content:
+        return {"status": "skipped", "reason": "no written sentence this week"}
+    label = f"Note · week of {week.isoformat()}"
+    title = f"{market['name']}: week of {post['span']} {end.year}"
+
+    def _save(body: str, idx: Dict[str, Any]) -> Optional[int]:
+        row_id = conn.execute(text("""
+            INSERT INTO bw_market_briefings
+                (market_id, period_start, period_end, period_label, title, facts,
+                 report_content, article_uris, model_used, generation, lint, kind, author)
+            VALUES (:m, :s, :e, :label, :t, CAST(:f AS JSONB), :c, :uris, :model,
+                    'generated', '[]'::jsonb, 'note', NULL)
+            ON CONFLICT (market_id, period_label) DO UPDATE SET
+                title = EXCLUDED.title, facts = EXCLUDED.facts,
+                report_content = EXCLUDED.report_content,
+                article_uris = EXCLUDED.article_uris, model_used = EXCLUDED.model_used,
+                updated_at = NOW()
+            WHERE bw_market_briefings.generation <> 'edited'
+            RETURNING id
+        """), {"m": market["id"], "s": week, "e": end, "label": label, "t": title,
+               "f": json.dumps({"citation_index": idx}), "c": body,
+               "uris": [v["uri"] for v in idx.values() if v.get("uri")],
+               "model": post.get("model")}).scalar()
+        conn.commit()
+        return int(row_id) if row_id is not None else None
+
+    note_id = _save(content, index)
+    if note_id is None:
+        return {"status": "skipped", "reason": "a person has edited this week's note"}
+    row = mbr.get(conn, market["id"], note_id)
+    findings: List[Dict[str, Any]] = []
+    for _attempt in (1, 2):  # the model sometimes answers for no citation; ask once more
+        findings = pc.check(conn, row)
+        conn.commit()
+        if not any(f.get("severity") == "unchecked" for f in findings):
+            break
+    if any(f.get("severity") == "unchecked" for f in findings):
+        pc.store(conn, market["id"], note_id, findings)
+        return {"status": "draft", "id": note_id,
+                "reason": "the citation check gave no verdict on some sources, so the note waits as a draft"}
+    # Only "no" leaves a sentence out, the rule a person's approval follows.
+    # Leaving out "partly" as well was tried on 24 Nov 2026 and dropped three
+    # true sentences from one note: the verdict changed between runs and
+    # rested on quibbles ("Amazon Bedrock AgentCore Gateway" being more
+    # specific than "AWS's AgentCore Gateway"). The editors' mail lists them.
+    refused = frozenset(f["id"] for f in pc.blocking(findings))
+    left_out: List[str] = []
+    if refused:
+        content, index, left_out = note_text(post, skip=refused)
+        if not content:
+            pc.store(conn, market["id"], note_id, findings)
+            return {"status": "draft", "id": note_id, "left_out": left_out,
+                    "reason": "the citation check passed no written sentence"}
+        _save(content, index)
+        findings = [f for f in findings if f.get("id") in index]
+        for sentence in left_out:
+            logger.info("weekly note: left out, its source does not support it: %.120s", sentence)
+    pc.store(conn, market["id"], note_id, findings)
+    mbr.set_status(conn, market["id"], note_id, "approved")
+    mbr.sync_feed_entry(conn, market, note_id)
+    return {"status": "published", "id": note_id, "url": note_url(market, note_id),
+            "left_out": left_out,
+            "questioned": [f["detail"] for f in findings if f.get("severity") == "partly"]}
 
 
 def _editors() -> List[str]:
@@ -1465,6 +1595,17 @@ def mail(market: Dict[str, Any], post: Dict[str, Any]) -> bool:
                  + "; ".join(f"\"{f['claim_text']}\"" for f in repeats))
     elif review.get("status") == "not reviewed by the model":
         note += " The reviewing model did not answer; only the code checks ran."
+    site = post.get("note") or {}
+    if site.get("status") == "published":
+        note += f" Published on the site under Analysis: {site['url']}"
+        if site.get("left_out"):
+            note += (" Left out of that page, because the cited source does not support it: "
+                     + "; ".join(f"\"{t}\"" for t in site["left_out"]))
+        if site.get("questioned"):
+            note += (" The citation check questioned these and they were published: "
+                     + "; ".join(site["questioned"]))
+    elif site.get("reason"):
+        note += f" Not published on the site: {site['reason']}."
     text_body = (note + "\n\n---\n\n" + post["content"] + "\n\n---\nSources, for checking. Not part of the post.\n\n"
                  + "\n".join(src_lines)
                  + (f"\n\n---\n{drop_note}\n\n" + "\n".join(drop_lines) if drop_lines else ""))
@@ -1488,6 +1629,16 @@ async def send(conn, market: Dict[str, Any], week_start: date) -> bool:
         return False
     post = await compose(conn, market, week_start)
     row = store(conn, market["id"], post)
+    # The note is published before the mail so the mail can carry its link.
+    # A failure here must not hold the post back from the editors.
+    import asyncio
+    try:
+        post["note"] = await asyncio.to_thread(publish_note, conn, market, post)
+        logger.info("market %s: weekly note %s", market["id"], post["note"].get("status"))
+    except Exception:
+        conn.rollback()
+        logger.exception("market %s: weekly note failed", market["id"])
+        post["note"] = {"status": "failed", "reason": "the publishing step failed; see the log"}
     if not mail(market, post):
         return False
     conn.execute(text("UPDATE bw_market_weekly_posts SET sent_at = NOW() WHERE id = :i"),

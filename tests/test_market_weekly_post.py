@@ -537,3 +537,45 @@ def test_the_gate_is_told_what_the_vendor_does():
                    abouts={"Guardrails AI": "Guardrails AI builds validators for LLM output"})
     assert seen[0]["vendor"] == "Guardrails AI" and seen[0]["own_post"] is False
     assert seen[0]["vendor_about"] == "Guardrails AI builds validators for LLM output"
+
+
+# --- The post as a note on the site ----------------------------------------
+
+def _note_post():
+    unit = lambda text_, cid, uri: {"text": text_, "sources": [{"id": cid, "uri": uri, "title": "T " + cid,
+                                                               "vendor": "V"}]}
+    return {"bullets": [{"units": [unit("Strike48 launched an appliance.", "A1", "u1"),
+                                   unit("Exaforce signed KDDI as a partner.", "C2", "u2")]},
+                        {"units": [unit("Qevlar says it won a showcase.", "A3", "u3")]}],
+            "data_lines": ["On the chart, Artemis held #1.", "We count 295 open roles."],
+            "tracking": "Tracking 122 vendors based on scale and momentum."}
+
+
+def test_note_text_puts_each_citation_before_the_full_stop():
+    content, index, left_out = mwp.note_text(_note_post())
+    assert content.split("\n\n") == [
+        "Strike48 launched an appliance [A1]. Exaforce signed KDDI as a partner [C2].",
+        "Qevlar says it won a showcase [A3].",
+        "On the chart, Artemis held #1.", "We count 295 open roles.",
+        "Tracking 122 vendors based on scale and momentum."]
+    assert index["C2"] == {"uri": "u2", "title": "T C2", "vendor": "V"}
+    assert left_out == []
+
+
+def test_note_text_leaves_out_a_sentence_whose_source_was_refused():
+    content, index, left_out = mwp.note_text(_note_post(), skip=frozenset({"A3", "A1"}))
+    assert content.split("\n\n")[0] == "Exaforce signed KDDI as a partner [C2]."
+    assert "Qevlar" not in content and set(index) == {"C2"}
+    assert left_out == ["Strike48 launched an appliance.", "Qevlar says it won a showcase."]
+
+
+def test_note_text_is_empty_when_no_written_sentence_is_left():
+    post = dict(_note_post(), bullets=[])
+    assert mwp.note_text(post) == ("", {}, [])
+
+
+def test_note_citations_are_read_by_the_citation_check():
+    from app.services import piece_citations as pc
+    content, _, _ = mwp.note_text(_note_post())
+    assert sorted(set(pc._MARKER_RE.findall(content))) == ["A1", "A3", "C2"]
+    assert pc.SOURCE_CHARS >= 4000

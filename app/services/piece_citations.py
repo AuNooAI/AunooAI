@@ -30,6 +30,11 @@ CHECK = "citation"
 DEFAULT_MODEL = os.getenv("PIECE_CITATION_MODEL",
                           os.getenv("MARKET_TOPICS_MODEL", "bedrock-kimi-k2-5"))
 MAX_TOKENS = 4000
+# How much of the stored source the model reads. It was 700 until 24 Nov
+# 2026, which cut a 1,000-character social post short: the Exaforce and
+# BlinkOps launches were judged "partly supported" because the line that
+# supports the sentence sat after the cut.
+SOURCE_CHARS = 4000
 _MARKER_RE = re.compile(r"\[([AC]\d+)\]")
 _SENT_RE = re.compile(r"(?<=[.!?])\s+")
 
@@ -91,7 +96,7 @@ def check(conn, row: Dict[str, Any], model: Optional[str] = None) -> List[Dict[s
                            {"u": ref.get("uri")}).mappings().first()
         entries.append({"id": cid, "claims": claims, "uri": ref.get("uri") or "",
                         "title": (art["title"] if art else None) or ref.get("title") or "",
-                        "summary": ((art["summary"] if art else "") or "")[:700]})
+                        "summary": ((art["summary"] if art else "") or "")[:SOURCE_CHARS]})
     if not entries:
         return findings
     model = model or DEFAULT_MODEL

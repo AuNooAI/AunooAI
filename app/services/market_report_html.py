@@ -5749,8 +5749,11 @@ def build_market_report_v2(conn, market: Dict[str, Any], *, days: int = 30,
         except Exception as exc:                                  # noqa: BLE001
             logger.warning("front page previous-period counts failed: %s", exc)
             previous_counts = None
-    lead_piece = pieces[0] if (pieces and section is None and piece_row is None
-                               and _piece_is_fresh(pieces[0])) else None
+    # The weekly note the pipeline publishes (generation 'generated') is listed under Analysis and never
+    # takes the lead slot: as the lead it was left out of the Analysis row for three days, and the reader
+    # looking for it there did not find it (24 Nov 2026). A piece a person wrote still leads while fresh.
+    lead_piece = (next((p for p in pieces if _piece_is_fresh(p) and p.get("generation") != "generated"), None)
+                  if (pieces and section is None and piece_row is None) else None)
     _mcfg = market.get("config") or {}
     if isinstance(_mcfg, str):
         try:
