@@ -37,6 +37,24 @@ ranges contradict each other.
 **`scripts/build_security_budget_data.py`** looks for the sheet whose name starts with
 `AnnualSales-`. It used to ask for `AnnualSales-Jan-2024` by name, which the new file does not have.
 
+### Fix: the page read as machine-written (site commit after `5320903`, subject "copy in Oliver's first person, plainer sentences")
+A reader told Oliver the page read like AI writing. We reviewed it against Wikipedia's "Signs of AI
+writing" and changed four things in `security-budget-calculator.ts`, `SecurityBudgetCalculator.tsx`
+and `security-budget-calculator.astro`:
+
+- The method text speaks as Oliver ("I set these ranges", "my article"). It used to name him in
+  the third person and say "we".
+- "Benchmark ranges" is two short paragraphs (`method.benchmarks.body` is now an array). Our first
+  rewrite the same day was a run of ten short sentences, which is itself on the Wikipedia list.
+- The sentence under the sliders is shorter, and says "both percentages are inside the usual range"
+  when they are.
+- The `Weighted Average` industry is renamed `All industries`, in the content file, the counts
+  script's sector map and the test title. The sector summary separates names with semicolons.
+
+Checked in a browser on the live page: the default, Healthcare and above-range sentences, the sector
+summary, both method paragraphs and the inquiry text render as written, with no console errors. The
+Playwright suite in `marketing/tests` was not run.
+
 ### Verification
 - The sector sums match the sheet's Grand Total row in every revenue band (18,391,147 in all), and
   no NAICS code was left without a sector.

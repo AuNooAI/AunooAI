@@ -4,7 +4,8 @@ _25 November 2026 · cyberfuturists.com, the Security Budget Calculator at /rese
 ## What shipped
 - The two US market views count businesses as of April 2026. They used January 2024 counts.
 - The weighted-average security range now runs from 7% to 11% of the IT budget. It ran to 12%.
-- The "How the numbers are worked out" section gives the new dates and says what we checked.
+- The "How the numbers are worked out" section gives the new dates and says what changed.
+- The page's text is rewritten in Oliver's first person, in shorter and plainer sentences. "Weighted Average" is now called "All industries".
 
 ## Why it matters
 **Business counts.** A vendor sizing a market on the page was reading counts almost three years
@@ -28,7 +29,7 @@ and changed in one place, with the survey figures behind that change.
 ## Demo / walkthrough
 Open cyberfuturists.com/research/security-budget-calculator.
 - "US businesses by revenue" and "US market by sector" tabs: the new counts and totals.
-- "Industry benchmarks" tab: the Weighted Average security bar ends at 11%.
+- "Industry benchmarks" tab: the All industries security bar ends at 11%.
 - "How the numbers are worked out": the Benchmark ranges and US business counts paragraphs.
 
 ## Positioning notes
