@@ -1,9 +1,9 @@
-## 2026-11-25 — Security Budget Calculator: April 2026 business counts, security ceiling lowered to 11%
+## 2026-11-25 — Security Budget Calculator: April 2026 business counts, security ceiling lowered to 11%, industry-typical framing
 
 ### Goal
 Oliver asked for the assumptions behind the Security Budget Calculator on cyberfuturists.com to be
 updated, because they dated from 2024. The work is in the Cyberfuturists site's own repository
-(`/home/orochford/sites/cyberfuturists`), commit `5320903`. Nothing in this repository changed.
+(`/home/orochford/sites/cyberfuturists`), commits `5320903` to `db4bec8`. Nothing in this repository changed.
 
 ### Ops/config: US business counts from the April 2026 NAICS sheet (`5320903`)
 **`marketing/src/content/security-budget-calculator.ts`**: the `sectors` table now holds the NAICS
@@ -53,9 +53,46 @@ and `security-budget-calculator.astro`:
 
 Checked in a browser on the live page: the default, Healthcare and above-range sentences, the sector
 summary, both method paragraphs and the inquiry text render as written, with no console errors. The
-Playwright suite in `marketing/tests` was not run.
+Playwright suite in `marketing/tests` was not run at this point; it ran for `db4bec8` (see Verification).
+
+### Fix: the page describes what an industry typically spends, in the firm's voice (`db4bec8`)
+Later the same day Oliver rejected the first-person rewrite and the framing. Site commit `db4bec8`
+replaces both. It supersedes the "speaks as Oliver" point above.
+
+- **Framing.** The page says what an industry typically spends on security. It used to claim to
+  estimate one prospective customer's budget, which the benchmarks cannot support. The hero reads
+  "See what an industry typically spends on security, and whether your pricing is realistic." The
+  dropdown label is "Industry", and the result sentence starts "Across all industries" or
+  "In <industry>" and says "typically has a security budget of".
+- **Voice.** The method text speaks as the firm ("We set the ranges in 2024") in a research-note
+  register. It no longer says "I" or addresses the reader as "you".
+- **Section names.** "How the numbers are worked out" is "Basis for the data". "Why the market
+  totals are a ceiling" is "Limits of the market totals", with three plain statements.
+- **Research listing card.** The card on /research/ takes its text from the `content_items` row
+  for the tool (`liveTools()` in `research-page.ts`), not from the static file. We set that row's
+  `summary` to "See what an industry typically spends on security, by company size." with an
+  UPDATE and rebuilt the site. The static fallback in `research-page.ts` has the same text.
+
+### Ops/config: market views leave out businesses that rarely have a security budget (`db4bec8`)
+**`marketing/src/content/security-budget-calculator.ts`** keeps the full sheet as `allRevenueBands`
+and `allSectors`, and exports `revenueBands` and `sectors` without the two lowest bands (no revenue
+on record, and under $500k) and without Public Administration (NAICS 92), where 260,057 of 260,580
+records carry no revenue figure. Oliver asked why the page showed businesses that its own caveat
+said had no security budget, so we removed them instead of explaining them.
+
+- Businesses counted: 1,918,134 in 19 sectors, out of 18,391,147 in the sheet.
+- Modelled US security budget: $167B, down from $194B.
+- The 31,896 businesses with $100M or more in revenue are 1.7% of the count and 58% of the budget.
+
+**`SecurityBudgetCalculator.tsx`** takes the top three bands with `rows.slice(-3)` and the sector
+count from `sectors.length`, so neither depends on how many bands are shown.
 
 ### Verification
+- `db4bec8`: the four Playwright tests in `marketing/tests/security-budget-calculator.spec.ts`
+  passed (5.7 s) with the new expectations: "$280k to $770k a year", "1,918,134" and "$167B".
+  `content.rebuild_site()` returned `"state": "ok"`. The live /research/ page shows the new card
+  text and no longer contains "Estimate a prospective customer". No file under `marketing/src`
+  for the calculator still uses the customer-budget wording.
 - The sector sums match the sheet's Grand Total row in every revenue band (18,391,147 in all), and
   no NAICS code was left without a sector.
 - `content.rebuild_site()` returned `"state": "ok"` twice (4.0 s and 3.8 s). `marketing/live` points
