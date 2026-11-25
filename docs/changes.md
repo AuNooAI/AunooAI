@@ -1,3 +1,62 @@
+## 2026-11-25 — Security Budget Calculator: April 2026 business counts, security ceiling lowered to 11%
+
+### Goal
+Oliver asked for the assumptions behind the Security Budget Calculator on cyberfuturists.com to be
+updated, because they dated from 2024. The work is in the Cyberfuturists site's own repository
+(`/home/orochford/sites/cyberfuturists`), commit `5320903`. Nothing in this repository changed.
+
+### Ops/config: US business counts from the April 2026 NAICS sheet (`5320903`)
+**`marketing/src/content/security-budget-calculator.ts`**: the `sectors` table now holds the NAICS
+Association's April 2026 counts of US businesses by annual sales, replacing January 2024. The sheet
+is `US-Business-Profiles-By-Sales-and-Employees.xlsx`, linked from
+naics.com/business-lists/counts-by-company-size, sheet `AnnualSales-April-2026`. We summed its
+6-digit rows to the page's 20 sectors.
+
+- Businesses: 18,391,147, up from 17,980,728.
+- Modelled US security budget at the typical percentages: $194.4B, down from $197.0B. The total
+  fell because the bands above $100M shrank (31,899 businesses, was 33,347 in the old `sectors`
+  table), and those bands carry most of the modelled revenue.
+- Public Administration: 260,057 of 260,580 records have no revenue figure (was 256,642 of 257,180).
+
+The method text on the page gives the new date and figures.
+
+### Ops/config: Weighted Average security range tops out at 11% (`5320903`)
+The `Weighted Average` row in `industries` is now 7 / 9.5 / 11 for security as a share of the IT
+budget. The ceiling was 12. Oliver chose this after seeing the evidence: the IANS and Artico Search
+average was 11.9% in 2024, 10.9% in 2025 and 9.9% in 2026, and Avasant's 2025 benchmarks put it at
+about 7%. The typical value and the other nine industries are unchanged.
+
+The "Benchmark ranges" paragraph on the page now says the ranges were compiled in 2024, checked in
+November 2026, and changed in this one place, and it quotes the IANS and Avasant figures.
+
+We did not update the per-industry ranges. Gartner's IT Key Metrics, Avasant's sector chapters and
+the IANS industry reports are paywalled or behind a form. The free sites that publish per-industry
+ranges contradict each other.
+
+### Ops/config: the counts script accepts the new sheet name (`5320903`)
+**`scripts/build_security_budget_data.py`** looks for the sheet whose name starts with
+`AnnualSales-`. It used to ask for `AnnualSales-Jan-2024` by name, which the new file does not have.
+
+### Verification
+- The sector sums match the sheet's Grand Total row in every revenue band (18,391,147 in all), and
+  no NAICS code was left without a sector.
+- `content.rebuild_site()` returned `"state": "ok"` twice (4.0 s and 3.8 s). `marketing/live` points
+  at the new build.
+- `https://cyberfuturists.com/research/security-budget-calculator/` returned 200 and contains
+  "18,391,147", "April 2026", "260,057", "now 11%, down from 12%" and "7% to 11% range". It no
+  longer contains "17,980,728", "January 2024" or "last updated in 2024".
+- Not checked in a browser: the charts and sliders of the calculator itself.
+
+### Propagation
+Live on cyberfuturists.com. The site is a separate app, so no customer site needs a copy.
+
+Still open:
+- The original Streamlit app (github.com/orochford/calculator) still carries the January 2024 sheet
+  and the 12% ceiling.
+- `build_security_budget_data.py` still writes to `marketing/src/content/tools/`, a folder the
+  20 November rebuild removed, so it fails at the write step. We produced the counts with a scratch
+  script that reuses its sector map. The script should print the `sectors` lines instead.
+
 ## 2026-11-24 — Weekly post published under Analysis; guide review form reachable on return visits; five vendor reviews applied; both repositories committed
 
 ### Goal
