@@ -1,3 +1,64 @@
+## 2026-11-26 — AI SOC RFP framework 0.9.1, RFP Builder copy and calculator header in plain language
+
+### Goal
+A reader told Oliver the Security Budget Calculator header looked machine-written. He then asked for
+the same review of the RFP Builder on cyberfuturists.com and of the AI SOC RFP framework on
+aisocnews.com/framework, using Wikipedia's "Signs of AI writing" page as the checklist. All the code
+is in the site repo `/home/orochford/sites/cyberfuturists` (branch `master`), not in this repo.
+
+### Fix: Security Budget Calculator header (site commit `639b9cf`)
+**`marketing/src/content/security-budget-calculator.ts`** now has the one-line header "See what an
+industry typically spends on security." **`marketing/src/pages/research/security-budget-calculator.astro`**
+builds the card beside it from the page's own tables, so the figures cannot drift from the data:
+9 industries benchmarked, 19 US sectors, 1,918,134 US businesses counted, counts as of April 2026.
+
+### Fix: RFP Builder interface text (site commit `cc4cb0f`)
+The product is called "RFP Builder" again. "RFP Buddy" is the name of the AI assistant only.
+**`scripts/build_rfp.py`** no longer renames the page and now stops the build if the page title
+moves. The Step 1 hint is one sentence that says what C0, X1 to X9, K1 and E1 cover.
+**`rfp/bridge.js`** and **`rfp/editor.js`** carry the rewritten interface text: "test vendor" for
+"pretend vendor", shorter assistant introductions, and a plain statement that RFP Buddy sends the
+RFP and the buyer's documents to an AI model hosted on AWS Bedrock. The home page line in
+**`marketing/src/content/landing.ts`** and the sign-up line in **`marketing/src/content/auth.ts`**
+say what the builder does.
+
+### Fix: AI SOC RFP framework 0.9.1 (site commit `cc4cb0f`)
+**`framework/live.md`** and **`framework/draft.md`** (kept identical) changed in three ways.
+- 17 requirements were reworded: A1.02, A3.04, A5.05, A9.01, A9.07, A12.01, X1.01, X1.04, X1.07,
+  X5.04, X6.06, X8.05, K1.10, E1.02, E1.08, E1.10 and E1.12. The faults were two commands joined
+  with "and", abstract verbs ("place each capability on"), passives with no actor ("what has to be
+  shown") and stacked negatives ("deploy no … without … unless").
+- 14 module notes got an opening sentence that says what the module asks the vendor for.
+- The overview and method prose lost its slogan openers, three filler words and eight of the 24
+  sentences joined with ", so".
+
+X8.05, E1.12 and K1.10 also change what the vendor is asked for, so the version moved from 0.9 to
+0.9.1, the page says "revised 26 November 2026", and the Releases section lists the 17 rows. The
+framework's own release rule puts a change of meaning in a minor release; Oliver chose 0.9.1.
+**`rfp/source/ai-soc-rfp-builder.html`** carries the same 17 rows, version 0.9.1 and a second
+changelog entry in its question bank, and **`rfp/builder.html`** is the rebuilt page.
+
+### Verification
+- Every one of the builder's 216 requirements appears word for word as a row in `framework/live.md`
+  (script over the bank JSON in `rfp/builder.html`; 216 checked, 0 missing).
+- `node --check` passes on the five inline scripts of `rfp/builder.html`.
+- `https://aisocnews.com/framework` serves "Version 0.9.1, public draft for comment · revised 26
+  November 2026" and `https://cyberfuturists.com/api/rfp/builder` serves the bank at 0.9.1.
+- `framework/live.md` and `framework/draft.md` are byte-identical (`cmp`).
+- Not checked: the builder viewed signed in, and the invitation emails in `api/rfp.py`.
+
+### Propagation
+Live on cyberfuturists.com and aisocnews.com/framework (page and PDF). Nothing is pushed.
+`framework/history/` holds a copy of the framework from before each edit and is gitignored.
+An RFP saved on 0.9.0 opens with the builder's existing notice that the question bank has changed.
+
+### Lessons
+- A sentence the user pastes back with "humans don't talk like that" is a request to rewrite it,
+  and when the first rewrite is also rejected the original may be the thing they disliked. Ask
+  nothing; show the next version.
+- Replacing one repeated opener with another repeated opener is still a pattern. Six of the new
+  module notes open with "asks"; this was left on purpose because each note is read alone.
+
 ## 2026-11-25 — Security Budget Calculator: April 2026 business counts, security ceiling lowered to 11%, industry-typical framing
 
 ### Goal
