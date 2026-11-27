@@ -266,7 +266,14 @@ def _jobs_vendor(conn, market_id: int):
           JOIN bw_market_brands mb ON mb.brand_id = s.brand_id
                AND mb.market_id = :m AND mb.role <> 'excluded'
          WHERE s.snapshot_type = 'job_posting'
-         ORDER BY s.brand_id LIMIT 1
+           -- A title the vendor lists once. A repeated title is folded into
+           -- one row by drop_cross_source_duplicates, under another id.
+           AND NOT EXISTS (SELECT 1 FROM bw_vendor_snapshots o
+                            WHERE o.brand_id = s.brand_id
+                              AND o.snapshot_type = 'job_posting'
+                              AND o.id <> s.id
+                              AND LOWER(o.data->>'title') = LOWER(s.data->>'title'))
+         ORDER BY COALESCE(s.last_seen_at, s.observed_at) DESC, s.id LIMIT 1
     """), {'m': market_id}).mappings().first()
     if row is None:
         pytest.skip('no job listings in this market')

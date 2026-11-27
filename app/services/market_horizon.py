@@ -416,6 +416,15 @@ def _engineering_share(conn, market_id: int) -> Dict[int, Optional[float]]:
 _ROUND_WORDS = re.compile(
     r"\b(pre[- ]seed|seed|series\s+[a-h]|raises?|raised|closes?|secures?|funding round"
     r"|strategic (?:investments?|round|funding))\b", re.IGNORECASE)
+# A headline about a company in trouble often recalls its last round: "Heidi
+# cuts jobs weeks after raising $475 million" named the vendor, a round word
+# and an amount, and the map marked Heidi as funded on the day it cut 18% of
+# its staff (Nov 2026). A title with one of these words is not a round, and
+# neither is a roundup that lists several companies.
+_NOT_A_ROUND = re.compile(
+    r"\b(cuts?|cutting|slash(?:es|ed|ing)?|lay(?:s|ing)?[- ]?offs?|laid off|job losses"
+    r"|redundanc(?:y|ies)|restructur\w+|woes|round-?up|exits?|quits?|departs?"
+    r"|steps? down|weeks after|months after)\b", re.IGNORECASE)
 _ROUND_NAME = re.compile(
     r"\b(pre[- ]seed|seed|series\s+[a-h]|strategic(?= (?:investments?|round|funding)))\b",
     re.IGNORECASE)
@@ -500,6 +509,8 @@ def _funding_rounds(conn, market_id: int, days: int) -> Dict[int, Dict[str, Any]
                 continue
             title = item.get("title") or ""
             if stem and stem not in re.sub(r"[^a-z0-9]", "", title.lower()):
+                continue
+            if _NOT_A_ROUND.search(title):
                 continue
             if _ROUND_WORDS.search(title) and (_ROUND_NAME.search(title)
                                                or re.search(r"[$€£]\s?\d", title)):

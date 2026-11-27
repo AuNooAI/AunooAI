@@ -1,3 +1,114 @@
+## 2026-11-27 — Jabra: Ambient AI market cleaned and missing market fixes ported; job repeats and funding headlines fixed on the three market sites; Stefan documents fact-checked
+
+### Goal
+Oliver asked for a data-quality check of the "Ambient AI in Healthcare" market built on the Jabra
+site on 23 Nov. It was flooded: 2,790 articles, 89% of them Microsoft 365 Roadmap items. The cause
+was that Jabra never received the market fixes made on bugfixing between 13 and 23 Nov. The work
+ran over 26 and 27 Nov and then moved to the three research documents for Stefan Heise at Jabra.
+
+Jabra (`/home/orochford/tenants/jabra.aunoo.ai`) is a separate branch: git HEAD from 26 Aug with
+about 1,700 uncommitted files, database at `mm_035`. Fixes were ported as hunks, not copied as files.
+
+### Fix (Jabra only): the admission check now runs when a market is scanned
+`app/services/market_admission.py` reached Jabra on 18 Nov without its wiring. 15 of 17 hunks of
+bugfixing's **`app/services/market_corpus.py`** were ported, so `scan`, `attribute_vendors` and
+`attribute_owned_pages` ask the one question before writing a row. **`app/services/market_scope.py`**
+and **`app/services/announcement_identity.py`** were copied in, and `market_assessment.py` reads
+through `market_scope.shown_sql()`. The map (`market_horizon.py`, `market_chart.py`,
+`market_report_html.py` and four UI files) now uses the plain open-role count and folds repeated
+announcements, as on bugfixing since 23 Nov.
+
+### Fix (Jabra only): whole-company vendors stay out of a market they are in for one product
+**`app/services/entity_events.py`** gained `_belongs_in_market`. A market can list vendors in
+`bw_markets.config.collection.company_wide_brand_ids`. An event about one of them is projected into
+that market only when an article behind it is held there and was not reviewed as noise. Market 2
+lists Jabra, Doctolib, Epic, MEDITECH, Microsoft and Oracle Health (`[2,15,16,18,19,21]`). Before
+this, "Microsoft: 17 open Research roles" and Jabra's retail headset launch appeared on the
+healthcare market, and a hand rejection was overwritten the next time the event was projected.
+
+### Fix (bugfixing, ctem, aisecurity, Jabra): one title on a vendor's own job board is one role
+**`app/services/market_lists.py`**, `drop_cross_source_duplicates`. A vendor's own board was left
+alone on the assumption that it lists each opening once. Tandem Health listed "Senior Account
+Executive - DACH" five times, once per city. Same-title rows from the vendor's board now fold into
+the live listing, which carries `listings` and `locations`. Measured before and after:
+
+| Site and market | Open roles before | After |
+|---|---|---|
+| bugfixing, AI SOC (2) | 298 | 292 |
+| bugfixing, 1312 | 127 | 112 |
+| bugfixing, 1830 | 210 | 202 |
+| ctem, Europe (1) | 224 | 209 |
+| ctem, global (2) | 799 | 772 |
+| aisecurity (1) | 77 | 77 |
+| Jabra, Ambient AI (2): Tandem | 76 | 69 |
+
+**`tests/test_market_lists.py`**: `_jobs_vendor` picked an arbitrary listing. It now picks the most
+recently seen listing whose title is not repeated, because a repeated title is folded under another id.
+
+### Fix (same four sites): a staff-cut headline is not a funding round
+**`app/services/market_horizon.py`**, `_funding_rounds`. The Crunchbase news reading accepted any
+title naming the vendor with a round word and an amount. "Heidi cuts jobs weeks after raising $475
+million" marked Heidi as recently funded on the day it cut 18% of its staff. `_NOT_A_ROUND` now
+skips titles with cut, layoff, restructuring, exit or roundup words. No funded marker changed on
+bugfixing, ctem or aisecurity.
+
+### Data changes on Jabra (database `jabra`)
+- **Market 2**: the admission backfill moved 2,587 of 2,666 articles to `bw_market_refusals`,
+  including all 2,493 roadmap items. By hand on 27 Nov: 44 market events withdrawn, 55 article
+  reviews set with `review_model='manual'`, two Heidi events recorded through `entity_events.record`
+  (15955 staff cut, 15956 co-founders), Microsoft and Oracle `domain` identifiers retired,
+  `name_context` set for brands 9 to 25, Commure's job board corrected to `ashby:commure`.
+- **Market 1**: 980 off-subject articles moved to refusals by a hand rule (admission answer under
+  0.15, and not a review, social post or vendor's own post), and 8 Logitech gaming events withdrawn.
+  `inclusion_criteria` now names customer reviews and user posts.
+- **Controls**: Jabra's whole-company inputs carry weight 0 in market 2; Heidi's note states the
+  staff cut.
+
+Current counts: market 1 has 1,170 articles and 40 active events; market 2 has 227 articles, none
+unreviewed, and 60 active events (312 rejected). Maps 49 and 50 are stored.
+
+### Stefan documents (not code)
+`data/jabra_pov/stefan/build_competitor_analysis.py` and `build_country_assessments.py` on Jabra
+build three Word documents. Every source was re-opened on 27 Nov: about 160 claims matched and 27
+were corrected. Section 6 of the competitor analysis gained an assumption-based size on two
+methods (per doctor, per consulting room), a rating of how far each part can be relied on, and
+evidence on what clinicians record on. None of the three has been sent to Jabra.
+
+### Verification
+- bugfixing: `py_compile` on both files; `pytest tests/test_market_lists.py
+  tests/test_market_horizon_stages.py`: 42 passed.
+- The `_belongs_in_market` rule was compared with the hand decisions on 309 market-2 events: it
+  agreed on all but two Jabra posts, which were then set to noise. It changes nothing in market 1.
+- Heidi's original Crunchbase headlines were restored and the map recomputed: the funded marker
+  stays on the September round.
+- The room-count inputs were read in the DREES and Italian ministry documents directly.
+- Not done: nobody has opened the Jabra map page in a browser.
+
+### Propagation
+- **bugfixing, ctem, aisecurity**: `market_lists.py` and `market_horizon.py` patched and
+  uncommitted, like the 23 Nov fixes. ctem and aisecurity restarted at 16:19 and 16:20. bugfixing
+  would not go quiet; another session restarted it at 16:47:41 during an ingest run, so the fixes
+  are live there too. `tests/test_market_lists.py` is changed on bugfixing only.
+- **Jabra**: everything above lives only in that working tree and database. It is never committed.
+  A site cloned from canonical gets none of the Jabra-only changes. Originals are in
+  `/root/jabra_level_bak_20261126/` and `/root/jabra_dq_bak_20261127/` (including
+  `monolith/` for the three market sites and `stefan_before_review/`).
+- **Not ported to Jabra**: migrations after `mm_035`, the 23 Nov post-review corrections, the
+  timeline reader.
+- LinkedIn post collection on Jabra has failed since 26 Nov 20:15 ("Customer is not active"); the
+  Bright Data account is expected back on Monday 30 Nov.
+
+### Lessons
+- ALWAYS diff a site's `market_*.py` against bugfixing before building or assessing a market on it.
+  A vendor audit that checks inputs only did not catch a market that was 89% off-subject.
+- NEVER apply the admission backfill wholesale to a market that holds customer reviews and social
+  posts. On Jabra's market 1 it would have refused 1,755 articles, including Amazon reviews of
+  Jabra headsets.
+- A hand rejection of a market event does not hold: `project_to_markets` copies the shared
+  event's status back. Reject the shared event, or give the market a rule.
+- Check what data exists before proposing a calculation, and read a source yourself before it
+  carries a number in a customer document.
+
 ## 2026-11-27 — RFP Builder question bank brought in line with the AI SOC RFP framework page
 
 ### Goal

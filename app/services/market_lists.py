@@ -310,7 +310,7 @@ def drop_cross_source_duplicates(rows: List[Dict[str, Any]]
     Manager" was a New York and a Princeton listing, where Noom's own board has
     one job naming both cities. So a LinkedIn listing whose title the vendor
     already has on LinkedIn is dropped too. A company's own board is left
-    alone, because it lists each opening separately.
+    alone on that point, but see below: it repeats a title per city as well.
 
     Shared with ``market_analysis.hiring`` so the count on a card and the count
     in its drill-down cannot drift apart — they did, by exactly these 39.
@@ -337,6 +337,14 @@ def drop_cross_source_duplicates(rows: List[Dict[str, Any]]
 
     keep: set = set()
     seen_linkedin: set = set()
+    # A company's own board repeats a role too: Tandem Health listed "Senior
+    # Account Executive - DACH" five times, once per German city, and "Project
+    # Delivery Lead" three times, which made 76 listings out of about 67
+    # roles (Nov 2026). One title on one vendor's board is one role. The live
+    # listing is kept and carries every city and how many listings it stands
+    # for, so the count drops and nothing about where the role is gets lost.
+    board_first: Dict[Any, int] = {}
+    folded: Dict[int, List[Dict[str, Any]]] = {}
     for i in by_priority:
         row = rows[i]
         title_key = _normalize_title(row.get("title"))
@@ -347,7 +355,22 @@ def drop_cross_source_duplicates(rows: List[Dict[str, Any]]
             if key in seen_linkedin:
                 continue
             seen_linkedin.add(key)
+        elif title_key:
+            key = (row.get("brand_id"), title_key)
+            if key in board_first:
+                folded.setdefault(board_first[key], []).append(row)
+                continue
+            board_first[key] = i
         keep.add(i)
+    for i, repeats in folded.items():
+        places: List[str] = []
+        for r in [rows[i]] + repeats:
+            place = (r.get("location") or "").strip()
+            if place and place not in places:
+                places.append(place)
+        rows[i] = dict(rows[i], listings=1 + len(repeats), locations=places)
+        if places:
+            rows[i]["location"] = ", ".join(places)
     return [row for i, row in enumerate(rows) if i in keep]
 
 
