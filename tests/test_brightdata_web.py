@@ -67,7 +67,7 @@ def test_search_returns_the_google_shape(env):
 
 
 def test_server_url_names_only_the_two_tools(env):
-    assert bw._server_url().endswith("&tools=search_engine,scrape_as_markdown")
+    assert bw._server_url().endswith("&tools=search_engine,web_fetch")
     assert "groups=" not in bw._server_url()
 
 
@@ -113,7 +113,7 @@ def test_the_token_never_leaves_the_module(env, caplog):
     caplog.set_level(logging.DEBUG)
     leak = RuntimeError(f"connect failed for https://mcp.brightdata.com/mcp?token={TOKEN}&tools=x")
     out = asyncio.run(bw.web_search("alpha", transport=_transport({"search_engine": leak})))
-    page = asyncio.run(bw.fetch_page("https://example.com/a", transport=_transport({"scrape_as_markdown": leak})))
+    page = asyncio.run(bw.fetch_page("https://example.com/a", transport=_transport({"web_fetch": leak})))
     blob = json.dumps(out) + json.dumps(page) + caplog.text
     assert TOKEN not in blob
     assert "token=<token>" in blob
@@ -125,7 +125,7 @@ def test_the_token_never_leaves_the_module(env, caplog):
 def test_page_is_cleaned_cut_and_fetched_once_per_run(env):
     seen = []
     html = "<script>alert(1)</script>Intro ![logo](x.png) " + "word " * 5000
-    t = _transport({"scrape_as_markdown": html}, seen)
+    t = _transport({"web_fetch": html}, seen)
     with bw.use_budget(bw.new_run_budget(10)):
         a = asyncio.run(bw.fetch_page("https://example.com/a", max_chars=100, transport=t))
         b = asyncio.run(bw.fetch_page("https://example.com/a", max_chars=100, transport=t))

@@ -1,3 +1,124 @@
+## 2026-11-27 — Wiley Q4: final executive brief, five chapters checked against primary sources, 243-page package assembled; Bright Data page-fetch name fixed on bugfixing
+
+### Goal
+Oliver asked for the Wiley Q4 executive brief to be finished and for the generator to be made ready
+for the pilots in his acceptance criteria. During the evening a Codex audit of an assembled package
+found an already-signed law printed as a forecast, stale Q3 tallies in the chapters and an
+unsupported line about Wiley's licensing. The work below answers that audit and ends with one PDF.
+
+All generator code is in `/home/orochford/tenants/wileytest.aunoo.ai/work/q4_gen/`. That folder is
+untracked in the wileytest tree, which is production and is never committed (see Propagation).
+Model spend for this part of the session was $7.22, taking the Q4 total to $62.34 against an
+approved limit of $62.80 (`out/spend.jsonl`).
+
+### Feature: the brief exports as final, with primary sources and Oliver's decisions
+Run folder `out/brief_rebuild_20261127b/`, built on a copy of the run Codex signed off at 16:40
+(`/home/orochford/wiley-q4-rewrite/q4-package-signoff-eiwlp1by/`, left untouched).
+**`brief.py`** gained:
+- three more dated primary sources in `out/brief_inputs_frozen_20261127/background/sources.json`:
+  Wiley's page of 28 Oct 2026 on eleven medical societies in OpenEvidence (`b7`), Public Law 119-103
+  section 157 (`b8`), and Wiley's slide lines on model training and subscription feeds (`b9`, used
+  for chapters only so the signed-off brief was not reopened);
+- a comparison step that asks the model only about developments it has not asked about before
+  (`deals_meta.json` keeps what was covered). Adding one source cost $0.04 instead of about $0.28;
+- `brief.py dealstatus`: each comparison row says whether the arrangement is reported as launched or
+  only announced. The model copies the words; `status_of()` decides, and any wording about the
+  future makes it "announced";
+- page one is shown last quarter's expectations (`p1_last_quarter`) and must open with what changed.
+  It may no longer rank levers ("mainly") or say what a tool's operator does with its position;
+- `status()` now judges each sentence once for a given evidence. Before, a recheck of a page could
+  raise a new objection to a sentence nobody had changed, so the editor's work never ended;
+- `for_print()`: the client's copy no longer says how a source page was obtained ("could not be
+  downloaded", "relayed"). The record stays in the evidence and in `citation_map.json`. Oliver's
+  instruction: the report does not narrate what happened internally.
+The OMB story was written again from the law: it now reports that the rule is blocked through
+11 Dec 2026 and forecasts what follows. Oliver's wording "most prices were not disclosed" is
+recorded in `decisions.json`.
+
+### Feature: client settings and a free export checker
+**`client_default.json`** holds the client's name, question, topics, gaps, peer publishers and AI
+companies, which were written into `brief.py`, `render_brief.py` and `run_brief.py` before.
+**`check_export.py`** runs at the end of `run_brief.py` and stops the run on a failure. It checks
+sections, every printed source number, every quoted passage against the stored source text, slides
+against web page, page layout (each slide compared with its PDF page), and that `brief.json` is what
+the inputs produce. It writes `citation_map.json`.
+
+### Feature: chapters checked against primary sources, with nothing deleted
+- **`chapter_sources.py <n>`** gives the chapter check the primary sources as extra evidence,
+  corrects what they contradict and lists the rest in `out/t<n>/sources_round_for_editor.json`.
+  `--full` checks every item of a chapter that never had the reasoning check; `--no-repair` keeps
+  the check as a list only. Used on all five chapters.
+- **`chapter_edit.py <n>`** applies an editor's wording from `out/t<n>/editor_decisions.json`. An
+  edit is taken only if no code check newly fails. A sentence may cite a primary source, which the
+  step adds to the chapter's source list as the next number.
+- **`chapter_lookback.py <n>`** relabels the look back at Q3 with the brief's rule (Q3's own time
+  frame; the thing itself, an early signal, or unrelated) and recounts the footer from the rows.
+  **`render_one.py`** prints the new "early signal" label and count.
+- **`prune.py`**: `EXTRA_REJECT` hook, so a correction cannot put a primary source's words under a
+  news article's citation number.
+- **`sources.py`**: a step that finds the primary source behind a development by itself. Written,
+  first call made, not tested: every web search failed (see the Bright Data fix).
+
+### Feature: one package PDF
+`/home/orochford/wiley-q4-rewrite/package_20261127/build_package.sh` builds
+`Wiley_Horizons_Q4_2026_package.pdf`: the Q3-style opening slides once (each chapter render already
+carries them), a contents page, a five-topic coverage page (`front.py`), the final brief and the five
+chapters from their ninth page. Emailed to Oliver through Resend at his request.
+
+### Fix (bugfixing): Bright Data's page fetch is now called `web_fetch`
+**`app/services/brightdata_web.py`**, `ALLOWED_TOOLS` and `fetch_page`. Bright Data's server lists
+`search_engine` and `web_fetch`; the code still asked for `scrape_as_markdown`, so every page fetch
+failed with "Unknown tool", including the source checker's page check. **`tests/test_brightdata_web.py`**
+updated to the new name.
+
+### Incident: three summary cards deleted from a chapter, then restored
+The first run of `chapter_sources.py` on US Federal R&D ended with the old rule "delete what still
+fails". It dropped three of five cards, which left the chapter below its minimum and unrenderable.
+The cards were restored from `out/t6/before_sources_round/`, and the step was changed to keep
+corrections and list the rest for an editor. Nothing was lost.
+
+### Incident: a correction call lost, and cost estimates that were too low
+One correction call for Patent Cliffs asked for 38 sentences in one reply. The reply was cut off,
+nothing was saved, and $0.37 was spent. The chapter also reached its $10 per-topic cap. It was closed
+with `--no-repair`, and the 38 sentences were then decided by hand. The estimate of "about $1 a
+chapter" for the full check was low: Open Science cost $1.56 and Patent Cliffs $1.80 before the
+corrections.
+
+### Verification
+- `run_brief.py` on the run folder with the spend limit set to the amount already spent: all six
+  export checks PASS, `"exported_as": "final"`, no open flag. So a rerun makes no paid call.
+- `test_checks.py`: 73 of 73. `test_recover.py`: PASSED. All eleven generator scripts compile.
+- `check_export.py` was tested with planted faults and failed each: a slide with tripled text
+  (2,231 of 4,105 letters missing from the page), a quotation with one word changed, a missing link,
+  a swapped source number. Text that only partly overlaps the footer was not tested.
+- Disputed chapter sentences: 60 decided in `editor_decisions.json` (50 reworded, 10 kept), by
+  Claude on Oliver's instruction. The reworded sentences were not put through the paid check again.
+- Package: 243 pages, 6.1 MB; each contents entry lands on the first page of its part; a search of
+  the PDF for "could not be downloaded", "relayed by a fetch", "not for delivery" finds nothing.
+- Relayed sources read a second time by a fetch tool: Wiley's 10-K (2 passages), Wiley's Q1 FY2027
+  presentation (6) and Public Law 119-103 (4) match word for word. wiley.com answered 403, so the
+  societies sentence rests on the excerpt saved from a browser
+  (`package_20261127/sources_confirmed_20261127.txt`).
+- `pytest tests/test_brightdata_web.py`: 21 passed. Not tested against Bright Data itself, which is
+  off until Monday 30 Nov on Oliver's instruction.
+
+### Propagation
+- The generator (`work/q4_gen/`, 23 scripts) is untracked and lives only in the wileytest checkout.
+  It will not reach other sites, and a site cloned from canonical will not have it. A manual copy
+  needs the whole folder plus `out/brief_inputs_frozen_20261127/`. This entry and the notes in
+  `/home/orochford/wiley-q4-rewrite/` are the durable record.
+- The Bright Data fix is on bugfixing only, uncommitted, and the service has not been restarted.
+  wiley, wileytest, wbm, jabra, ctem and aisecurity still ask for the old name.
+- Nothing has been sent to Wiley.
+
+### Lessons
+- NEVER let a chapter step delete what the check still disputes. Keep the correction, list the rest.
+- ALWAYS batch correction calls. 38 sentences in one reply is cut off.
+- The chapter check judges a summary card only against that card's sources. It called the ETHIC Act
+  "not in the evidence" although another development of the same chapter reports it. Read the whole
+  chapter before removing a fact on its say-so.
+- Price a chapter check by its article count. The 240-article chapters cost about twice the others.
+
 ## 2026-11-27 — Jabra: Ambient AI market cleaned and missing market fixes ported; job repeats and funding headlines fixed on the three market sites; Stefan documents fact-checked
 
 ### Goal
@@ -220,6 +341,157 @@ An RFP saved on 0.9.0 opens with the builder's existing notice that the question
   nothing; show the next version.
 - Replacing one repeated opener with another repeated opener is still a pattern. Six of the new
   module notes open with "asks"; this was left on purpose because each note is read alone.
+
+## 2026-11-26 — aisocnews.com: three vendor submissions added, news tips get an Accept button, vendors are added only when they ask
+
+### Goal
+Oliver asked for the open vendor submissions on aisocnews.com (market 2 on bugfixing) to be handled,
+then the news submissions, then asked for an Accept button on news tips. Nothing here is committed
+yet; the code changes are in the bugfixing working tree.
+
+### Ops/config: Shelmia, LuceraAI and eSentire added to market 2
+Three "Missing vendor" form requests were open out of 22. All three are now added with
+`scripts/market_add_vendor.py add <spec> --apply`; the spec files are
+`/var/tmp/vendor_spec_shelmia.json`, `vendor_spec_luceraai.json` and `vendor_spec_esentire.json`.
+
+| Vendor | Brand | Request | Map placement (row 192) | Notes |
+|---|---|---|---|---|
+| Shelmia | 104471 | 70 | Emerging · holding | LinkedIn reports 1 employee. HQ recorded as United States (the site says Delaware; the team is in Montevideo). The guessed Crunchbase slug `shelmia` failed its read. |
+| LuceraAI | 104472 | 71 | Building · holding | A trading name of Cyber Vigilance Ltd, a UK managed security provider. Uses the parent's LinkedIn and Crunchbase pages, as HawkEye does, with a public analyst note saying the 19 staff are Cyber Vigilance's. |
+| eSentire | 104474 | 36 | Executing · holding | 546 staff on LinkedIn, $325M disclosed (the 2022 round). Segment set to `ai_mdr`. |
+
+After each add we queued three more reads by hand in `bw_collection_runs` (`linkedin_jobs`,
+`vendor_web_discovery`, `vendor_web`) and recomputed the map with `/var/tmp/m2_map_recompute.py`.
+All reads for the three vendors and one extra Artemis site read cost $0.03 in total (sum of
+`cost_amount`).
+
+eSentire was first left out. The checklist said managed detection providers stay out, and that was
+out of date: the market has had an AI MDR segment since 22 Oct. Oliver pointed this out. The add
+script has no segment field, so the segment was set with one `INSERT ... ON CONFLICT` on
+`bw_market_vendor_controls` (row 1705).
+
+The keyword re-sync during the Shelmia add also removed one older keyword from news group 16
+("1 added, 1 removed, 139 kept"). Every vendor in market 2 still has a search term afterwards, so
+the removed keyword belonged to a vendor no longer in the market. We did not identify which.
+
+### Ops/config: submitter notices sent through Resend, not the Gmail connector
+Each submitter got a notice once the vendor showed on the live page. They went through Resend from
+`oliver.rochford@aunoo.ai` with a copy to Oliver (`/var/tmp/send_vendor_notices_20261126.py`,
+`/var/tmp/send_vendor_notice_esentire_20261126.py`; Resend returned 200 for all three). The Gmail
+connector was not usable: reading a draft back showed it had rewritten even the bare text
+"aisocnews.com" into a `google.com/url` redirect.
+
+The Shelmia and LuceraAI notices went out before Oliver reviewed the wording. Both explain what we
+collect and how the LinkedIn read works, which a vendor does not need. The eSentire notice was
+rewritten twice and sent as four sentences in his style.
+
+### Docs: `docs/MARKET_ADD_VENDOR_CHECKLIST.md`
+Two rules changed in the "Decide whether it belongs" step:
+
+- A managed detection provider goes in when AI does the investigation work of the service
+  (TENEX.AI, eSentire). The checklist says to set `segment = 'ai_mdr'` on the control row after the
+  add, because the script does not.
+- A vendor is added only when it asked, through the form or by writing to Oliver, or when Oliver
+  names it. A `top_voices` row (a company the site found posting about the market) is not a
+  request. Oliver, on a recommendation to add BluSapphire and Binary Defense: "no, we want them to
+  come to us so we can talk to them".
+
+We checked the 11 most plausible `top_voices` suggestions against their own websites and added
+none. Spharaka was already tracked as brand 165.
+
+### Feature: News tips tab with Accept and Decline
+Before this, a news tip from the public form was stored and mailed to the editors, and no code took
+an accepted link into the article store. The one tip that became an article (31 Aug) was inserted
+by hand. `status` was also set by hand: six tips whose story was already on the page sat at "new"
+for up to seven weeks.
+
+**`app/services/market_tips.py`** (new). `accept()` fetches the link with
+`vendor_web_collector.fetch_page`, stores it with `market_collect.land_article` and
+`keep_full_text`, credits it to the vendor when the page is on a tracked vendor's own domain (the
+same three writes as `market_corpus.attribute_owned_pages`), and enters it in `bw_market_articles`
+with `origin = 'tip'`, `method = 'manual'` and the editor's decision under
+`review_check.relevance` (engine `operator`). A refusal the market question gave the article
+earlier is deleted. `read_and_record()` then has the article read and writes the result on the tip.
+`close_covered()` marks an open tip accepted when the market already holds its exact link, and
+runs whenever the list is loaded. `decline()` closes a tip and changes nothing else. A page that
+cannot be read leaves the tip open and returns the reason.
+
+**`app/services/market_review.py`**: the body of `rebuild_events` moved into
+`read_article_now(market_id, uri)`, which runs the post review and the event extractors for one
+article and returns what happened. `rebuild_events` now calls it and writes the result on the
+review task, as before. The tip path calls the same function.
+
+**`app/routes/market_monitor_routes.py`**: `GET /markets/{id}/news-tips`,
+`POST /markets/{id}/news-tips/{tip}/accept` and `.../decline`, all behind `verify_session_api`.
+Accept answers once the article is stored; the read (model calls) runs as a background task.
+
+**`alembic/versions/mm_048_news_tip_outcome.py`** adds `article_uri`, `handled_at`, `handled_by`
+and `outcome` (JSONB) to `market_news_tips`. It revises `mm_047`. Applied on bugfixing (DB `test`).
+
+**UI**: `ui/src/components/newsfeed/MarketNewsTipsView.tsx` (new), three functions in
+`ui/src/services/marketMonitorApi.ts`, and a "News tips" tab in `MarketMonitorTab.tsx` next to
+Held posts. Open tips show Accept and Decline. Tips handled in the last 30 days show how each was
+read and how many developments it produced.
+
+### Fix: two faults found by the first live Accept
+- **Tracking parameters.** Tip 11 was a LinkedIn short link, and the stored address kept LinkedIn's
+  share parameters, including `rcm`, which identifies the member who copied the link.
+  `market_tips._clean` now drops `utm_*` and a short list of tracking keys. We renamed the stored
+  link in the five tables that held it (`articles`, `raw_articles`, `bw_market_articles`,
+  `bw_entity_content_links`, `market_news_tips`) in one transaction.
+- **"Handled by".** `verify_session_api` returns the user's record, and `_who` wrote its whole
+  text into `handled_by`. It now takes the username. Tip 11's rows were corrected by hand.
+
+### Ops: the eight open news tips
+Six were already covered by our own collection and are marked accepted (tips 9, 10, 12, 13, 14,
+43). Two were not on the site and went through the new Accept: tip 44 (an Artemis case study of an
+unnamed manufacturer, tested by calling `accept()` from `/var/tmp/tip_accept_test.py`) and tip 11
+(an award post about Artemis, through the live route). The 24 tips held by the bot check are all
+junk: random-letter domains and notes.
+
+### Verification
+- `python -m py_compile` on the three Python files and the migration: clean.
+- `pytest tests/test_market_review_fixes.py`: 7 passed, after the `rebuild_events` split.
+- `npm run typecheck` in `ui/`: "149 errors, all 149 known", so no new type errors.
+- `alembic current`: `mm_048 (head)`.
+- Tip 44: stored, credited to Artemis (brand 147), read as `signal` / `customer` with the headline
+  "Global manufacturer cuts investigation time 32x with Artemis Security". No development was
+  recorded, because `owned_post.py:423` skips a customer story that names no customer.
+- Tip 11, live route with a signed session cookie on `127.0.0.1:10004`: stored, linked to Artemis
+  as `earned_news` / `about`, read as `signal` / `award`. No development, because `award` is in
+  `NOT_EVENTS` (`owned_post.py:332`).
+- A second Accept on tip 44 returned 400 "this tip was already accepted". The list without a
+  cookie returned 401.
+- After the 16:36 restart the live list shows both tips accepted, tip 11 with its cleaned link and
+  `handled_by = admin`. Open tips: 0 (14 accepted, 1 declined, 24 held).
+- All three new vendors were found on the live aisocnews.com page with the placements above.
+- Not verified: an Accept from a browser click, a tip whose page cannot be fetched, and the
+  tracking-parameter fix on a fresh tip (it was checked on `_clean` directly, not through a fetch).
+
+### Propagation
+- **bugfixing only.** The service was restarted at 15:22 (feature) and 16:36 (the two fixes), both
+  times with `/var/tmp/bugfixing_boundary_restart.sh`. The UI was rebuilt in the live tree with
+  `./ui/deploy-react-ui.sh`, run as root because `static/trend-convergence` is root-owned; a first
+  run as `orochford` failed before deleting anything.
+- **Not on aisecurity or ctem.** Their `market_news_tips` tables have no `mm_048` columns, and
+  both sit on `mm_046` revising `mm_044`, so `mm_048` would have to be applied there by name on
+  its own branch. ctem shares bugfixing's UI bundle: if this build is copied to ctem without the
+  routes and the migration, its News tips tab will show a load error.
+- **Uncommitted.** Tracked changes: `app/routes/market_monitor_routes.py`,
+  `app/services/market_review.py`, `docs/MARKET_ADD_VENDOR_CHECKLIST.md`, the two UI files, and the
+  rebuilt bundle (`static/trend-convergence`, `templates/explore_react.html`). New files that need
+  an explicit `git add`: `app/services/market_tips.py`,
+  `alembic/versions/mm_048_news_tip_outcome.py`,
+  `ui/src/components/newsfeed/MarketNewsTipsView.tsx`.
+
+### Lessons
+- ALWAYS load the `my-writing-style` skill before drafting anything Oliver sends as himself. Two
+  notices went out without it and a third draft was rejected twice.
+- NEVER put a link, or a bare domain, in a Gmail-connector draft. Read the draft back in RAW form
+  if in doubt; send through Resend.
+- NEVER add a vendor nobody asked for. Check `market_vendor_requests.source` first.
+- `market_add_vendor.py add --apply` takes about three minutes per vendor, because the keyword
+  re-sync scans stored articles for every vendor's terms. Run it in the background.
 
 ## 2026-11-25 — Security Budget Calculator: April 2026 business counts, security ceiling lowered to 11%, industry-typical framing
 

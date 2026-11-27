@@ -2,7 +2,7 @@
 
 Spec: docs/BRIGHTDATA_WEB_ACCESS_SPEC.md.
 
-Two calls and nothing else: ``search_engine`` and ``scrape_as_markdown``.
+Two calls and nothing else: ``search_engine`` and ``web_fetch`` (the page fetch was ``scrape_as_markdown`` until Bright Data renamed it; found 27 Nov 2026).
 Bright Data's server also offers ``run_scraper`` even with no tool groups
 switched on, and that tool bills every record it returns, so we limit the
 session to our two tools twice: the server URL names them in ``tools=``, and
@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 logger = logging.getLogger(__name__)
 
 SERVER = "https://mcp.brightdata.com/mcp"
-ALLOWED_TOOLS = ("search_engine", "scrape_as_markdown")
+ALLOWED_TOOLS = ("search_engine", "web_fetch")
 LEDGER_PROVIDER = "brightdata_web"
 
 # Measured 14 Oct 2026: page fetches took 5-7 s; Google searches took 28-64 s,
@@ -314,7 +314,7 @@ async def fetch_page(url: str, *, max_chars: int = DEFAULT_MAX_CHARS, transport=
     if run is not None and url in run.pages:
         return run.pages[url]
     try:
-        raw = await _call("scrape_as_markdown", {"url": url}, FETCH_TIMEOUT, transport)
+        raw = await _call("web_fetch", {"url": url}, FETCH_TIMEOUT, transport)
         out: Dict[str, Any] = {"url": url, "text": clean_page(raw, max_chars)}
     except BrightDataWebError as e:
         out = {"url": url, "error": str(e)}
