@@ -1,3 +1,54 @@
+## 2026-11-27 — RFP Builder question bank brought in line with the AI SOC RFP framework page
+
+### Goal
+Oliver asked for a data check of the RFP Builder's question bank against the framework page at
+aisocnews.com/framework, and then for every difference to be fixed with the page as the reference.
+The code is in the site repo `/home/orochford/sites/cyberfuturists` (branch `master`), not in this repo.
+
+### Fix: the bank matches the page (site commit `378bca2`)
+**`rfp/source/ai-soc-rfp-builder.html`** holds the question bank as JSON, and
+`scripts/build_rfp.py` builds **`rfp/builder.html`** from it. The check found four differences, all
+of which were there before version 0.9.1 except the last:
+
+- **Gate 7 was missing.** The page lists seven acceptance gates and the bank had six. Gate 7, on
+  action controls, is now in the bank. It applies when the RFP includes module A4 or A11, which is
+  what the page says. `gatesFor` used to understand only a sovereignty condition and now also
+  understands a module condition. The gate draws its evidence from X1.03, X6.06, A4.04, A4.08,
+  A4.09 and E1.08.
+- **Gates 1 to 6 had shorter wording.** All seven gates now carry the page's text word for word.
+  The gate list and the Word export show each gate's own number, so gate 7 reads "7" when gate 6
+  does not apply.
+- **Six E1 rows asked for less evidence than the page.** E1.02, E1.03, E1.06, E1.07, E1.09 and
+  E1.11 now ask for DOC and POC. E1.07 is a must-have marked "M when applicable"; the bank had it
+  as optional.
+- **The 17 requirements reworded in 0.9.1 still recorded 0.9.0** as the release that last changed
+  them. They now record 0.9.1. No builder code reads that field.
+
+### Fix: saved RFPs are not re-judged
+The builder treats a gate that was never run, or a must-have that was never tested, as failed once
+a vendor's evaluation is closed. Adding a gate and a must-have would therefore have excluded
+vendors in evaluations that were already closed. The builder now stores the time an evaluation is
+closed (`closedAt`). Gate 7 and E1.07 carry the date 27 Nov 2026, and they count against a closed
+vendor only when the evaluation was closed on or after that date.
+
+### Verification
+- All 216 requirements compared with the page on text, priority and evidence: 0 mismatches.
+- All seven gate texts found word for word on the page.
+- Core logic run in node against the built page: scenarios S2, S3, S4 and S6 get gate 7, S1, S5 and
+  S7 do not, and S1 gets it when A11 is added. A vendor closed with no `closedAt` is not failed on
+  gate 7 or E1.07; a vendor closed today is.
+- The five inline scripts pass `node --check`.
+- The live page at cyberfuturists.com/api/rfp/builder serves seven gates and the six evidence changes.
+- Not checked: the gates view in a browser with a real saved RFP.
+
+The same session rechecked the Security Budget Calculator's totals from its own counts
+(18,391,147 businesses, 1,918,134 kept, $167B) and they all reproduce. Nothing changed there.
+
+### Propagation
+Live on cyberfuturists.com; the builder page is read from disk on each request, so no restart was
+needed. The framework page did not change. The bank version stays 0.9.1, with a line added to its
+0.9.1 change note. Not pushed.
+
 ## 2026-11-26 — AI SOC RFP framework 0.9.1, RFP Builder copy and calculator header in plain language
 
 ### Goal
