@@ -115,10 +115,38 @@ Oliver asked for the parts the earlier comparison left out.
 - **Vendor form header.** Its drawing pointed at `spiral.svg`, which the 9 Nov merge removed, so the header has
   had no drawing since then. It now uses the designer's `hero-vendor-portal.svg` at her placement.
 
-Found and not fixed: the live sign-in page does not follow the designer's sign-in mock-up (hers: one card,
-three account tabs with drawings, a two-column form; live: a dark header, three numbered cards, a centred
-form). `/insights` references an image on the old Supabase storage that returns 404. The marketing heroes
+Found then: the live sign-in page did not follow the designer's mock-up (built the same day, see the sign-in
+section). Found and not fixed: `/insights` references an image on the old Supabase storage that returns 404. The marketing heroes
 lost their shimmering dot grid in today's merge because her copy removed it; the earlier reports did not say so.
+
+### Feature: the sign-in page follows the designer's layout (site commit `e18e1e5`)
+The live `/auth` had a dark header, three numbered cards and a centred form. Her mock-up
+(`marketing/src/components/AuthPanel.tsx`) is one card on the light page: the title, the three account types as
+radio cards with their drawings, a two-option switch ("I have an account" / "Create an account") and a
+two-column form with the submit button and Google on one row.
+
+`web/src/pages/AuthPage.tsx` now draws her layout and keeps the live logic unchanged: sign-in, sign-up, the
+confirmation and resend flow, the invited-address prefill, the `next` and `as` and `tab` parameters, the bot-check
+field and timer, and the real Google links. New `auth/authParts.tsx` holds her field, button, Google and switch
+styles; `LoginForm.tsx` and `RegisterForm.tsx` are rewritten around them; `StaffGoogleSignIn.tsx` is removed
+(the page reads the Google setting once). `Header.tsx` takes `surface="page"` so the band behind the menu card is
+light here. A failed sign-in is now also written under the form, where screen readers announce it.
+
+Check against her built page: 441 measurements of position, size, type and colour across vendor, end user and
+staff, both tabs, at 1440, 768 and 390 wide. 371 are identical. The 70 that differ are all content, not layout:
+- 24 are the switch (12 are the same colour written two ways; 12 are the selected option, which her component
+  draws as a separate sliding layer).
+- 19 are label wording: her mock-up has "Sign In", "Full Name" and "Confirm Password"; the live page keeps
+  sentence case, which is her own site-wide rule.
+- 14 follow from her older, longer end-user description wrapping to one more line.
+- 13 are the staff view: the live site has Google sign-in switched on, so it shows the Google button where her
+  mock-up shows a "not switched on yet" note.
+
+Functional test on the live page, 17 checks pass: account type by click and by arrow key, the address updating,
+the Google links, the create tab and its fields, the password mismatch message, no create tab for staff, a
+failed sign-in reported under the form (`/api/auth/token` 400), `tab=register`, `next` surviving a change of
+type, the confirmed notice, and the invited address prefilled and locked. Not tested: a successful sign-in,
+creating an account, and the email confirmation screen, because each needs a real account.
 
 ### Feature: the RFP Builder carries the restyle too
 The builder at `/rfp/builder` (and the vendor's `/rfp/respond`) is one page built by `scripts/build_rfp.py` with its
