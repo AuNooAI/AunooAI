@@ -96,6 +96,30 @@ on `/advisory` because that page is in Services. The check does not cover the co
 
 Lesson: never report "applied" from a list of rules I thought of. Compare against a real page and report the count.
 
+### Check: dropdown menus, phone menu and signed-in pages (site commit `3c44371`)
+Oliver asked for the parts the earlier comparison left out.
+
+- **Dropdown menus.** `cmp_menus.mjs` opens Services, Who We Serve and About on `/privacy` (marketing) and `/feeds`
+  (app) at 1440 wide and compares the panel box, every text item and every row. Before: 8px against 6px panel
+  corners, 24px against 22px header padding, 6px against 4px row corners, and -0.2px letter spacing on titles.
+  After: 0 differences in all three.
+- **Phone menu.** Before, the app stacked Sign in and the pink button in two ruled blocks (696px tall against
+  625px). After: one row as on the marketing menu. One reported difference is left and is a measuring artefact
+  (the marketing link wraps its text in a span); the row sizes are equal.
+- **Signed-in pages.** `/portal`, `/rfp`, `/vendor-submission`, `/profile` and `/admin` with all 16 Admin tabs, at
+  1440 and 390 wide: Geist is the only font, no 300-weight text, no capitals-only labels, nothing above a page
+  title, section titles 40px (36px on phones), 0px sideways overflow, no script errors. One Title Case button,
+  "Add Category", is fixed. Limit: a real admin session was blocked by the permission classifier, so the check
+  used a dummy session with the profile lookup answered inside the test browser. The pages drew their layout
+  but none of their data, so tables and lists were empty.
+- **Vendor form header.** Its drawing pointed at `spiral.svg`, which the 9 Nov merge removed, so the header has
+  had no drawing since then. It now uses the designer's `hero-vendor-portal.svg` at her placement.
+
+Found and not fixed: the live sign-in page does not follow the designer's sign-in mock-up (hers: one card,
+three account tabs with drawings, a two-column form; live: a dark header, three numbered cards, a centred
+form). `/insights` references an image on the old Supabase storage that returns 404. The marketing heroes
+lost their shimmering dot grid in today's merge because her copy removed it; the earlier reports did not say so.
+
 ### Feature: the RFP Builder carries the restyle too
 The builder at `/rfp/builder` (and the vendor's `/rfp/respond`) is one page built by `scripts/build_rfp.py` with its
 own skin, `rfp/theme.css`. At Oliver's request we applied her rules there (site commit `38ca734`):
