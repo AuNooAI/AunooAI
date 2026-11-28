@@ -154,253 +154,200 @@ Also `app/services/market_cf_consensus.py`, `market_cf_horizons.py`, `market_for
 Also `market_cf_map.py`, `market_cf_blocks.py`, `tests/test_market_report_copy.py`, `tests/test_market_entitlements.py`.
 Live since the 13:10 restart; uncommitted.
 
-## 2026-11-28 — Cyberfuturists: designer's 24 Nov copy merged in full; latest market stories fixed
+## 2026-11-28 — Cyberfuturists: the designer's 24 Nov design is on every page, marketing and app; two completion reports were wrong
 
 ### Goal
 Oliver supplied the designer's new copy (`/home/orochford/Cyber-Futurists (1).zip`, her commit 41b770b of
 24 Nov, 65 commits after the copy merged on 20 Nov) and passed on her complaint that the 20 Nov merge had
-left parts out. All work is in the site repo `/home/orochford/sites/cyberfuturists` (not this repo).
-
-### Feature: the designer's copy is on the live site, including the parts skipped on 20 Nov
-Site commit `d65a7c3`. Three-way merge in a scratch clone: base e16d3ac (her 19 Nov copy), the live
-`marketing/` tree, and her 24 Nov head plus one uncommitted `MarketSites.astro` change. The next merge
-base is 41b770b.
-
-The 20 Nov merge had kept my own components where she had built hers. This time hers are used and the
-live data is fed into them:
-- **`ReportTicker.astro`** replaces `Ticker.astro` and `ticker.ts`. It is the "Latest free reports" bar
-  above the navbar on Home only, with a close button remembered per report list.
-- **`Card.astro` `tag`, `libraryGroups`** replace `ownTag`/`sponsorTag`. `live.ts` `toResearchItem` now
-  sets the tag, picks the trimmed `-tight` logo, drops a webinar's "Hosted by" line when the logo names
-  the host, gives vendor content a dark generated cover, and shows the brand as "Cyber Futurists".
-- **`PreviewCards.astro`** replaces `HomeOfferCard.astro`.
-- **Market map page**: her `src/scripts/market-guide.ts`, `src/styles/market-guide.css`, `SectionNav` and
-  four `OperatingModel*` figures replace `european-ai-soc-guide.js`. Hero and gate figures are counted from
-  `guides/european-ai-soc.json` in `src/content/market-guide.ts`, as before.
-- Also taken: the research hero with Find a vendor, market wire cards with weekly pictures, no labels
-  above titles, no dashed card frames, film grain, Research first in the navbar, sentence-case buttons.
-
-Kept from the live site: lists and figures from Admin > Content and the database, public report PDFs,
-Oliver's wording where her copy was older ("wires", "Commissioned", "we"), and 140px under the navbar
-(`HeroSection.astro`; her copy has 184px, and with Home's bar open the hero starts at 260px as in hers).
-
-Three live fixes were ported into her market map script, which predates them: the review view for a
-signed-in vendor without a link, the button down to the review form, and the map fault for a vendor
-account. Her unpatched build still throws `Cannot read properties of undefined (reading 'name')` for a
-vendor account. The pending 25 Nov fix to the old script was committed first as `067fca6`.
-
-One repair to her copy: a brand-name replace had turned the X link into `x.com/Cyber Futurists`.
-
-React app (`web/`): Research first in the menu, sentence-case buttons, and its `Ticker.tsx` removed,
-because it imported the deleted `ticker.ts` and the bar is Home-only now.
-
-### Feature: the app pages carry the same restyle
-Oliver asked for the rest of her restyle on the pages the React app serves (`/vendors`, `/investors`, `/rfp`,
-`/auth`, `/feeds`, the portal, Admin and the rest). Her copy has no versions of these pages, so we applied her
-site-wide rules to the app's shared parts (site commit `43eb53a`):
-
-- **No labels above titles.** `PageHero.tsx` and `Section.tsx` no longer take or draw an `eyebrow`; 27 call sites
-  lost the prop, and five decorative labels in cards went too. Labels that carry data or a status stay: the
-  investor kind, the vendor's main tag, "Coming soon" and "Open beta". The RFP page title became
-  "Build an AI SOC RFP (beta)", because the label was the only place that said beta.
-- **Headings.** Page titles have a 55px line height (was 51px) and 30px body lines. Section titles are 40px
-  (were 50px), capped at 820px, with the text at the 34rem reading width.
-- **Film grain.** `index.css` has her `.grain` layer with the same noise tile, and `App.tsx` draws it on every
-  page except `/embed/*`, which other sites frame. It sits at z-index 39, under the app's z-40 header.
-- **Sentence case.** 16 form labels and notices ("Full Name" to "Full name", "Company Information" to
-  "Company information") and one section title ("Who's funding who?").
-- **Select arrows.** Her rule for native selects (our chevron, 16px in from the right) is in `index.css`.
-- **One typeface, no capitals-only labels** (site commit `efe2b32`, after Oliver asked whether the investor network
-  was covered; the first pass had missed this). The app loaded Geist Mono and used it on about 30 labels, with
-  capitals on the investor graph's list headings, country and date lines, the Portal's badges and "VERIFIED" /
-  "ACQUIRED". `font-mono` in `tailwind.config.ts` now resolves to Geist, the Geist Mono import is gone from
-  `main.tsx`, and the capitals are removed. The two Admin text editors keep a system monospace font through a new
-  `font-code` class. Measured live on `/investors`, `/embed/investor-network`, `/vendors`, a vendor profile, an
-  investor profile, `/feeds` and `/auth` at 1440 and 390 wide: Geist is the only font in use and no element is
-  capitals-only. The home page's investor section (`InvestorNetwork.astro`) is byte-identical to the designer's file.
-
-We also fixed a bug this check found. Vendor and investor profile pages were 48px wider than a phone screen,
-because `main` had `box-content` with `w-full`. Both now use `box-border` with a 1248px cap, the same desktop width.
-
-Checked live at 1440 and 390 wide on ten app pages: no element sits above any page title, section titles
-measure 40px, the grain layer is present and the header stays on top of it, with no script errors. Profile
-pages measure 0px of sideways overflow. Pages behind sign-in (portal, RFP list, vendor form, Admin) share the
-same parts but were not opened signed in. Not touched: old page files the app no longer routes to.
+left parts out. Over the session he extended the job from the marketing pages to the app pages, the RFP
+Builder, sign-in, the profile page and the vendor form. All code is in the site repo
+`/home/orochford/sites/cyberfuturists` (19 commits today, `067fca6` to `db94d88`), not in this repo.
 
 ### Incident: I reported the app restyle as complete twice when it was not
-After the first app commit I told Oliver the app pages carried the designer's restyle. He asked whether the
-investor network was covered; it was not (monospace font, capitals-only list headings). I fixed that and again
-implied the app was done. A style-by-style comparison of an app page with a marketing page then showed more:
-the menu (text weight 300 against 400, 28px items against 36px, a different pink on the button), the footer
-(20px links against 15px, no folding columns on phones, so 1,735px tall against 876px), the page background
-(one shade off), 2px button corners against 6px, and 300-weight body text where the marketing site has none.
-Most of this drift dates from 6 Nov, before her latest copy. One commit message (`e953003`) also says the email
-sender name was fixed when that command had failed; `968a4e6` is the commit that fixed it.
+After the first app commit (`43eb53a`) I told Oliver the app pages carried the designer's restyle. I had
+checked only the five rules I had thought of. He asked whether the investor network was covered. It was not:
+the app still loaded a monospace font and had capitals-only list headings. I fixed that (`efe2b32`) and again
+implied the app was done.
 
-Fixed in site commit `fadf035`: `tailwind.config.ts` (pink `#de63a8`, 6px control radius), `index.css` (exact page
-and text colours, 400 body weight), 81 `font-light` classes changed to `font-normal`, `Header.tsx` (item size,
-spacing, radius, hover and current-section state, CTA pair), `Footer.tsx` rewritten to mirror `Footer.astro`
-(folding columns on phones, 13px headings, 15px links, the navbar's CTA pair), `PageHero.tsx` (8px card, title
-tracking), the ownership line and browser tab title spelled "Cyber Futurists", four more Title Case buttons.
+A style-by-style comparison of an app page with a marketing page then showed more: the menu (text weight 300
+against 400, 28px items against 36px, a different pink on the button), the footer (20px links against 15px,
+no folding columns on phones, so 1,735px tall against 876px), a page background one shade off, 2px button
+corners against 6px, and 300-weight body text where the marketing site has none. Most of this drift dates
+from 6 Nov, before her latest copy. Fixed in `fadf035`.
 
-Check: `cmp_app.mjs` (session scratchpad) reads computed styles of every visible menu item, the menu card,
-every footer item, the page title, the hero card and the body on `/advisory` (marketing) and on `/vendors`,
-`/investors` and `/auth` (app) at 1440, 768 and 390 wide. Before: 4 of 7 groups differed at every width. After:
-60 of 63 group comparisons are identical. The 3 that differ are the "Services" menu item at 1440, which is lit
-on `/advisory` because that page is in Services. The check does not cover the content inside each app page
-(cards, forms, tables), the open dropdown menus, or any page behind sign-in.
+Three smaller errors of the same kind:
+- I said her zip held only the marketing site. It also holds mock-ups of sign-in, account and the vendor form.
+- The commit message on `e953003` says the email sender name was fixed. That command had failed; `968a4e6`
+  is the commit that fixed it.
+- I did not tell Oliver that the merge removed the shimmering dot grid from the top of every marketing page.
+  Her copy removes it (her commit 86fbc6a), so the removal is correct, but he had to ask.
 
-Lesson: never report "applied" from a list of rules I thought of. Compare against a real page and report the count.
+Oliver's words: "the value of an AI that does only partial work while lying about it is 0".
 
-### Check: dropdown menus, phone menu and signed-in pages (site commit `3c44371`)
-Oliver asked for the parts the earlier comparison left out.
+Guard added: from that point every "it matches" claim in this entry is a count from a comparison of computed
+styles against a real page, with the uncovered part named. The comparison scripts are in the session
+scratchpad (`tools/cmp_app.mjs`, `cmp_menus.mjs`, `signedin.mjs`) and are not in any repo.
 
-- **Dropdown menus.** `cmp_menus.mjs` opens Services, Who We Serve and About on `/privacy` (marketing) and `/feeds`
-  (app) at 1440 wide and compares the panel box, every text item and every row. Before: 8px against 6px panel
-  corners, 24px against 22px header padding, 6px against 4px row corners, and -0.2px letter spacing on titles.
-  After: 0 differences in all three.
-- **Phone menu.** Before, the app stacked Sign in and the pink button in two ruled blocks (696px tall against
-  625px). After: one row as on the marketing menu. One reported difference is left and is a measuring artefact
-  (the marketing link wraps its text in a span); the row sizes are equal.
-- **Signed-in pages.** `/portal`, `/rfp`, `/vendor-submission`, `/profile` and `/admin` with all 16 Admin tabs, at
-  1440 and 390 wide: Geist is the only font, no 300-weight text, no capitals-only labels, nothing above a page
-  title, section titles 40px (36px on phones), 0px sideways overflow, no script errors. One Title Case button,
-  "Add Category", is fixed. Limit: a real admin session was blocked by the permission classifier, so the check
-  used a dummy session with the profile lookup answered inside the test browser. The pages drew their layout
-  but none of their data, so tables and lists were empty.
-- **Vendor form header.** Its drawing pointed at `spiral.svg`, which the 9 Nov merge removed, so the header has
-  had no drawing since then. It now uses the designer's `hero-vendor-portal.svg` at her placement.
+### Feature: the designer's copy on the marketing pages, including the parts skipped on 20 Nov
+Site commit `d65a7c3`. Three-way merge in a scratch clone: base e16d3ac (her 19 Nov copy), the live
+`marketing/` tree, and her 24 Nov head plus one uncommitted `MarketSites.astro` change. The next merge base
+is 41b770b.
 
-Found then: the live sign-in page did not follow the designer's mock-up (built the same day, see the sign-in
-section). Found then, fixed later the same day (site commit `222ec69`): `/insights` references an image on the old Supabase storage that returns 404. The marketing heroes
-lost their shimmering dot grid in today's merge because her copy removed it; the earlier reports did not say so.
+The 20 Nov merge had kept my own components where she had built hers. This time hers are used and the live
+data is fed into them:
+- **`ReportTicker.astro`** replaces `Ticker.astro` and `ticker.ts`. It is the "Latest free reports" bar above
+  the navbar on Home only, with a close button remembered per report list.
+- **`Card.astro` `tag`, `libraryGroups`** replace `ownTag`/`sponsorTag`. `live.ts` `toResearchItem` sets the
+  tag, picks the trimmed `-tight` logo, drops a webinar's "Hosted by" line when the logo names the host, gives
+  vendor content a dark generated cover, and shows the brand as "Cyber Futurists".
+- **`PreviewCards.astro`** replaces `HomeOfferCard.astro`.
+- **Market map page**: her `src/scripts/market-guide.ts`, `src/styles/market-guide.css`, `SectionNav` and four
+  `OperatingModel*` figures replace `european-ai-soc-guide.js`. Counts still come from
+  `guides/european-ai-soc.json` in `src/content/market-guide.ts`.
+- Also taken: the research hero with Find a vendor, market wire cards with weekly pictures, no labels above
+  titles, no dashed card frames, film grain in place of the hero dot grid, Research first in the navbar,
+  sentence-case buttons.
 
-The `/insights` picture pointed at the previous site's Supabase storage, which no longer answers, and no copy of the file exists on this server or in git. `web/src/pages/Insights.tsx` now shows `/images/market-wires/ai-soc-movers.webp`, this week's Top 40 Movers from aisocnews.com, linked to that site and captioned as such. The Monday sync retakes it. Checked live at 1440 and 390 wide: 3 of 3 images load, no failed requests, no script errors, 0px overflow.
+Kept from the live site: lists and figures from Admin > Content and the database, public report PDFs (hers
+are behind sign-in), the contact form's bot check, and Oliver's wording where her copy was older ("wires",
+"Commissioned", "we").
 
-Oliver then asked whether the designer had designed that page. She had not: it is a page of the pre-redesign app, not in her copy, with no link from any live page and no sitemap entry. At his request we removed it (site commit `db94d88`): `web/src/pages/Insights.tsx`, its route in `App.tsx` and its entry in `site.ts`. nginx now sends `/insights` to `/feeds` with a 301 (`/etc/nginx/sites-available/cyberfuturists.aunoo.ai`; the previous file is kept beside it as `.bak-insights-20261128`). `nginx -t` passed before the reload; `/insights` and `/insights/` return 301 to `/feeds`, and `/feeds`, `/vendors` and `/` return 200.
+Three live fixes were ported into her market map script, which predates them: the review view for a signed-in
+vendor without a link, the button down to the review form, and the map fault for a vendor account. Her
+unpatched build still throws `Cannot read properties of undefined (reading 'name')` for a vendor account. The
+pending 25 Nov fix to the old script was committed first as `067fca6`. One repair to her copy: a brand-name
+replace had turned the X link into `x.com/Cyber Futurists`.
 
-### Feature: the sign-in page follows the designer's layout (site commit `e18e1e5`)
-The live `/auth` had a dark header, three numbered cards and a centred form. Her mock-up
-(`marketing/src/components/AuthPanel.tsx`) is one card on the light page: the title, the three account types as
-radio cards with their drawings, a two-option switch ("I have an account" / "Create an account") and a
-two-column form with the submit button and Google on one row.
+**Hero spacing.** The merge first kept Oliver's 6 Nov rule of 140px under the navbar. He reversed that the
+same day: `HeroSection.astro` uses her `pt-65` (184px) again and now differs from her file by one comment
+line (`692408d`). The app pages followed, first from tablet width (`b5e332f`), then on phones too (`5373a0e`).
 
-`web/src/pages/AuthPage.tsx` now draws her layout and keeps the live logic unchanged: sign-in, sign-up, the
-confirmation and resend flow, the invited-address prefill, the `next` and `as` and `tab` parameters, the bot-check
-field and timer, and the real Google links. New `auth/authParts.tsx` holds her field, button, Google and switch
-styles; `LoginForm.tsx` and `RegisterForm.tsx` are rewritten around them; `StaffGoogleSignIn.tsx` is removed
-(the page reads the Google setting once). `Header.tsx` takes `surface="page"` so the band behind the menu card is
-light here. A failed sign-in is now also written under the form, where screen readers announce it.
+### Feature: the app pages follow her design
+The React app in `web/` serves `/vendors`, `/investors`, `/feeds`, `/rfp`, `/auth`, `/profile`,
+`/vendor-submission`, `/portal` and `/admin`. Her copy has designs for three of them; the rest took her
+site-wide rules through the parts they share.
 
-Check against her built page: 441 measurements of position, size, type and colour across vendor, end user and
-staff, both tabs, at 1440, 768 and 390 wide. 371 are identical. The 70 that differ are all content, not layout:
-- 24 are the switch (12 are the same colour written two ways; 12 are the selected option, which her component
-  draws as a separate sliding layer).
-- 19 are label wording: her mock-up has "Sign In", "Full Name" and "Confirm Password"; the live page keeps
-  sentence case, which is her own site-wide rule.
-- 14 follow from her older, longer end-user description wrapping to one more line.
-- 13 are the staff view: the live site has Google sign-in switched on, so it shows the Google button where her
-  mock-up shows a "not switched on yet" note.
+- **Shared rules** (`43eb53a`, `efe2b32`, `fadf035`, `3c44371`). No labels above titles: `PageHero.tsx` and
+  `Section.tsx` no longer take an `eyebrow`, 27 call sites lost the prop, and labels that carry data or a status
+  stay. Section titles 40px (were 50px). Film grain in `index.css` and `App.tsx`, not on `/embed/*`. One
+  typeface: `font-mono` in `tailwind.config.ts` resolves to Geist and the Geist Mono import is gone; the two
+  Admin text editors keep a system monospace through `font-code`. No capitals-only labels. Sentence case on
+  about 25 labels and buttons. Her pink `#de63a8`, 6px control corners, exact page and text colours, and 400
+  body weight (81 `font-light` classes changed). `Header.tsx` and `Footer.tsx` mirror her navbar and footer,
+  dropdowns and phone menu included.
+- **Sign-in** (`e18e1e5`). `AuthPage.tsx` draws her `AuthPanel.tsx` layout: one card on the light page, the
+  three account types as radio cards with their drawings, a two-option switch, a two-column form with Google
+  on the submit row. The live logic is unchanged: sign-in, sign-up, confirmation and resend, the invited
+  address, the `next`, `as` and `tab` parameters, the bot-check field and timer. New `auth/authParts.tsx`;
+  `StaffGoogleSignIn.tsx` removed. A failed sign-in is now also written under the form.
+- **Profile and vendor form** (`ce1690e`). `/profile` follows her `account.astro`: a dark band with no title
+  and one 800px card half on the band; the side menu is gone and Sign out stays in the account menu.
+  `/vendor-submission` follows her `VendorPortal.tsx`: an 800px column, 48px card padding, 28px section titles,
+  the RFP contact fields three to a row. The form no longer waits for a scroll before it appears.
+- **Fields everywhere** (`ce1690e`). `ui/input.tsx`, `textarea.tsx`, `select.tsx` and `label.tsx` carry her field
+  style (48px, 6px corners, light fill, no border), so every form in the app has it, Admin included.
+- **Signed in** (`ce1690e`). The menu shows her pink initial with "My account" and drops the pink button; the
+  footer says "My account".
 
-Functional test on the live page, 17 checks pass: account type by click and by arrow key, the address updating,
-the Google links, the create tab and its fields, the password mismatch message, no create tab for staff, a
-failed sign-in reported under the form (`/api/auth/token` 400), `tab=register`, `next` surviving a change of
-type, the confirmed notice, and the invited address prefilled and locked. Not tested: a successful sign-in,
-creating an account, and the email confirmation screen, because each needs a real account.
+Two bugs found on the way and fixed: vendor and investor profile pages were 48px wider than a phone screen
+(`box-content` with `w-full`; now `box-border` with a 1248px cap), and the vendor form's header drawing
+pointed at `spiral.svg`, which the 9 Nov merge had removed, so that header had no drawing for three weeks. It
+now uses her `hero-vendor-portal.svg`.
 
-### Feature: the profile page and vendor form follow the designer's layouts (site commit `ce1690e`)
-Oliver asked for her account and vendor form mock-ups to be compared with the live pages. Both differed, so we
-built her layouts in, keeping the live logic.
-
-- **Profile (`/profile`).** Was: a "Your profile" header, a side menu with Profile and Sign out, bordered inputs
-  and a full-width button. Now, as in her `account.astro`: a dark band with no title and one 800px card that sits
-  half on the band, her dimmed read-only fields and a small dark button. Sign out stays in the "My account" menu.
-- **Vendor form (`/vendor-submission`).** Same parts as before, restyled to her `VendorPortal.tsx`: an 800px
-  column, cards with 48px padding, 28px section titles, her fields, the RFP contact fields three to a row with
-  the button under them, a "Fields marked * are required" line, her upload box and GDPR block. The form no longer
-  waits for a scroll before it fades in.
-- **Fields everywhere.** `ui/input.tsx`, `textarea.tsx`, `select.tsx` and `label.tsx` now carry her field style
-  (48px, 6px corners, light fill, no border), so every form in the app has it, Admin included.
-- **Signed in.** The menu shows her pink initial with "My account" and drops the pink button; the footer says
-  "My account" instead of "Sign in". `PageHero.tsx` matches her header on phones (160px drawing above the text,
-  140px under the card).
-
-Check against her built pages, 141 measurements of position, size, type and colour at 1440, 768 and 390 wide:
-- Profile: 27 of 30 identical. The other 3 are the button, 2px narrower because the live label is "Save changes"
-  and hers is "Save Changes".
-- Vendor form: 74 of 111 identical as paired by the script. Of the other 37: 12 are four fields the script keyed
-  differently on each side; paired by hand, 9 are identical and 3 are 2px wider. 6 are buttons 1 to 2px
-  narrower from sentence-case labels. 1 is the page title box, 6px wider at 1440. 18 are five text blocks built
-  from a different element on each side (the header text and the upload hint), which the check did not compare.
-
-The check used a dummy session, so the vendor form was empty and the profile showed the dummy name. Saving the
-profile, saving an RFP contact and submitting the vendor form were not exercised; their handlers are unchanged.
-After the field change, all 16 Admin tabs and seven public app pages show 0px of sideways overflow and no
-script errors at 1440 and 390 wide; Admin was seen without data.
-
-### Feature: the RFP Builder carries the restyle too
-The builder at `/rfp/builder` (and the vendor's `/rfp/respond`) is one page built by `scripts/build_rfp.py` with its
-own skin, `rfp/theme.css`. At Oliver's request we applied her rules there (site commit `38ca734`):
-
-- **Film grain.** The build step adds the `.grain` layer; the navbar card sits above it.
-- **Geist only.** The page no longer loads Geist Mono. IDs, chips, table headings and figures use Geist with
-  even-width digits, and answer boxes use Geist at 15px.
-- **Sentence case.** Table headings, "Step 1" chips and the "Beta" chip are no longer capitals.
-- **Title size.** The page title is 36px on phones and 50px from 768px, as on the site's heroes.
-- **Select arrows.** Her chevron replaces the browser's arrow.
-- **Brand spelling.** "Cyber Futurists" in 12 visible strings, including the Word RFP's text. The invitation
-  email followed at Oliver's next request (site commits `e953003`, `968a4e6`): two sentences in `api/rfp.py`,
-  the vendor list RFP Buddy reads in `api/rfp_assist.py`, and the sender name, `CF_MAIL_FROM` in `api/.env`
-  (not in git) with the default in `api/main.py`. The sender name applies to every email the site sends. We
-  restarted `cyberfuturists-site.service`; it is active and reads the new name. No test email was sent. The
-  body text of the other emails (account confirmation, billing, guide reviews) and the NDA still say
-  "Cyberfuturists"; the NDA is a versioned legal text, and changing it asks everyone to accept again.
-
-We did not add her 184px gap under the navbar, because it would push the working area a third of a screen down.
-
-Checked live in a test browser with stubbed account data, on all five tabs at 1440 and 390 wide: Geist is the
-only font in use, no element is capitals-only, the grain is present, there is 0px of sideways overflow and no
-script errors. The four scripts in the rebuilt page parse. The check did not save an RFP or send an invitation.
+### Feature: the RFP Builder follows her rules
+`/rfp/builder` and the vendor's `/rfp/respond` are one page built by `scripts/build_rfp.py` with its own skin,
+`rfp/theme.css` (`38ca734`): film grain, Geist only, sentence-case table headings and chips, the site's title
+size (36px on phones, 50px from 768px), her select chevron, and "Cyber Futurists" in 12 visible strings
+including the Word RFP's text. We did not add her 184px gap under the navbar, because it would push the
+working area a third of a screen down.
 
 ### Fix: "Latest from the markets" showed stories from 6 November
 Site commit `a43a0b9`, **`api/content.py`** `_fetch_latest`. The market wires' feeds no longer tag items
-`new_development`; every `?kind=events` item carries `event` plus its type. The filter kept only the old
-tag, so `/api/latest` returned `{"data":[]}` and the pages showed their built-in list. It now accepts
-either tag. I did not find the date the feeds changed.
+`new_development`; every `?kind=events` item carries `event` plus its type. The filter kept only the old tag,
+so `/api/latest` returned `{"data":[]}` and the pages showed their built-in list. It now accepts either tag.
+I did not find the date the feeds changed. This was broken before today's merge.
+
+### Ops: weekly wire pictures, email spelling, the old Insights page
+- **Weekly pictures** (`7887d06`, `66f8a38`). `scripts/weekly_sync.sh` runs `capture-market-wires.mjs` with the
+  site's Node 22 before the rebuild, Mondays at 06:15, and commits the eight pictures and the capture date when
+  they changed. A market site that fails keeps last week's pictures, and a failed capture does not stop the
+  rebuild. Oliver approved the edit after the permission classifier blocked it.
+- **Email spelling** (`e953003`, `968a4e6`). "Cyber Futurists" in two sentences of the RFP invitation
+  (`api/rfp.py`), in the vendor list RFP Buddy reads (`api/rfp_assist.py`), and in the sender name: `CF_MAIL_FROM`
+  in `api/.env` (not in git) with the default in `api/main.py`. The sender name applies to every email the site
+  sends. `cyberfuturists-site.service` was restarted for it.
+- **Insights page** (`222ec69`, `db94d88`). Its picture pointed at the previous site's Supabase storage, which
+  no longer answers. I first replaced the picture. Oliver then asked whether the designer had designed the
+  page. She had not: it is a page of the pre-redesign app, with no link from any live page and no sitemap
+  entry. We removed `web/src/pages/Insights.tsx`, its route and its `site.ts` entry, and nginx sends `/insights`
+  to `/feeds` with a 301.
 
 ### Verification
-- Built pages compared with her own build by element and class sequence: identical on every page except
-  the hero padding class, the public PDF links, the contact form's bot field and live-only content.
-- Market map run against the real guide JSON with stubbed requests as reader, vendor account, vendor
-  with an invitation, and review link: no script errors; 19 cards and 13 map places for a reader.
-- Playwright suite: 93 of 93 pass. Expected heights that depend on live copy or the 140px rule were
-  updated; database figures are checked by shape.
-- Live site, 20 pages at 1440 and 390 wide: no script errors, no failed requests, no broken images, no
-  sideways overflow. `/api/latest` returns nine stories, newest 27 November.
-- The four wire pictures were recaptured today with her `scripts/capture-market-wires.mjs`.
+Marketing pages:
+- All 228 files of her copy compared with the live tree: 179 identical. I read the differences in the other
+  49. They are Oliver's wording, live data, the public PDF links, the bot check and changes he asked for after
+  her copy was taken (teal button, 50 search results, partner logo order). Two of her files are not
+  in the live tree (`report-pages.ts`, `reports/ambient-scribes.md`); the live report pages build without them.
+- Her 25 built pages compared with the live build by element and class: 16 identical, 8 differ by live content,
+  public PDFs or the bot check, and her `/sponsor-research` is `/commissioned-research` on the live site.
+- Playwright suite: 93 of 93 pass, last run after the hero spacing change. No marketing file changed after it.
+- Market map run against the real guide JSON with stubbed requests as reader, vendor account, invited vendor
+  and review link: no script errors; 19 cards and 13 map places for a reader.
+
+App pages, each measured as computed styles against a real page of hers:
+- Menu, footer, page title, header card and body, `/advisory` against `/vendors`, `/investors` and `/auth` at
+  1440, 768 and 390 wide: 60 of 63 comparisons identical. The 3 that differ are the "Services" item, lit on
+  `/advisory` because that page is in Services.
+- Dropdown menus (Services, Who We Serve, About): 0 differences. Phone menu: row sizes equal.
+- Sign-in against her built page, three account types, both tabs, three widths: 371 of 441 measurements
+  identical. The 70 are content: label wording (hers has "Sign In", "Full Name"; we keep sentence case), her
+  older end-user text, the staff view (Google is switched on for the live site), and the switch, which her
+  component draws as a sliding layer.
+- Profile: 27 of 30 identical; the 3 are the button, 2px narrower from "Save changes" against "Save Changes".
+- Vendor form: 83 of 111 identical, 10 differ by 1 to 6px, 18 could not be paired (the header text and upload
+  hint are built from a different element on each side).
+- Sign-in, 17 functional checks on the live page pass, including a wrong password reported under the form
+  (`/api/auth/token` 400), the Google links, `tab=register`, and `next` surviving a change of account type.
+- Signed-in pages (`/portal`, `/rfp`, `/vendor-submission`, `/profile`, `/admin` with 16 tabs) and seven public
+  app pages at 1440 and 390 wide: one font, no capitals-only labels, 0px sideways overflow, no script errors.
+- RFP Builder, five tabs at 1440 and 390 wide with stubbed account data: one font, no capitals, grain present,
+  no overflow or script errors; the four scripts in the rebuilt page parse.
+
+Re-checked at the end of the session: the site service and nginx are active; `/`, `/research`, `/auth`,
+`/vendors`, `/investors`, `/feeds`, `/profile` and `/rfp/builder` return 200; `/insights` returns 301 to
+`/feeds`; `/api/latest` returns nine stories, newest 27 November. The weekly step, run alone as orochford with
+cron's bare PATH, captured all four market sites.
+
+Not verified:
+- **Anything that needs a real account.** A real admin session was blocked by the permission classifier, so
+  signed-in pages were drawn with a dummy session that gets no data. A successful sign-in, creating an
+  account, the email confirmation screen, saving the profile, saving an RFP contact, submitting the vendor
+  form, and Admin tables with rows were not exercised. Their handlers are unchanged.
+- **Email.** No test email was sent after the sender name change.
+- **The full Monday script.** Only the new step ran, because the investor step spends Bright Data money. Its
+  first full run is Monday 30 November.
 
 ### Propagation
-Cyberfuturists only. Marketing rebuilt with `content.rebuild_site()`, React app rebuilt with
-`npx vite build`, `cyberfuturists-site.service` restarted once for the API fix.
+Cyberfuturists only; nothing here touches a market site or this repo's code. Marketing is rebuilt with
+`content.rebuild_site()`, the React app with `npx vite build` as orochford, and `rfp/builder.html` with
+`scripts/build_rfp.py`. All three are live.
 
-Hero spacing went back to the designer's 184px later the same day, at Oliver's request (site commit
-`692408d`). `HeroSection.astro` uses her `pt-65` again, and the 140px rule of 6 Nov with its
-announcement-bar exception is removed, so the file now differs from hers by one comment line. Expected
-hero heights in `tests/pages.spec.ts` are hers again (823 and 909); 93 of 93 tests pass. On the live
-site the hero padding measures 260px (76px navbar plus 184px) on eight pages at 1440 and 390 wide.
-The app pages followed at Oliver's next request (site commit `b5e332f`): `web/src/components/cf/PageHero.tsx`
-now has `md:pt-[184px]`, was `md:pt-[140px]`. Measured live at 1440 wide, the gap between the navbar and
-the heading card is 184px on `/vendors`, `/rfp`, `/investors`, `/auth` and `/feeds`. A third request
-(site commit `5373a0e`) made it `pt-[184px]` at every width, where phones had 40px to 56px. Measured live
-at 1440, 768 and 390 wide, the gap is 184px on all five pages with no sideways overflow.
+Outside git: `CF_MAIL_FROM` in `api/.env`, and the nginx redirect in
+`/etc/nginx/sites-available/cyberfuturists.aunoo.ai` (previous file kept beside it as `.bak-insights-20261128`).
 
-The weekly recapture of the wire pictures is scheduled (site commits `7887d06`, `66f8a38`). Oliver
-approved the edit after the permission classifier blocked it. `scripts/weekly_sync.sh` now runs
-`capture-market-wires.mjs` with the site's Node 22 before the rebuild, every Monday at 06:15, and
-commits the eight pictures and the capture date when they changed. A market site that fails keeps
-last week's pictures, and a failed capture does not stop the rebuild. We ran the new step alone as
-orochford with cron's bare PATH: all four sites captured, exit 0. The full Monday script was not
-run, because its investor step spends Bright Data money.
+Still spelled "Cyberfuturists": the body text of the account confirmation, billing and guide review emails,
+and the NDA in the RFP Builder. The NDA is a versioned legal text; changing it asks everyone to accept again.
+
+Open with Oliver: whether to bring back the dot grid or the earlier dithering at the top of pages, which her
+current design does not have.
+
+### Lessons
+- NEVER say "applied" or "matches" from a list of rules I thought of. Compare against a real page of the
+  design and report how many measurements differ, and name what the check did not cover.
+- When a design has no page for something (the app pages), compare with the nearest real one before claiming
+  parity. One comparison of `/vendors` with `/advisory` found what two rounds of rule-checking missed.
+- NEVER write "fixed" into a commit message before the command that fixes it has succeeded.
+- When a merge removes something visible, say so in the report, even when the design asks for it.
 
 ## 2026-11-27 — Market sites: wrong LinkedIn headcounts set aside, one headcount row per vendor; LinkedIn collection down since 26 Nov evening
 
