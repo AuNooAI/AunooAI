@@ -202,6 +202,8 @@ lost their shimmering dot grid in today's merge because her copy removed it; the
 
 The `/insights` picture pointed at the previous site's Supabase storage, which no longer answers, and no copy of the file exists on this server or in git. `web/src/pages/Insights.tsx` now shows `/images/market-wires/ai-soc-movers.webp`, this week's Top 40 Movers from aisocnews.com, linked to that site and captioned as such. The Monday sync retakes it. Checked live at 1440 and 390 wide: 3 of 3 images load, no failed requests, no script errors, 0px overflow.
 
+Oliver then asked whether the designer had designed that page. She had not: it is a page of the pre-redesign app, not in her copy, with no link from any live page and no sitemap entry. At his request we removed it (site commit `db94d88`): `web/src/pages/Insights.tsx`, its route in `App.tsx` and its entry in `site.ts`. nginx now sends `/insights` to `/feeds` with a 301 (`/etc/nginx/sites-available/cyberfuturists.aunoo.ai`; the previous file is kept beside it as `.bak-insights-20261128`). `nginx -t` passed before the reload; `/insights` and `/insights/` return 301 to `/feeds`, and `/feeds`, `/vendors` and `/` return 200.
+
 ### Feature: the sign-in page follows the designer's layout (site commit `e18e1e5`)
 The live `/auth` had a dark header, three numbered cards and a centred form. Her mock-up
 (`marketing/src/components/AuthPanel.tsx`) is one card on the light page: the title, the three account types as
