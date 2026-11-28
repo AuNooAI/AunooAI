@@ -1,3 +1,66 @@
+## 2026-11-28 — Cyberfuturists: designer's 24 Nov copy merged in full; latest market stories fixed
+
+### Goal
+Oliver supplied the designer's new copy (`/home/orochford/Cyber-Futurists (1).zip`, her commit 41b770b of
+24 Nov, 65 commits after the copy merged on 20 Nov) and passed on her complaint that the 20 Nov merge had
+left parts out. All work is in the site repo `/home/orochford/sites/cyberfuturists` (not this repo).
+
+### Feature: the designer's copy is on the live site, including the parts skipped on 20 Nov
+Site commit `d65a7c3`. Three-way merge in a scratch clone: base e16d3ac (her 19 Nov copy), the live
+`marketing/` tree, and her 24 Nov head plus one uncommitted `MarketSites.astro` change. The next merge
+base is 41b770b.
+
+The 20 Nov merge had kept my own components where she had built hers. This time hers are used and the
+live data is fed into them:
+- **`ReportTicker.astro`** replaces `Ticker.astro` and `ticker.ts`. It is the "Latest free reports" bar
+  above the navbar on Home only, with a close button remembered per report list.
+- **`Card.astro` `tag`, `libraryGroups`** replace `ownTag`/`sponsorTag`. `live.ts` `toResearchItem` now
+  sets the tag, picks the trimmed `-tight` logo, drops a webinar's "Hosted by" line when the logo names
+  the host, gives vendor content a dark generated cover, and shows the brand as "Cyber Futurists".
+- **`PreviewCards.astro`** replaces `HomeOfferCard.astro`.
+- **Market map page**: her `src/scripts/market-guide.ts`, `src/styles/market-guide.css`, `SectionNav` and
+  four `OperatingModel*` figures replace `european-ai-soc-guide.js`. Hero and gate figures are counted from
+  `guides/european-ai-soc.json` in `src/content/market-guide.ts`, as before.
+- Also taken: the research hero with Find a vendor, market wire cards with weekly pictures, no labels
+  above titles, no dashed card frames, film grain, Research first in the navbar, sentence-case buttons.
+
+Kept from the live site: lists and figures from Admin > Content and the database, public report PDFs,
+Oliver's wording where her copy was older ("wires", "Commissioned", "we"), and 140px under the navbar
+(`HeroSection.astro`; her copy has 184px, and with Home's bar open the hero starts at 260px as in hers).
+
+Three live fixes were ported into her market map script, which predates them: the review view for a
+signed-in vendor without a link, the button down to the review form, and the map fault for a vendor
+account. Her unpatched build still throws `Cannot read properties of undefined (reading 'name')` for a
+vendor account. The pending 25 Nov fix to the old script was committed first as `067fca6`.
+
+One repair to her copy: a brand-name replace had turned the X link into `x.com/Cyber Futurists`.
+
+React app (`web/`): Research first in the menu, sentence-case buttons, and its `Ticker.tsx` removed,
+because it imported the deleted `ticker.ts` and the bar is Home-only now.
+
+### Fix: "Latest from the markets" showed stories from 6 November
+Site commit `a43a0b9`, **`api/content.py`** `_fetch_latest`. The market wires' feeds no longer tag items
+`new_development`; every `?kind=events` item carries `event` plus its type. The filter kept only the old
+tag, so `/api/latest` returned `{"data":[]}` and the pages showed their built-in list. It now accepts
+either tag. I did not find the date the feeds changed.
+
+### Verification
+- Built pages compared with her own build by element and class sequence: identical on every page except
+  the hero padding class, the public PDF links, the contact form's bot field and live-only content.
+- Market map run against the real guide JSON with stubbed requests as reader, vendor account, vendor
+  with an invitation, and review link: no script errors; 19 cards and 13 map places for a reader.
+- Playwright suite: 93 of 93 pass. Expected heights that depend on live copy or the 140px rule were
+  updated; database figures are checked by shape.
+- Live site, 20 pages at 1440 and 390 wide: no script errors, no failed requests, no broken images, no
+  sideways overflow. `/api/latest` returns nine stories, newest 27 November.
+- The four wire pictures were recaptured today with her `scripts/capture-market-wires.mjs`.
+
+### Propagation
+Cyberfuturists only. Marketing rebuilt with `content.rebuild_site()`, React app rebuilt with
+`npx vite build`, `cyberfuturists-site.service` restarted once for the API fix.
+
+Not done: the weekly recapture of the wire pictures is not scheduled. The page says "updated weekly".
+The edit to `scripts/weekly_sync.sh` was blocked by the permission classifier and is left for Oliver.
 ## 2026-11-27 — Wiley Q4: final executive brief, five chapters checked against primary sources, 243-page package assembled; Bright Data page-fetch name fixed on bugfixing
 
 ### Goal

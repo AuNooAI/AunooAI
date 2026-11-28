@@ -1,0 +1,37 @@
+# Cyberfuturists.com: the designer's November redesign is live
+_28 November 2026 · cyberfuturists.com marketing pages and the market map_
+
+## What shipped
+- A "Latest free reports" bar at the top of the home page, which a visitor can close.
+- Market wire cards that show this week's Top 40 Movers and Market Maturity Map from each wire.
+- A research page that opens with a title and a vendor search, then the filter and the reports.
+- Research cards tagged as our own research or as commissioned and vendor content.
+- The European AI SOC market map in the site's own design, with section tabs and redrawn diagrams.
+- Current stories under "Latest from the markets".
+
+## Why it matters
+- **Visitors** see the two free reports first, and can dismiss the bar once they have.
+- **Buyers** can see what each market wire contains before they click through to it.
+- **Readers of the market map** get a page that looks like the rest of the site. Before, it kept the
+  look of the standalone guide it came from.
+- **Everyone** sees recent market news. The list had been showing stories from 6 November, because the
+  wires changed how they label a development and our page no longer recognised it.
+
+## Release notes (copy-ready)
+- New home page: reports bar, market wire previews, simpler headings.
+- Research page: vendor search in the header, clearer labels on commissioned content.
+- European AI SOC market map: new layout, section tabs and diagrams.
+
+## Demo / walkthrough
+- cyberfuturists.com: the bar at the very top, then scroll to "Market Intelligence Wires".
+- cyberfuturists.com/research: the header search and the filter row.
+- cyberfuturists.com/research/european-ai-soc-market-guide: sign in to see the full map.
+
+## Positioning notes
+None. This is a design update with no new claim or offer.
+
+## Limits and what's next
+- The wire previews are pictures taken on 28 November. The page says they update weekly, and that
+  weekly job is not scheduled yet.
+- Heroes keep the live site's tighter spacing under the menu, 44px less than the designer's copy.
+- The sign-in, account and vendor directory pages are a separate app. They got the new menu order only.
