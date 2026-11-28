@@ -43,18 +43,41 @@ same layout, Show and Highlight state. Text in the cards runs the full card widt
 - Side-by-side screenshots of her build and the render for the hero, movers card, news rows, map card and
   overlay, contact form, and the Analyst View hero and map.
 
-### Not changed
-- The Analyst View, Consensus and Three horizons pages keep their old content layout inside the new
-  chrome, as before this drop. Her redrawn internals for those pages are still not ported.
-- Her section pages have a Back button and a vendor filter; ours have Newest first / Ranked. Not part of this drop.
-- securingainews.com and exposuremanagementnews.com are untouched (the indigo button is AI SOC only).
-- The map card has no hover tooltips on this design (it had none before either).
+### Feature: every other page type drawn as in her build (second pass, same day)
+Oliver asked again for all of it. Full-page screenshots of her seven page types against the live site showed
+the front page matched and six others still had the old content inside the new frame. All six are now drawn
+from the data in her layout:
+- **Section pages** (`section_page`): each entry is its own card, three across; a Back button; the front
+  page's vendor and period filters. Newest first / Ranked is ours and stays.
+- **News river** (`news_page`, `river`): full width, one card per day, ten lines then "Show N more", vendor
+  marks and type tags, feeds as buttons.
+- **Analyst View** (`report_lead`, called from `build_market_report`): map, executive assessment, weekly
+  briefing, vendor table, synthesis, and developments beside vendor activity are her cards. The three
+  drawers below (Evidence, Vendors, Method) keep the old markup in her drawer style.
+- **Consensus** (`app/services/market_cf_consensus.py`) and **Three horizons**
+  (`app/services/market_cf_horizons.py`): new renderers from the stored run, called from
+  `market_foresight.render`. Rules of the old reports (what a public page hides, citation links) are kept.
+- **Pricing** (`pricing_page`): her cards, plan cards and form, with our current plans, prices and checkout
+  links. Her copy has the old prices ($139 / $700), so the content is ours.
+- **Hero**: no dot grid, as in hers.
+
+Checked: side-by-side full-page screenshots for all seven page types at 1440px; 13 live page types at 1440px
+and 390px for status, script errors, sideways scroll and double-escaped links (26 of 26 pass). Not checked:
+submitting the pricing form on the live site (field names and the route are unchanged).
+
+### Still different from her build, on purpose
+- The bar keeps Front page, Research and the feed card; the footer keeps the AI notice (Oliver's earlier asks, EU AI Act).
+- The hero illustration shows the page's date; her file has a fixed 10 November.
+- Map dots keep the stored segment colours, and the small map card has no hover tooltips.
+- Advisory, About, vendor, topic and piece pages have no counterpart in her build; they have the new frame only.
+- securingainews.com and exposuremanagementnews.com are untouched.
 
 ### Files
 `app/services/market_cf.py`, `app/services/market_report_html.py`, `deploy/aisocnews-design/input.css`,
 `app/services/market_cf_assets/` (site.css, hero-news.svg, eu-stars.svg, live-dot.svg, ten section icons),
 `tests/test_market_cf.py`. Backups of the previous files: `/var/tmp/*.pre-2026-11-28`.
-Live since the 11:22 restart; uncommitted.
+Also `app/services/market_cf_consensus.py`, `market_cf_horizons.py`, `market_foresight.py`, `market_subscription.py`.
+Live since the 11:44 restart; uncommitted.
 
 ## 2026-11-28 — Cyberfuturists: designer's 24 Nov copy merged in full; latest market stories fixed
 
@@ -174,8 +197,10 @@ Oliver asked for the parts the earlier comparison left out.
   had no drawing since then. It now uses the designer's `hero-vendor-portal.svg` at her placement.
 
 Found then: the live sign-in page did not follow the designer's mock-up (built the same day, see the sign-in
-section). Found and not fixed: `/insights` references an image on the old Supabase storage that returns 404. The marketing heroes
+section). Found then, fixed later the same day (site commit `222ec69`): `/insights` references an image on the old Supabase storage that returns 404. The marketing heroes
 lost their shimmering dot grid in today's merge because her copy removed it; the earlier reports did not say so.
+
+The `/insights` picture pointed at the previous site's Supabase storage, which no longer answers, and no copy of the file exists on this server or in git. `web/src/pages/Insights.tsx` now shows `/images/market-wires/ai-soc-movers.webp`, this week's Top 40 Movers from aisocnews.com, linked to that site and captioned as such. The Monday sync retakes it. Checked live at 1440 and 390 wide: 3 of 3 images load, no failed requests, no script errors, 0px overflow.
 
 ### Feature: the sign-in page follows the designer's layout (site commit `e18e1e5`)
 The live `/auth` had a dark header, three numbered cards and a centred form. Her mock-up
