@@ -59,6 +59,13 @@ either tag. I did not find the date the feeds changed.
 Cyberfuturists only. Marketing rebuilt with `content.rebuild_site()`, React app rebuilt with
 `npx vite build`, `cyberfuturists-site.service` restarted once for the API fix.
 
+Hero spacing went back to the designer's 184px later the same day, at Oliver's request (site commit
+`692408d`). `HeroSection.astro` uses her `pt-65` again, and the 140px rule of 6 Nov with its
+announcement-bar exception is removed, so the file now differs from hers by one comment line. Expected
+hero heights in `tests/pages.spec.ts` are hers again (823 and 909); 93 of 93 tests pass. On the live
+site the hero padding measures 260px (76px navbar plus 184px) on eight pages at 1440 and 390 wide.
+The app pages (`/vendors`, `/rfp`, `/investors`) keep 140px; the designer's copy does not cover them.
+
 The weekly recapture of the wire pictures is scheduled (site commits `7887d06`, `66f8a38`). Oliver
 approved the edit after the permission classifier blocked it. `scripts/weekly_sync.sh` now runs
 `capture-market-wires.mjs` with the site's Node 22 before the rebuild, every Monday at 06:15, and

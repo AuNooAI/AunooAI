@@ -33,5 +33,5 @@ None. This is a design update with no new claim or offer.
 ## Limits and what's next
 - The wire previews are pictures, not live charts. The site retakes them every Monday morning, so
   they can be up to a week old. The date under the cards says when.
-- Heroes keep the live site's tighter spacing under the menu, 44px less than the designer's copy.
+- The space under the menu on marketing pages is the designer's 184px. The app pages (vendor directory, RFP Builder, investors) keep 140px, because her copy does not cover them.
 - The sign-in, account and vendor directory pages are a separate app. They got the new menu order only.
