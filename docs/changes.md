@@ -66,8 +66,9 @@ hero heights in `tests/pages.spec.ts` are hers again (823 and 909); 93 of 93 tes
 site the hero padding measures 260px (76px navbar plus 184px) on eight pages at 1440 and 390 wide.
 The app pages followed at Oliver's next request (site commit `b5e332f`): `web/src/components/cf/PageHero.tsx`
 now has `md:pt-[184px]`, was `md:pt-[140px]`. Measured live at 1440 wide, the gap between the navbar and
-the heading card is 184px on `/vendors`, `/rfp`, `/investors`, `/auth` and `/feeds`. Below 768px the app
-pages keep their old 40px to 56px gap, while the marketing pages have 184px at every width.
+the heading card is 184px on `/vendors`, `/rfp`, `/investors`, `/auth` and `/feeds`. A third request
+(site commit `5373a0e`) made it `pt-[184px]` at every width, where phones had 40px to 56px. Measured live
+at 1440, 768 and 390 wide, the gap is 184px on all five pages with no sideways overflow.
 
 The weekly recapture of the wire pictures is scheduled (site commits `7887d06`, `66f8a38`). Oliver
 approved the edit after the permission classifier blocked it. `scripts/weekly_sync.sh` now runs
