@@ -14,8 +14,11 @@ still waiting on its first LinkedIn read.
 
 - **Does it sell an AI SOC product?** The registry tracks companies whose product does AI
   security operations work (triage, investigation, response, detection). Platforms next to the
-  market (network sensors, sandboxes) and service providers whose AI is a feature of a
-  managed service (MDRs) stay out unless Oliver decides otherwise. A large platform company
+  market (network sensors, sandboxes) stay out. A managed detection and response provider
+  goes in when AI does the investigation work of the service (TENEX.AI, eSentire with Atlas
+  AI): add it, then set `segment = 'ai_mdr'` on its `bw_market_vendor_controls` row, because
+  the script does not set a segment and the map would colour it as AI SOC. A managed provider
+  that only mentions AI stays out. A large platform company
   with its own AI SOC product (Splunk, Microsoft) goes in as an incumbent (below).
 - **Is it a large incumbent?** CrowdStrike, Palo Alto Networks, Splunk (Cisco), Microsoft,
   Google Cloud and Leidos belong in the market, but their headcount and followers are a whole
@@ -38,8 +41,10 @@ still waiting on its first LinkedIn read.
   Run the audit for the market and search the output for the name.
 
 Requests arrive in `market_vendor_requests`: `source = 'form'` is a company asking in,
-`source = 'top_voices'` is a company we found posting about the market. Nothing marks a request
-done; adding the vendor closes it.
+`source = 'top_voices'` is a company we found posting about the market. Add a vendor only when
+it asked (the form, or a message to Oliver) or Oliver names it: a `top_voices` row shows who is
+talking about the market and is not a request, because we want vendors to come to us so we can
+talk to them. Nothing marks a request done; adding the vendor closes it.
 
 ## 2. Collect the facts
 

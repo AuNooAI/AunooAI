@@ -2798,3 +2798,44 @@ export async function deleteHeldPost(marketId: number, kind: HeldPost['kind'], i
   await jsonOrThrow(await fetch(`${BASE}/markets/${marketId}/held-posts/${kind}/${id}`,
     { method: 'DELETE', credentials: 'include' }), 'Failed to delete the post');
 }
+
+// ============================================================================
+// News tips: links readers sent through the public form
+// ============================================================================
+
+export interface NewsTip {
+  id: number;
+  created_at: string;
+  url: string;
+  note: string | null;
+  email: string | null;
+  status: 'new' | 'accepted' | 'declined';
+  article_uri: string | null;
+  handled_at: string | null;
+  handled_by: string | null;
+  outcome: {
+    already_held?: boolean;
+    reading?: boolean;
+    error?: string | null;
+    events?: { id: number; title: string; status: string }[];
+  } | null;
+  review_verdict: string | null;
+  review_kind: string | null;
+  review_headline: string | null;
+}
+
+export async function getNewsTips(marketId: number): Promise<NewsTip[]> {
+  const data = await jsonOrThrow(await fetch(`${BASE}/markets/${marketId}/news-tips`,
+    { credentials: 'include' }), 'Failed to load news tips');
+  return data.items as NewsTip[];
+}
+
+export async function acceptNewsTip(marketId: number, id: number): Promise<{ uri: string; already_held: boolean; read: boolean }> {
+  return jsonOrThrow(await fetch(`${BASE}/markets/${marketId}/news-tips/${id}/accept`,
+    { method: 'POST', credentials: 'include' }), 'Failed to accept the tip');
+}
+
+export async function declineNewsTip(marketId: number, id: number): Promise<void> {
+  await jsonOrThrow(await fetch(`${BASE}/markets/${marketId}/news-tips/${id}/decline`,
+    { method: 'POST', credentials: 'include' }), 'Failed to decline the tip');
+}

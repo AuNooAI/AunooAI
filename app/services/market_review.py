@@ -179,7 +179,7 @@ def close_task(conn, market_id: int, task_id: int, *, outcome: str,
 _ARTICLE_EXTRACTORS = ["owned_post", "coverage"]
 
 
-async def rebuild_events(market_id: int, task_id: int, uri: str) -> Dict[str, Any]:
+async def read_article_now(market_id: int, uri: str) -> Dict[str, Any]:
     """Give an article an editor just accepted its events now.
 
     An admitted article reaches the pages as an event in two steps the nightly
@@ -191,7 +191,9 @@ async def rebuild_events(market_id: int, task_id: int, uri: str) -> Dict[str, An
     is brought back when this article is its evidence again. Only those: an
     event rejected for any other reason still had evidence, and stays as it is.
 
-    What happened is written on the task (``resolution.events``).
+    Returns what happened: how the article was read, its events, and an
+    ``error`` when a step failed. The caller records it where the editor
+    looks (a review task, a news tip).
     """
     import asyncio
 
@@ -254,12 +256,24 @@ async def rebuild_events(market_id: int, task_id: int, uri: str) -> Dict[str, An
 
         await asyncio.to_thread(_extract)
     except Exception as exc:  # noqa: BLE001 — the Accept stands; the nightly run rebuilds
-        logger.exception("review task %s: rebuilding events for %s failed", task_id, uri)
+        logger.exception("rebuilding events for %s failed", uri)
         result["error"] = str(exc)[:300]
         try:
             conn.rollback()
         except Exception:  # noqa: BLE001
             pass
+    finally:
+        conn.close()
+    return result
+
+
+async def rebuild_events(market_id: int, task_id: int, uri: str) -> Dict[str, Any]:
+    """Read an article accepted from the review queue now, and write what
+    happened on its task (``resolution.events``)."""
+    from app.database import get_database_instance
+
+    result = await read_article_now(market_id, uri)
+    conn = get_database_instance()._temp_get_connection()
     try:
         conn.execute(text("""
             UPDATE bw_review_tasks

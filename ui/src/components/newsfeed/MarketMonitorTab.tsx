@@ -22,6 +22,7 @@ import { MarketFindingsView } from './MarketFindingsView';
 import { MarketBriefingsView } from './MarketBriefingsView';
 import { MarketReadersView } from './MarketReadersView';
 import { MarketHeldPostsView } from './MarketHeldPostsView';
+import { MarketNewsTipsView } from './MarketNewsTipsView';
 import { MarketAnalystFeeds } from './MarketAnalystFeeds';
 import { DataTable } from './DataTable';
 import { ConfidenceGate, type ThinPanel } from './ConfidenceGate';
@@ -70,7 +71,7 @@ import {
  * pipeline: health, sources, the raw corpus and event feed, and dataset
  * export — "what did we collect and is it working", a different question
  * from "what does the market show", with its own sub-navigation below. */
-type View = 'findings' | 'analysis' | 'voices' | 'horizon' | 'collection' | 'briefings' | 'vendors' | 'readers' | 'held';
+type View = 'findings' | 'analysis' | 'voices' | 'horizon' | 'collection' | 'briefings' | 'vendors' | 'readers' | 'tips' | 'held';
 type CollectionSubView = 'overview' | 'health' | 'coverage' | 'wire' | 'data' | 'sourcemap';
 /** Segments over the same vendor set. */
 type Segment = 'all' | 'review' | 'entrants';
@@ -1726,6 +1727,7 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
             ['briefings', 'Reports'],
             ['vendors', `Vendors${market?.vendors ? ` (${market.vendors})` : ''}`],
             ['readers', 'Readers'],
+            ['tips', 'News tips'],
             ['held', 'Held posts'],
           ] as [View, string][]).map(([id, label]) => (
             <button key={id} onClick={() => setView(id)}
@@ -2601,6 +2603,9 @@ export function MarketMonitorTab({ onFeedChanged }: { onFeedChanged?: () => void
         <MarketHorizonView marketId={marketId} onVendor={openVendorPage} />
       )}
 
+      {view === 'tips' && marketId !== null && (
+        <MarketNewsTipsView marketId={marketId} />
+      )}
       {view === 'held' && marketId !== null && (
         <MarketHeldPostsView marketId={marketId} />
       )}

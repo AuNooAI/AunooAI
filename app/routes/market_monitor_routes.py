@@ -2065,6 +2065,76 @@ def _held_row(conn, market_id: int, kind: str, row_id: int) -> Dict[str, Any]:
     return dict(row)
 
 
+# ---------------------------------------------------------------------------
+# News tips: accept one onto the pages, or decline it
+# ---------------------------------------------------------------------------
+
+_TIP_READS: set = set()
+
+
+def _who(session) -> str:
+    """The signed-in editor's username. ``verify_session_api`` returns the
+    user's record for a password login and the session for an OAuth one."""
+    if isinstance(session, dict):
+        user = session.get("username") or session.get("user") or session.get("email")
+        if isinstance(user, dict):
+            user = user.get("username") or user.get("email")
+        return str(user or "editor")
+    return str(getattr(session, "username", None) or "editor")
+
+
+@router.get("/markets/{market_id}/news-tips")
+async def list_news_tips(market_id: int, session=Depends(verify_session_api)):
+    """Open news tips and the ones handled in the last 30 days. Opening the
+    list also closes any open tip whose link the market already holds."""
+    from app.services import market_tips
+
+    def _work():
+        conn = _conn()
+        try:
+            _load_market(conn, market_id)
+            return market_tips.list_tips(conn, market_id)
+        finally:
+            conn.close()
+
+    return await asyncio.to_thread(_work)
+
+
+@router.post("/markets/{market_id}/news-tips/{tip_id}/accept")
+async def accept_news_tip(market_id: int, tip_id: int, session=Depends(verify_session_api)):
+    """Fetch the tip's link, store it as a market article and have it read.
+    The read (model calls) runs in the background; the tab shows its result."""
+    from app.services import market_tips
+
+    try:
+        out = await market_tips.accept(market_id, tip_id, _who(session))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if out.get("read"):
+        job = asyncio.create_task(market_tips.read_and_record(market_id, tip_id, out["uri"]))
+        _TIP_READS.add(job)
+        job.add_done_callback(_TIP_READS.discard)
+    return out
+
+
+@router.post("/markets/{market_id}/news-tips/{tip_id}/decline")
+async def decline_news_tip(market_id: int, tip_id: int, session=Depends(verify_session_api)):
+    from app.services import market_tips
+
+    def _work():
+        conn = _conn()
+        try:
+            _load_market(conn, market_id)
+            try:
+                return market_tips.decline(conn, market_id, tip_id, _who(session))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        finally:
+            conn.close()
+
+    return await asyncio.to_thread(_work)
+
+
 @router.post("/markets/{market_id}/held-posts/{kind}/{row_id}/release")
 async def release_held_post(market_id: int, kind: str, row_id: int,
                             session=Depends(verify_session_api)):

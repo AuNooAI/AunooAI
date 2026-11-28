@@ -28,7 +28,7 @@
         {% endif %}
       };
     </script>
-    <script type="module" crossorigin src="/static/trend-convergence/assets/newsfeed-CA59xcS4.js"></script>
+    <script type="module" crossorigin src="/static/trend-convergence/assets/newsfeed-CXAlxTgR.js"></script>
     <link rel="modulepreload" crossorigin href="/static/trend-convergence/assets/index-M-Z1jtMY.js">
   </head>
 
