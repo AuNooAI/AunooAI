@@ -31,7 +31,7 @@ _28 November 2026 · cyberfuturists.com marketing pages and the market map_
 None. This is a design update with no new claim or offer.
 
 ## Limits and what's next
-- The wire previews are pictures taken on 28 November. The page says they update weekly, and that
-  weekly job is not scheduled yet.
+- The wire previews are pictures, not live charts. The site retakes them every Monday morning, so
+  they can be up to a week old. The date under the cards says when.
 - Heroes keep the live site's tighter spacing under the menu, 44px less than the designer's copy.
 - The sign-in, account and vendor directory pages are a separate app. They got the new menu order only.

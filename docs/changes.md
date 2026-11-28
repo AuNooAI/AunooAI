@@ -59,8 +59,14 @@ either tag. I did not find the date the feeds changed.
 Cyberfuturists only. Marketing rebuilt with `content.rebuild_site()`, React app rebuilt with
 `npx vite build`, `cyberfuturists-site.service` restarted once for the API fix.
 
-Not done: the weekly recapture of the wire pictures is not scheduled. The page says "updated weekly".
-The edit to `scripts/weekly_sync.sh` was blocked by the permission classifier and is left for Oliver.
+The weekly recapture of the wire pictures is scheduled (site commits `7887d06`, `66f8a38`). Oliver
+approved the edit after the permission classifier blocked it. `scripts/weekly_sync.sh` now runs
+`capture-market-wires.mjs` with the site's Node 22 before the rebuild, every Monday at 06:15, and
+commits the eight pictures and the capture date when they changed. A market site that fails keeps
+last week's pictures, and a failed capture does not stop the rebuild. We ran the new step alone as
+orochford with cron's bare PATH: all four sites captured, exit 0. The full Monday script was not
+run, because its investor step spends Bright Data money.
+
 ## 2026-11-27 — Wiley Q4: final executive brief, five chapters checked against primary sources, 243-page package assembled; Bright Data page-fetch name fixed on bugfixing
 
 ### Goal
