@@ -54,6 +54,14 @@ site-wide rules to the app's shared parts (site commit `43eb53a`):
 - **Sentence case.** 16 form labels and notices ("Full Name" to "Full name", "Company Information" to
   "Company information") and one section title ("Who's funding who?").
 - **Select arrows.** Her rule for native selects (our chevron, 16px in from the right) is in `index.css`.
+- **One typeface, no capitals-only labels** (site commit `efe2b32`, after Oliver asked whether the investor network
+  was covered; the first pass had missed this). The app loaded Geist Mono and used it on about 30 labels, with
+  capitals on the investor graph's list headings, country and date lines, the Portal's badges and "VERIFIED" /
+  "ACQUIRED". `font-mono` in `tailwind.config.ts` now resolves to Geist, the Geist Mono import is gone from
+  `main.tsx`, and the capitals are removed. The two Admin text editors keep a system monospace font through a new
+  `font-code` class. Measured live on `/investors`, `/embed/investor-network`, `/vendors`, a vendor profile, an
+  investor profile, `/feeds` and `/auth` at 1440 and 390 wide: Geist is the only font in use and no element is
+  capitals-only. The home page's investor section (`InvestorNetwork.astro`) is byte-identical to the designer's file.
 
 We also fixed a bug this check found. Vendor and investor profile pages were 48px wider than a phone screen,
 because `main` had `box-content` with `w-full`. Both now use `box-border` with a 1248px cap, the same desktop width.
