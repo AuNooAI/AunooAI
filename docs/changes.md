@@ -38,6 +38,32 @@ One repair to her copy: a brand-name replace had turned the X link into `x.com/C
 React app (`web/`): Research first in the menu, sentence-case buttons, and its `Ticker.tsx` removed,
 because it imported the deleted `ticker.ts` and the bar is Home-only now.
 
+### Feature: the app pages carry the same restyle
+Oliver asked for the rest of her restyle on the pages the React app serves (`/vendors`, `/investors`, `/rfp`,
+`/auth`, `/feeds`, the portal, Admin and the rest). Her copy has no versions of these pages, so we applied her
+site-wide rules to the app's shared parts (site commit `43eb53a`):
+
+- **No labels above titles.** `PageHero.tsx` and `Section.tsx` no longer take or draw an `eyebrow`; 27 call sites
+  lost the prop, and five decorative labels in cards went too. Labels that carry data or a status stay: the
+  investor kind, the vendor's main tag, "Coming soon" and "Open beta". The RFP page title became
+  "Build an AI SOC RFP (beta)", because the label was the only place that said beta.
+- **Headings.** Page titles have a 55px line height (was 51px) and 30px body lines. Section titles are 40px
+  (were 50px), capped at 820px, with the text at the 34rem reading width.
+- **Film grain.** `index.css` has her `.grain` layer with the same noise tile, and `App.tsx` draws it on every
+  page except `/embed/*`, which other sites frame. It sits at z-index 39, under the app's z-40 header.
+- **Sentence case.** 16 form labels and notices ("Full Name" to "Full name", "Company Information" to
+  "Company information") and one section title ("Who's funding who?").
+- **Select arrows.** Her rule for native selects (our chevron, 16px in from the right) is in `index.css`.
+
+We also fixed a bug this check found. Vendor and investor profile pages were 48px wider than a phone screen,
+because `main` had `box-content` with `w-full`. Both now use `box-border` with a 1248px cap, the same desktop width.
+
+Checked live at 1440 and 390 wide on ten app pages: no element sits above any page title, section titles
+measure 40px, the grain layer is present and the header stays on top of it, with no script errors. Profile
+pages measure 0px of sideways overflow. Pages behind sign-in (portal, RFP list, vendor form, Admin) share the
+same parts but were not opened signed in. Not touched: the standalone RFP Builder at `/rfp/builder`, which is a
+separate page built by `scripts/build_rfp.py`, and old page files the app no longer routes to.
+
 ### Fix: "Latest from the markets" showed stories from 6 November
 Site commit `a43a0b9`, **`api/content.py`** `_fetch_latest`. The market wires' feeds no longer tag items
 `new_development`; every `?kind=events` item carries `event` plus its type. The filter kept only the old

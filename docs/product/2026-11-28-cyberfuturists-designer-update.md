@@ -31,6 +31,7 @@ _28 November 2026 · cyberfuturists.com marketing pages and the market map_
 None. This is a design update with no new claim or offer.
 
 ## Limits and what's next
+- The app pages (vendor directory, investors, RFP list, sign-in, data feeds, portal) now follow the same look: no small label above titles, smaller section titles, film grain and sentence-case form labels. The RFP Builder itself, once you open an RFP, is a separate page and still has its earlier look.
 - The wire previews are pictures, not live charts. The site retakes them every Monday morning, so
   they can be up to a week old. The date under the cards says when.
 - The space under the menu on marketing pages is the designer's 184px. The app pages (vendor directory, RFP Builder, investors, sign-in) match it at every screen width, phones included.
