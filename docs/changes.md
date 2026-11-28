@@ -6,7 +6,7 @@ adapter, and asked for it in our humanizer. The humanizer is the `humanize-mcp` 
 `/home/orochford/humanize-mcp`, which 20 site venvs load as an editable install, plus the wrapper
 `app/services/wiley_humanizer.py`. Until now it had one way of working: hand the whole text to a model.
 
-It covers three trees: `humanize-mcp` (commit `3604e87`), this one, and
+It covers three trees: `humanize-mcp` (commit `3604e87`), this one (commit `faa9f1b2`), and
 `/home/orochford/sites/cyberfuturists` (commit `433f7a3`).
 
 ### Feature: the harness and a detector-based adapter (`humanize-mcp`)
@@ -101,8 +101,12 @@ Oliver asked for a humanizer review of "the ambient AI in healthcare report".
   change. Each site: backup beside each file (`.bak-patchmode-20261128`), `py_compile` in its own venv, and
   the stubbed `humanize_bundle_payload` check (letter gets `patch`). All six restarted with
   `scripts/restart_when_quiet.sh` between 20:21 and 20:29, each answering 302 with 0 tracebacks.
-- **bugfixing** was ingesting keyword groups back to back, so its restart waits on
-  `/var/tmp/bugfixing_boundary_restart.sh`. Until that restart the running service has the old code.
+- **bugfixing** was ingesting keyword groups back to back, so `restart_when_quiet.sh` could not be used.
+  `/var/tmp/bugfixing_boundary_restart.sh` found no ingest boundary in a first 9-minute wait, then restarted
+  the service at 20:38:47 on a second run, when ingest read 0. After the restart the service is active, the
+  login page answers 301 and the journal has 0 tracebacks. The wrapper change is commit `faa9f1b2`.
+- **State at 20:45:** all seven sites (bugfixing, aisecurity, ctem, dalet, jabra, wbm, wileytest) are active,
+  were restarted after their files changed, and have `mode=letter_mode()` in `wiley_bundle_supervisor.py`.
 - **Not touched:** the 13 stopped sites that also carry `wiley_humanizer.py` (abbott, abm, bwtemplate,
   ibaset, interroll, oviva, panaya, pbm, pearson, peri, sage, sunstar, wiley). They need the same patch
   when revived.

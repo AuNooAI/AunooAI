@@ -38,8 +38,8 @@ alone on purpose. It also makes more, smaller model calls: 2 to 9 per report aga
 ## Release notes (internal only)
 
 - New humanizer mode that edits one sentence at a time and keeps an edit only if a code check passes.
-- The Wiley executive letter uses it on wileytest, wbm, aisecurity, ctem, dalet and jabra now, and on
-  bugfixing after its next restart.
+- The Wiley executive letter uses it on bugfixing, wileytest, wbm, aisecurity, ctem, dalet and jabra. All
+  seven were restarted on 28 November between 20:21 and 20:38.
 - `HUMANIZE_MODE=patch` or `rewrite` in a site's settings chooses the mode for everything.
 - cyberfuturists.com: removed an out-of-date writing-standard line from the ambient scribes report's two
   markdown files.
