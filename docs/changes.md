@@ -1,3 +1,132 @@
+## 2026-11-28 — Humanizer: a patch mode that code reviews, used for the Wiley executive letter
+
+### Goal
+Oliver pasted a small harness that applies reviewed text edits one passage at a time, with an example
+adapter, and asked for it in our humanizer. The humanizer is the `humanize-mcp` package at
+`/home/orochford/humanize-mcp`, which 20 site venvs load as an editable install, plus the wrapper
+`app/services/wiley_humanizer.py`. Until now it had one way of working: hand the whole text to a model.
+
+It covers three trees: `humanize-mcp` (commit `3604e87`), this one, and
+`/home/orochford/sites/cyberfuturists` (commit `433f7a3`).
+
+### Feature: the harness and a detector-based adapter (`humanize-mcp`)
+- **`src/humanize_mcp/harness.py`** is Oliver's code. Only the module name changed, in the docstring and in
+  the `__main__` line that keeps dataclass identities the same for adapters. His example adapter is
+  `src/humanize_mcp/harness_demo_adapter.py`; it calls no model and backs the command-line test.
+- **`src/humanize_mcp/patching.py`** is the adapter the humanizer runs. `TellPatcher.find_issues` runs
+  `detect_ai_tells`, widens each tell to its sentence on one line, and merges tells in the same sentence
+  into one finding, busiest sentence first. `propose_edits` makes one model call per finding and reads
+  `{"replacements": [...]}` from the reply. `review_patch` is the reviewer.
+- **The reviewer is code, not a model.** The pasted adapter notes say to use a separate review call. Our
+  rule since 25 Oct is that no model gives a verdict on model output, so `review_patch` approves only what
+  it can measure: the flagged tell is gone; the revised paragraph has no tell the paragraph did not already
+  have; every figure, capitalised name, quotation, link, qualifier ("may", "about", "median"), negation and
+  attribution ("claims", "says", "according to") is still there and none is added; bold markers, first-letter
+  case, end punctuation and edge spacing are unchanged; at least 60% of the other words survive
+  (`MIN_WORD_RETENTION`, compared on a crude stem). The rating (3 to 5) rises with the share of words kept.
+- **Only wording tells are patched** (`PATCHABLE_TYPES`, 19 of the detector's 36 types). Bold labels,
+  heading case, lists of three and paragraph rhythm are left alone because they are choices made across a
+  document. Unnamed sources and vague connections are left alone because the fix needs a fact the sentence
+  does not hold.
+- **Protected text** (`protected_spans`): URLs, whole markdown links including their text, inline code,
+  quotations of 12 characters or more, and bracket citations. A sentence that holds one is narrowed to the
+  tell's own words. A bare dash is patched together with the spaces beside it.
+- **`humanize_patch(text, complete=...)`** runs the harness and returns `text`, `changed`, `tells_before`,
+  `tells_after`, `patches`, `stop_reason` and the harness `report`.
+- **`src/humanize_mcp/server.py`**: new MCP tool `humanize_patch`, using the configured provider for
+  proposals. `README.md` has a section on it.
+
+### Feature: `HUMANIZE_MODE` and the executive letter (`app/services/wiley_humanizer.py`)
+- `humanize_text(..., mode=None)` takes `"rewrite"` or `"patch"`. With no argument it reads
+  `HUMANIZE_MODE` from the environment, default `rewrite`. The variable is not set in this site's `.env`.
+- `_humanize_by_patches` runs the synchronous harness in a worker thread (`asyncio.to_thread`) and hands
+  each model call back to the event loop with `run_coroutine_threadsafe`, so the loop is not blocked.
+- `letter_mode()` returns `patch` unless `HUMANIZE_MODE` is set. `humanize_bundle_payload` passes it for
+  `exec_summary.letter` only, and the letter regenerate path in `app/services/wiley_bundle_supervisor.py`
+  does the same. Every other field and caller still gets the full rewrite.
+
+### Measured (Sonnet 5.5, stored texts from this site's database)
+The reviewer changed between runs, so each line says which reviewer it used.
+- Full rewrite, five signal reports: tells 11→2, 23→14, 30→5, 36→6, 14→5. One call each, 7 to 13 seconds.
+  No figure or link changed. One quotation's full stop moved inside the quote marks. It removed every bold
+  label on the two reports checked for that (18→0 and 4→0).
+- Patch mode, first reviewer, three reports: 11→4, 23→6, 30→12. Reading the patches showed it stripped bold
+  labels, replaced a lone dash with words and left a space before the comma, and reshuffled lists of three.
+  Those three gaps are closed and each has a test.
+- Patch mode, tightened reviewer, six texts: 11→6, 23→18, 30→18, 36→27, 23→21, 56→52. 2 to 9 model calls and
+  7 to 32 seconds each. No figure, quotation or link changed and no bold label was removed. Of the tells
+  left, 71 were bold, 51 heading case, 8 lists of three, and 6 were wording tells in sentences it could not
+  safely take on.
+- Reading all 28 patches from that run: one changed the claim ("The company claims this represents a
+  shift…" became "The company says … now run in parallel"), and one read worse ("emphasizes services"
+  became "points out services"). Attribution words are now qualifiers and the first is rejected; replaying
+  the 28 through the final reviewer keeps 27. Code cannot see the second kind.
+- Final reviewer, two reports, both modes: patch 36→27 and 14→11; rewrite 36→6 and 14→5.
+- Stored Q4 2026 executive letter (3,752 characters): its 6 tells are all bold section headers. The rewrite
+  changed the letter's wording and left 6 tells. Patch mode made no model call and changed nothing. This
+  letter had already been humanized once; patch mode has not yet run on a freshly generated letter.
+
+### Review: the Cyberfuturists ambient scribes report
+Oliver asked for a humanizer review of "the ambient AI in healthcare report".
+- **Error on my side.** I reviewed `/home/orochford/report/ambient-scribes-full.md`, a copy from 7 Nov
+  written in Simplified Technical English, and gave six style suggestions. The live source is
+  `sites/cyberfuturists/marketing/public/research/ambient-scribes/full.md`, which was rewritten into plain
+  English the same day (`0b4e8e3`, `e49b3b3`, `aec87b5`) and already did what I suggested. I found this
+  only when asked to apply the changes. No edit was made from the wrong copy.
+- **Live report result:** 75 detector flags, none a wording tell in the prose: 53 bold evidence labels and
+  figures, 13 inside source links, 6 lists of three, 3 single hits. Patch mode finds nothing to change.
+- **Defect found by the review:** the only patch-mode finding on the old copy was "delves" in a cited
+  headline, because link text was not protected. Fixed in `protected_spans`, with a test.
+- **Fix:** both markdown files said the text follows Simplified Technical English, which stopped being true
+  on 7 Nov. Removed the `writing_standard:` line and the Notes for agents line from `full.md` and
+  `ambient-scribes.md` (four lines).
+
+### Verification
+- `humanize-mcp`: `pytest tests` gives 59 passed. 20 are new, in `tests/test_patching.py`.
+- This tree: `py_compile` of both changed files passes. `tests/test_wiley_publication.py`,
+  `test_wiley_evidence_gates.py`, `test_wiley_review6_group_d.py` and `test_mcp_prose_tools.py`: 260 passed.
+- A direct call of `humanize_bundle_payload` with a stubbed `humanize_text` shows the letter gets `patch`
+  and the other fields get no mode; with `HUMANIZE_MODE=rewrite` the letter gets `rewrite`.
+- `curl` of `cyberfuturists.com/research/ambient-scribes.md` and `/research/ambient-scribes/full.md`: both
+  return 200 with no "STE100" line.
+
+### Propagation
+- **`humanize-mcp`** is one checkout shared by every site that has it installed. Committed as `3604e87` on
+  branch `wikipedia-signs-2026-11`, not pushed. The Claude Code plugin's server runs from GitHub and will
+  not have `humanize_patch` until the repository is pushed.
+- **Six running sites got the wrapper change the same evening**, on Oliver's instruction: aisecurity, ctem,
+  dalet, jabra, wbm and wileytest. The canonical diff applied with `patch -p1` on ctem, dalet, jabra and
+  wileytest (offsets only, no fuzz). aisecurity and wbm have an older `_do` and an older lock test on the
+  letter, so two hunks failed there and were applied by hand without bringing over the unrelated lock
+  change. Each site: backup beside each file (`.bak-patchmode-20261128`), `py_compile` in its own venv, and
+  the stubbed `humanize_bundle_payload` check (letter gets `patch`). All six restarted with
+  `scripts/restart_when_quiet.sh` between 20:21 and 20:29, each answering 302 with 0 tracebacks.
+- **bugfixing** was ingesting keyword groups back to back, so its restart waits on
+  `/var/tmp/bugfixing_boundary_restart.sh`. Until that restart the running service has the old code.
+- **Not touched:** the 13 stopped sites that also carry `wiley_humanizer.py` (abbott, abm, bwtemplate,
+  ibaset, interroll, oviva, panaya, pbm, pearson, peri, sage, sunstar, wiley). They need the same patch
+  when revived.
+- **Effect on wileytest and wbm:** the next Wiley bundle build or letter regenerate humanizes the executive
+  letter by patches. No other site's `.env` sets `HUMANIZE_MODE`.
+- **Cyberfuturists:** the two edited files were copied into the live build
+  (`marketing/builds/20261128T171839684734/research/`) and `marketing/dist/` by hand, and committed as
+  `433f7a3`. I did not run a site rebuild, because that tree has uncommitted market-guide work a rebuild
+  could have published. Before the copy, the live files were byte-identical to `HEAD`.
+
+### Not done
+- The same Simplified Technical English sentence is still on the report's web page
+  (`marketing/src/content/ambient-scribes.ts:2888`), the explorer footer
+  (`marketing/sources/ambient-scribes/explore.html:206`) and the preview footer (`preview.html:224`). The
+  PDF was not checked.
+- The detector still counts words inside links and the report's bold evidence labels as tells. That is why
+  a clean report scored 5 flags per 1,000 words.
+
+### Lessons
+- ALWAYS find the file the site serves before reviewing "the report". Check the build script or the nginx
+  root, and compare dates. A folder named `report/` in the home directory is not evidence of being current.
+- Read the accepted patches, not only the before and after counts. All three reviewer gaps and the
+  attribution loss were invisible in the numbers.
+
 ## 2026-11-28 — aisocnews.com: every page of the designer's 24 Nov build is on the live site
 
 ### Goal

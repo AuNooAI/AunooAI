@@ -4188,10 +4188,10 @@ async def _regenerate_stage_body(
         try:
             from app.services.wiley_humanizer import (
                 humanize_text, strip_forecast_verdicts, ground_check_exec_summary,
-                humanize_enabled)
+                humanize_enabled, letter_mode)
             if humanize_enabled() and new_payload.get("letter") \
                     and not _is_locked("exec_summary.letter", locked_keys):
-                h = await humanize_text(new_payload["letter"])
+                h = await humanize_text(new_payload["letter"], mode=letter_mode())
                 letter = h["text"] if h.get("changed") else new_payload["letter"]
                 v = await strip_forecast_verdicts(letter)
                 letter = v["text"] if v.get("changed") else letter

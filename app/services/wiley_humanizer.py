@@ -494,6 +494,65 @@ _THRESHOLD = int(os.getenv("HUMANIZE_TELL_THRESHOLD", "3"))
 _MODEL = os.getenv("HUMANIZE_MODEL", default_model("standard"))
 
 
+# How humanize_text removes tells.
+#   "rewrite": one model call rewrites the whole text (the original behaviour).
+#   "patch":   the detector picks each flagged sentence, the model proposes
+#              replacements for that sentence only, and code accepts one only
+#              if the tell is gone and every figure, name, quotation, link and
+#              qualifier is still there. Text outside a patch is not touched.
+def _humanize_mode() -> str:
+    mode = os.getenv("HUMANIZE_MODE", "rewrite").strip().lower()
+    return mode if mode in {"rewrite", "patch"} else "rewrite"
+
+
+def letter_mode() -> str:
+    """Mode for the executive letter: "patch" unless HUMANIZE_MODE says otherwise.
+
+    The letter is the most fact-dense prose in the bundle and its bold section
+    headers are part of its format. Measured on the stored Q4 2026 letter
+    (28 Nov 2026): its 6 remaining tells were all those headers, and the full
+    rewrite changed the wording of the whole letter without removing one.
+    Patch mode made no model call and left it alone.
+    """
+    return _humanize_mode() if os.getenv("HUMANIZE_MODE", "").strip() else "patch"
+
+
+async def _humanize_by_patches(text: str, result: dict) -> dict:
+    """Patch-mode body of ``humanize_text``. Fills and returns ``result``.
+
+    The harness is synchronous and calls the model once per flagged sentence,
+    so it runs in a worker thread and hands each model call back to this
+    event loop. Nothing here blocks the loop.
+    """
+    import asyncio
+    from humanize_mcp.patching import humanize_patch
+    from app.ai_models import AIModelFactory
+
+    model = AIModelFactory.get_model(_MODEL)
+    loop = asyncio.get_running_loop()
+
+    def complete(system_prompt: str, user_prompt: str) -> str:
+        future = asyncio.run_coroutine_threadsafe(
+            model.agenerate_response(
+                [{"role": "system", "content": system_prompt},
+                 {"role": "user", "content": user_prompt}],
+                temperature=0.4, max_tokens=1000,
+            ), loop)
+        return future.result(timeout=180) or ""
+
+    patched = await asyncio.to_thread(humanize_patch, text, complete=complete)
+    result["tells_after"] = patched["tells_after"]
+    result["patches"] = patched["patches"]
+    result["stop_reason"] = patched["stop_reason"]
+    if patched["changed"]:
+        result["text"] = patched["text"]
+        result["changed"] = True
+    logger.info("humanize (patch): %d → %d tells, %d patch(es), stopped on %s",
+                result["tells_before"], result["tells_after"],
+                len(patched["patches"]), patched["stop_reason"])
+    return result
+
+
 def humanize_enabled() -> bool:
     return os.getenv("WILEY_HUMANIZE", "true").strip().lower() not in {"0", "false", "no", "off"}
 
@@ -513,15 +572,20 @@ def count_tells(text: str) -> int:
 async def humanize_text(text: str, *, formality: str = "formal",
                         paragraph_style: str = "preserve",
                         tone: str = "neutral",
-                        threshold: Optional[int] = None) -> dict:
+                        threshold: Optional[int] = None,
+                        mode: Optional[str] = None) -> dict:
     """Rewrite ``text`` to strip AI tells IF it's above threshold.
 
     ``threshold`` overrides ``HUMANIZE_TELL_THRESHOLD`` for this call. Customer
     -facing slide prose is short — two or three sentences — so the default of
     3 lets a passage through that would read as slop at that length.
 
-    Returns ``{text, changed, tells_before, tells_after}``. On any failure
-    returns the original text unchanged (never blocks report generation).
+    ``mode`` is "rewrite" or "patch" and overrides ``HUMANIZE_MODE`` for this
+    call. See ``_humanize_mode``.
+
+    Returns ``{text, changed, tells_before, tells_after}``, plus ``patches``
+    and ``stop_reason`` in patch mode. On any failure returns the original
+    text unchanged (never blocks report generation).
     """
     result = {"text": text, "changed": False, "tells_before": 0, "tells_after": 0}
     if not humanize_enabled() or not text or not text.strip():
@@ -536,6 +600,11 @@ async def humanize_text(text: str, *, formality: str = "formal",
         result["tells_before"] = len(before)
         if len(before) <= limit:
             return result  # clean enough; don't spend a model call
+
+        if (mode or _humanize_mode()) == "patch":
+            # tone / formality / paragraph_style do not apply: a patch keeps
+            # the voice of the text around it.
+            return await _humanize_by_patches(text, result)
 
         user_prompt = build_user_prompt(
             text, tone=tone, formality=formality, paragraph_style=paragraph_style,
@@ -582,13 +651,13 @@ async def humanize_bundle_payload(payload: dict, *, locked_keys: list = None) ->
         # letter on a plain rebuild (17 Oct 2026).
         return any(path == k or path.startswith(k + ".") or path.startswith(k + "[") for k in locked)
 
-    async def _do(path, getter, setter):
+    async def _do(path, getter, setter, mode=None):
         if _is_locked(path):
             return
         cur = getter()
         if not isinstance(cur, str) or not cur.strip():
             return
-        r = await humanize_text(cur)
+        r = await humanize_text(cur, mode=mode)
         if r["changed"]:
             setter(r["text"])
         summary[path] = {"before": r["tells_before"], "after": r["tells_after"],
@@ -598,7 +667,8 @@ async def humanize_bundle_payload(payload: dict, *, locked_keys: list = None) ->
     if isinstance(es, dict) and es.get("letter"):
         await _do("exec_summary.letter",
                   lambda: es.get("letter"),
-                  lambda v: es.__setitem__("letter", v))
+                  lambda v: es.__setitem__("letter", v),
+                  mode=letter_mode())
 
     if payload.get("strategic_overview"):
         await _do("strategic_overview",
