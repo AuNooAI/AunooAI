@@ -181,6 +181,8 @@ def test_mm20_the_report_names_only_authorized_vendors(conn, market):
     # page must stay clean.
     page = re.sub(r'<details[^>]*id="mm-horizon".*?</details>', '', html,
                   flags=re.S)
+    # The Cyber Futurists design draws the map as a card between two comment marks.
+    page = re.sub(r'<!--mm-horizon-->.*?<!--/mm-horizon-->', '', page, flags=re.S)
     assert page != html, 'the horizon drawer was not found to strip'
 
     # The production rule, for the same reason as the feed test below: a

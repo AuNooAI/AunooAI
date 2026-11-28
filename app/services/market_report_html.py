@@ -18,6 +18,7 @@ fields on the objects this module receives, never decisions it makes.
 """
 
 import base64
+import contextvars
 import json
 import math
 import logging
@@ -537,7 +538,33 @@ def _brand_line() -> str:
             '</span>')
 
 
+# The Analyst View's drawers (Evidence, Tracked vendors, How this was measured) are drawn with the Cyber
+# Futurists blocks (market_cf_blocks) when the market uses that design. build_market_report sets this for the
+# length of one build; the drawer helpers read it through _blocks() and return the old markup when it is None.
+_CF_BLOCKS: contextvars.ContextVar = contextvars.ContextVar("mm_cf_blocks", default=None)
+
+
+def _blocks():
+    """``market_cf_blocks`` while a report in the Cyber Futurists design is being built, else None."""
+    return _CF_BLOCKS.get()
+
+
+def _cf_blocks_for(market: Dict[str, Any]):
+    """The blocks module for this market's design, or None (old design, or a tree without the module)."""
+    if cf_design(market) is None:
+        return None
+    try:
+        from app.services import market_cf_blocks
+    except ImportError as exc:                                    # noqa: BLE001
+        logger.error("market_cf_blocks is missing from this tree; the drawers keep the old markup: %s", exc)
+        return None
+    return market_cf_blocks
+
+
 def _stat(label: str, value: str, hint: str = "") -> str:
+    cfb = _blocks()
+    if cfb:
+        return cfb.stat(label, value, hint)
     return (f'<div class="mm-stat"><div class="l">{esc(label)}</div>'
             f'<div class="v">{esc(value)}</div>'
             + (f'<div class="h">{esc(hint)}</div>' if hint else "")
@@ -564,6 +591,9 @@ def _reading(net: Optional[float], *, subject: str = "Coverage in the latest wee
     verb = "leaned positive" if tone == "pos" else \
            "leaned negative" if tone == "neg" else "was mixed"
     sign = "+" if net > 0 else ""
+    cfb = _blocks()
+    if cfb:
+        return cfb.paragraph(f'{esc(subject)} {verb} ({sign}{net}%).')
     return (f'<p class="mm-reading {tone}"><span class="dot"></span>'
             f'{esc(subject)} {verb} ({sign}{net}%).</p>')
 
@@ -619,11 +649,10 @@ def _fmt_range(start: str, end: str) -> str:
     return f"{s.strftime('%-d %B %Y')} – {e.strftime('%-d %B %Y')}"
 
 
-def _pct_row(label: str, measured: int, total: int) -> str:
+def _pct_cells(label: str, measured: int, total: int) -> List[tuple]:
+    """One row of the coverage table, as cells for ``_table``."""
     pct = f"{measured / total * 100:.0f}%" if total else "—"
-    return (f'<tr><td>{esc(label)}</td>'
-            f'<td class="mm-num">{measured} / {total}</td>'
-            f'<td class="mm-num">{pct}</td></tr>')
+    return [(esc(label), ""), (f"{measured} / {total}", "num"), (pct, "num")]
 
 
 def _coverage(coverage: Optional[Dict[str, Any]]) -> str:
@@ -640,11 +669,16 @@ def _coverage(coverage: Optional[Dict[str, Any]]) -> str:
         return ""
     cls = "mm-cover full" if coverage.get("complete") else "mm-cover"
     label = coverage.get("label", "")
+    cfb = _blocks()
+    if cfb:
+        return cfb.note((label[:1].upper() + label[1:] if label else label) + ".")
     return f'<div class="{cls}">{esc(label[:1].upper() + label[1:] if label else label)}.</div>'
 
 
 
-def _coverage_row(a: Dict[str, Any], *, kind: Optional[str] = None) -> str:
+def _coverage_cells(a: Dict[str, Any], *, kind: Optional[str] = None, cfb=None) -> List[tuple]:
+    """One article as the single cell of a table row. ``cfb`` (the Cyber Futurists blocks) draws the link and
+    the source line in that design; without it the cell is the old markup."""
     # Never print the raw news_source: an internal code like "xpoz:twitter"
     # must not reach a reader. source_label maps it to a public platform name.
     from app.services.market_briefing import source_label
@@ -653,10 +687,18 @@ def _coverage_row(a: Dict[str, Any], *, kind: Optional[str] = None) -> str:
              if cluster and cluster.get("size", 1) > 1 else "")
     badge = f'<span class="mm-kind">{esc(kind)}</span> ' if kind else ""
     headline = a.get("title") or a["uri"]
-    return (f'<tr><td>{badge}<a href="{esc(a["uri"])}">'
-            f'{esc(headline)}</a>{extra}'
-            f'<div class="mm-src">{esc(source_label(a.get("news_source")))}'
-            f' · {esc((a.get("published") or "")[:10])}</div></td></tr>')
+    meta = (f'{esc(source_label(a.get("news_source")))}'
+            f' · {esc((a.get("published") or "")[:10])}')
+    if cfb:
+        return [(f'{badge}{cfb.link(esc(a["uri"]), esc(headline))}{extra}{cfb.sub(meta)}', "")]
+    return [(f'{badge}<a href="{esc(a["uri"])}">'
+             f'{esc(headline)}</a>{extra}'
+             f'<div class="mm-src">{meta}</div>', "")]
+
+
+def _coverage_row(a: Dict[str, Any], *, kind: Optional[str] = None) -> str:
+    """The same article as an old-markup table row (the collected-records list)."""
+    return _tr(_coverage_cells(a, kind=kind))
 
 
 # ---------------------------------------------------------------------------
@@ -669,8 +711,8 @@ def _coverage_row(a: Dict[str, Any], *, kind: Optional[str] = None) -> str:
 ACTIVITY_TOP_N = 10
 
 
-def _activity_row(vendor: Dict[str, Any]) -> str:
-    """One vendor's row in the activity table.
+def _activity_cells(vendor: Dict[str, Any]) -> List[tuple]:
+    """One vendor's row in the activity table, as cells for ``_table``.
 
     A withheld index prints an em dash, never a zero. The three raw counts sit
     beside it because the index is a rank and the counts are the measurements
@@ -678,12 +720,10 @@ def _activity_row(vendor: Dict[str, Any]) -> str:
     """
     index = vendor.get("activity_index")
     shown = str(index) if index is not None else "&mdash;"
-    return ('<tr><td>' + esc(vendor.get("vendor") or "") + '</td>'
-            '<td class="mm-num">' + shown + '</td>'
-            '<td class="mm-num">' + str(vendor.get("posts") or 0) + '</td>'
-            '<td class="mm-num">' + str(vendor.get("jobs") or 0) + '</td>'
-            '<td class="mm-num">' + str(vendor.get("earned") or 0)
-            + '</td></tr>')
+    return [(esc(vendor.get("vendor") or ""), ""), (shown, "num"),
+            (str(vendor.get("posts") or 0), "num"),
+            (str(vendor.get("jobs") or 0), "num"),
+            (str(vendor.get("earned") or 0), "num")]
 
 
 def _bar_chart(rows: List[Dict[str, Any]], *, label_key: str, value_key: str,
@@ -696,6 +736,9 @@ def _bar_chart(rows: List[Dict[str, Any]], *, label_key: str, value_key: str,
     with no network access. Forty lines of SVG is cheaper than that constraint
     being violated by a script tag someone adds later.
     """
+    cfb = _blocks()
+    if cfb:
+        return cfb.bar_chart(rows, label_key=label_key, value_key=value_key)
     rows = [r for r in rows if r.get(value_key) is not None]
     if not rows:
         return '<p class="mm-src">Nothing to plot.</p>'
@@ -741,6 +784,9 @@ def _bar_chart(rows: List[Dict[str, Any]], *, label_key: str, value_key: str,
 def _stacked_chart(rows: List[Dict[str, Any]], *, label_key: str,
                    series: List[tuple], height_per_row: int = 20) -> str:
     """Horizontal stacked bars — one row per vendor, one segment per verdict."""
+    cfb = _blocks()
+    if cfb:
+        return cfb.stacked_chart(rows, label_key=label_key, series=series)
     if not rows:
         return '<p class="mm-src">Nothing to plot.</p>'
 
@@ -783,6 +829,9 @@ def _line_chart(rows: List[Dict[str, Any]], *, x_key: str,
     weeks below a coverage or scored-count floor, where "no data" and "zero"
     read as the same point unless the gap is real.
     """
+    cfb = _blocks()
+    if cfb:
+        return cfb.line_chart(rows, x_key=x_key, series=series, height=height)
     if not rows:
         return '<p class="mm-src">Nothing to plot.</p>'
     all_vals = [float(r[key]) for key, _, _ in series for r in rows
@@ -1699,7 +1748,7 @@ def _inc_switch_html(off_html: str, on_html: str, n: Optional[int] = None) -> st
 
 
 def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
-                     public_names: bool = False) -> str:
+                     public_names: bool = False, cf=None) -> str:
     """The map, the tiers, the not-rated list and the weights, in that order.
 
     ``public_names`` labels every rated vendor and lists every tier in full
@@ -1729,8 +1778,13 @@ def _horizon_section(horizon: Dict[str, Any], allowed: Optional[set], *,
     # Two shapes of the same map. The semicircle reads as a life cycle; the
     # grid puts scale on one axis and momentum on the other. The reader
     # picks; the arc is the one shown first.
-    out.append(_incumbent_switch(
-        horizon, lambda h: _horizon_block(h, names_allowed, cfg, full_view)))
+    if cf is not None and hasattr(cf, "report_map"):
+        # The Cyber Futurists design draws the map's controls itself (one row for both maps, the
+        # incumbents switch, Show and Highlight under the map). _HORIZON_JS still does the tooltips.
+        out.append(cf.report_map(horizon, names_allowed, cfg, full_view))
+    else:
+        out.append(_incumbent_switch(
+            horizon, lambda h: _horizon_block(h, names_allowed, cfg, full_view)))
     out.append(f'<script>{_HORIZON_JS}</script>')
     # The stored list holds every vendor listed-not-placed; pivoted ones get
     # their own line, since "bought" and "left for another market" are
@@ -1974,12 +2028,12 @@ def _mask_names(names: List[str], allowed: Optional[set]) -> List[str]:
     return shown
 
 
-def _voice_row(v: Dict[str, Any]) -> str:
-    """One account in the voices table: linked handle, who they are if we
-    have profiled them, and a link to their latest relevant post."""
+def _voice_cells(v: Dict[str, Any]) -> List[tuple]:
+    """One account in the voices table, as cells for ``_table``: linked handle,
+    who they are if we have profiled them, and a link to their latest relevant post."""
     handle = f'@{esc(v["author"])}'
     if v.get("profile_url"):
-        handle = f'<a href="{esc(v["profile_url"])}">{handle}</a>'
+        handle = _a(esc(v["profile_url"]), handle)
     acct = v.get("account") or {}
     tag = v.get("vendor_tag") or {}
     prefix = ""
@@ -1994,20 +2048,18 @@ def _voice_row(v: Dict[str, Any]) -> str:
             bits.append(f'{int(acct["followers"]):,} followers')
         who = prefix + " · ".join(bits)
         if acct.get("summary"):
-            who += f'<div class="mm-src">{esc(_clip(acct["summary"], 160))}</div>'
+            who += _sub(esc(_clip(acct["summary"], 160)))
     else:
         who = prefix + '<span class="mm-src">not profiled</span>'
     latest = v.get("latest_post") or {}
     if latest.get("url"):
-        latest_cell = (f'<a href="{esc(latest["url"])}">'
-                       f'{esc((v.get("last_seen") or "")[:10] or "post")}</a>')
+        latest_cell = _a(esc(latest["url"]),
+                         esc((v.get("last_seen") or "")[:10] or "post"))
     else:
         latest_cell = esc((v.get("last_seen") or "")[:10])
-    return (f'<tr><td>{handle}</td><td>{who}</td>'
-            f'<td>{esc(v["platform"])}</td>'
-            f'<td class="mm-num">{v["posts"]}</td>'
-            f'<td class="mm-num">{v["engagement"]}</td>'
-            f'<td class="mm-src">{latest_cell}</td></tr>')
+    return [(handle, ""), (who, ""), (esc(v["platform"]), ""),
+            (f'{v["posts"]}', "num"), (f'{v["engagement"]}', "num"),
+            (latest_cell, "src")]
 
 
 def _clip(text_value: str, limit: int) -> str:
@@ -2037,6 +2089,9 @@ def _spark(values: List[float], *, label: str) -> str:
     effort today not doing that elsewhere — the headcount series currently has
     two weekly points and its own ``thin_coverage`` flag.
     """
+    cfb = _blocks()
+    if cfb:
+        return cfb.spark(values, label)
     pts = [v for v in values if isinstance(v, (int, float))]
     if len(pts) < 4:
         return ""
@@ -2053,6 +2108,10 @@ def _spark(values: List[float], *, label: str) -> str:
 
 def _metric_card(label: str, hint: str, value: str, note: str,
                  spark: str = "", nospark: str = "", caption: str = "") -> str:
+    cfb = _blocks()
+    if cfb:
+        return cfb.stat(label, value, caption if spark else nospark, sub=hint,
+                        note_=note, spark_html=spark)
     body = spark or (f'<div class="n-nospark">{esc(nospark)}</div>'
                      if nospark else "")
     if spark and caption:
@@ -2156,6 +2215,9 @@ def _news_metrics(*, headcount: Optional[Dict[str, Any]],
         caption=("Completed weeks only. This week and last are still "
                  "coming in." if dropped else "")))
 
+    cfb = _blocks()
+    if cfb:
+        return cfb.stats_open() + "".join(cards) + cfb.stats_close()
     return f'<section class="n-metrics">{"".join(cards)}</section>'
 
 
@@ -2699,6 +2761,9 @@ def _drawer_open(title: str, blurb: str, anchor: str = "", *,
     file saved to disk with scripting off. The summary says what the drawer
     holds, because "More" on a closed drawer is a reason not to open it.
     """
+    cfb = _blocks()
+    if cfb:
+        return cfb.drawer_open(anchor, title, blurb, opened=opened)
     # The id goes on the <details>, not on a marker before it. An anchor
     # landing just outside a closed drawer scrolls to a shut door; on the
     # element itself, the script walking up from the target opens it.
@@ -2711,7 +2776,104 @@ def _drawer_open(title: str, blurb: str, anchor: str = "", *,
 
 
 def _drawer_close() -> str:
+    cfb = _blocks()
+    if cfb:
+        return cfb.drawer_close()
     return "</div></details>"
+
+
+# What goes inside a drawer, each piece in the old markup or, when the market uses the Cyber Futurists design,
+# as that design's block (see _blocks). The old output of every one of these is unchanged, byte for byte.
+
+def _sec(title: str, anchor: str = "") -> str:
+    """Open a titled section of a drawer; close it with ``</section>``. ``anchor`` is an id links can target."""
+    cfb = _blocks()
+    if cfb:
+        return cfb.section_open(title, anchor)
+    return (f'<span id="{esc(anchor)}"></span>' if anchor else "") + section_open(title)
+
+
+def _h(level: int, inner: str) -> str:
+    """A sub-heading (level 3 or 4 of the old report); ``inner`` is escaped already."""
+    cfb = _blocks()
+    return cfb.heading(inner, level) if cfb else f"<h{level}>{inner}</h{level}>"
+
+
+def _a(href: str, inner: str) -> str:
+    """An inline link; both arguments are escaped already."""
+    cfb = _blocks()
+    return cfb.link(href, inner) if cfb else f'<a href="{href}">{inner}</a>'
+
+
+def _sub(inner: str) -> str:
+    """The muted second line of a table cell."""
+    cfb = _blocks()
+    return cfb.sub(inner) if cfb else f'<div class="mm-src">{inner}</div>'
+
+
+def _ul(items: List[str]) -> str:
+    """A bulleted list of escaped items."""
+    cfb = _blocks()
+    return cfb.bullets(items) if cfb else "<ul>" + "".join(f"<li>{it}</li>" for it in items) + "</ul>"
+
+
+def _kinds(pairs: List[tuple]) -> str:
+    """The kinds of announcement with their counts, ``[(kind, n)]``, as a row of tags."""
+    cfb = _blocks()
+    if cfb:
+        return cfb.kinds([f"{'' if k is None else k} {n}" for k, n in pairs])
+    return "<p>" + " ".join(f'<span class="mm-kind">{esc(k)} {n}</span>' for k, n in pairs) + "</p>"
+
+
+def _btn(label: str, href: str) -> str:
+    """A button-styled link on a line of its own; both arguments are escaped already."""
+    cfb = _blocks()
+    return cfb.button(label, href) if cfb else f'<p><a class="mm-btn" href="{href}">{label}</a></p>'
+
+
+def _stats_open() -> str:
+    cfb = _blocks()
+    return cfb.stats_open() if cfb else '<div class="mm-stats">'
+
+
+def _stats_close() -> str:
+    cfb = _blocks()
+    return cfb.stats_close() if cfb else "</div>"
+
+
+def _td(cell: tuple) -> str:
+    """One old-markup cell from ``(inner_html, kind)`` or ``(inner_html, kind, title)``: kind "num" is a
+    right-aligned figure, "src" a muted cell, "" plain."""
+    cls = {"num": ' class="mm-num"', "src": ' class="mm-src"'}.get(cell[1] if len(cell) > 1 else "", "")
+    title = f' title="{cell[2]}"' if len(cell) > 2 else ""
+    return f"<td{cls}{title}>{cell[0]}</td>"
+
+
+def _tr(cells: List[tuple]) -> str:
+    return "<tr>" + "".join(_td(c) for c in cells) + "</tr>"
+
+
+def _table(head: List[tuple], rows: List[List[tuple]], *, blur_from: Optional[int] = None) -> str:
+    """A table from its data. ``head`` is ``[(text, is_number)]`` (empty for none); each row is a list of cells
+    (see ``_td``; cell text is escaped already). ``blur_from``: in the shared view, rows from this index on have
+    their digits replaced and are blurred."""
+    cfb = _blocks()
+    if cfb:
+        return (cfb.table_open(head) + "".join(
+            _scrub_digits(cfb.table_row(r, blurred=True))
+            if blur_from is not None and i >= blur_from else cfb.table_row(r)
+            for i, r in enumerate(rows)) + cfb.table_close())
+    out = ['<table class="mm-table">']
+    if head:
+        out.append("<thead><tr>" + "".join(
+            f'<th class="mm-num">{t}</th>' if num else f"<th>{t}</th>" for t, num in head)
+            + "</tr></thead>")
+    out.append("<tbody>")
+    for i, r in enumerate(rows):
+        row_html = _tr(r)
+        out.append(_teaser_row(row_html) if blur_from is not None and i >= blur_from else row_html)
+    out.append("</tbody></table>")
+    return "".join(out)
 
 
 # ---------------------------------------------------------------------------
@@ -3224,9 +3386,13 @@ def build_market_news_page(conn, market: Dict[str, Any], *, days: int = 30,
 
     market_cf = cf_design(market)
     if market_cf is not None:
-        rendered = market_cf.news_page(
-            market_cf.lite_ctx(market, days=days, link_params=link_params, feed_params=feed_params,
-                               period_txt=period_txt), clustered, n_rows=len(rows))
+        news_ctx = market_cf.lite_ctx(market, days=days, link_params=link_params, feed_params=feed_params,
+                                      period_txt=period_txt)
+        try:   # vendor marks beside their own lines; the river reads without them
+            news_ctx["logos"] = _v2_logos(conn, market["id"]) or {}
+        except Exception:                                          # noqa: BLE001
+            news_ctx["logos"] = {}
+        rendered = market_cf.news_page(news_ctx, clustered, n_rows=len(rows))
         rendered = ent.enforce_no_withheld(rendered, [], context=f'market {market["id"]} news river')
         return rendered.encode("utf-8")
     periods = "".join(
@@ -5665,6 +5831,7 @@ def _build_cf(conn, market: Dict[str, Any], v: Dict[str, Any]) -> bytes:
                                               title=mch.title(market, len(chart.get("rows") or [])),
                                               heading="h2" if key == "chart_html" else "h3",
                                               tone=market_cf.market_tone(market))
+        ctx["chart_inc_count"] = sum(1 for r in (extras["chart_inc"] or {}).get("rows") or [] if r.get("incumbent"))
         ctx["briefing_html"] = market_cf.briefing(conn, market, restricted=teaser, link_params=link_params)
         rendered = market_cf.front_page(ctx)
     if teaser:
@@ -6397,6 +6564,21 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                         link_params: Optional[Dict[str, Any]] = None,
                         feed_params: Optional[Dict[str, Any]] = None
                         ) -> bytes:
+    """The Analyst View. Sets which blocks the drawers are drawn with (the market's design) for this one build,
+    then builds the page with ``_build_market_report``."""
+    token = _CF_BLOCKS.set(_cf_blocks_for(market))
+    try:
+        return _build_market_report(conn, market, days=days, allowed_brand_ids=allowed_brand_ids,
+                                    link_params=link_params, feed_params=feed_params)
+    finally:
+        _CF_BLOCKS.reset(token)
+
+
+def _build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
+                         allowed_brand_ids: Optional[List[int]] = None,
+                         link_params: Optional[Dict[str, Any]] = None,
+                         feed_params: Optional[Dict[str, Any]] = None
+                         ) -> bytes:
     """One market, one file, no external requests.
 
     Order: what changed (the findings), who changed (the table), what that
@@ -6619,6 +6801,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                   + _pricing_link(market) + _guide_link(market) + _rfp_link(market) + _book_link(market) + _theme_toggle() + '</nav>'
                   f'<span class="n-market">{esc(market["name"])}</span></div>')
 
+    lead_from = len(body)   # where the report's lead starts (the CF design draws its own, see below)
     body.append('<main class="n-main"><span id="mm-overview"></span>')
     periods = "".join(
         f'<a href="?{_relink(link_params, days=d, view="report")}"'
@@ -6664,7 +6847,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         # not-rated names stay in the full report. The fail-closed check
         # below scans the page for withheld names, so this one section is
         # rendered apart and put back after the check (`public_names`).
-        horizon_html = _horizon_section(horizon, allowed_names, public_names=True)
+        horizon_html = _horizon_section(horizon, allowed_names, public_names=True, cf=market_cf)
         body.append(_HORIZON_SLOT)
         body.append(_drawer_close())
 
@@ -6729,6 +6912,24 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     body.append('<aside class="n-aside">')
     body.append(_render_observation(observation))
     body.append("</aside></div></main>")
+    lead_html = ""
+    if cf and hasattr(market_cf, "report_lead"):
+        # The Cyber Futurists design draws the lead in its own cards from the same data; the old markup built
+        # above is dropped. The drawers further down keep the old markup inside the new frame.
+        del body[lead_from:]
+        try:
+            cf_logos = _v2_logos(conn, market["id"]) or {}
+        except Exception:                                          # noqa: BLE001
+            cf_logos = {}
+        lead_html = market_cf.report_lead(
+            conn, market, horizon_slot=_HORIZON_SLOT if stored else "",
+            horizon_intro=(f"Where {horizon['counts']['rated']} of the market's {horizon['counts']['eligible']} "
+                           "vendors are mapped today, based on how active they are, how they are growing and how "
+                           "fast they are moving." if stored else ""),
+            assessment=assessment, devs_by_id=devs_by_id, developments=developments, observation=observation,
+            period_txt=period_txt, rss_href=(f"feed.xml?{_feed_query(days, feed_params)}" if feed_params is not None else None),
+            clustered=clustered, shown=len(articles), logos=cf_logos, teaser=teaser, link_params=link_params,
+            withheld=withheld)
     if not cf:
         body.append('<div class="n-foot">' + _brand_line()
                     + f'<span>{esc(market["name"])} · {esc(period_txt)}</span></div>')
@@ -6748,17 +6949,20 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         "sentiment, and who is talking.",
         anchor="mm-analysis"))
 
-    body.append('<div class="mm-news n-plain">' + _news_metrics(
+    cfb = _blocks()   # the Cyber Futurists blocks when this market uses that design, else None
+    metrics_html = (_news_metrics(
         headcount=headcount, jobs_total=jobs_total, jobs_new=0,
         jobs_state=(jobs_meta.get("data_state") or "healthy"),
         funding=funding, earned=earned, earned_note=earned_note,
         earned_prev=earned_prev, movers=movers,
         weekly=((overview.get("corpus") or {}).get("by_week") or []),
-        started=started_txt) + "</div>")
+        started=started_txt))
+    body.append(metrics_html if cfb
+                else '<div class="mm-news n-plain">' + metrics_html + "</div>")
 
     # ---- Market scope, where one has been written
     if scope_text:
-        body.append(section_open("Market scope"))
+        body.append(_sec("Market scope"))
         body.append(f'<p>{esc(scope_text)}</p>')
         if market.get("inclusion_criteria"):
             body.append(f'<p><strong>Included:</strong> '
@@ -6769,8 +6973,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         body.append("</section>")
 
     if pc:
-        body.append('<span id="mm-changed"></span>')
-        body.append(section_open("Compared with the previous period"))
+        body.append(_sec("Compared with the previous period", anchor="mm-changed"))
         if not pc.get("comparable"):
             body.append(
                 '<p class="mm-src">'
@@ -6800,11 +7003,8 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                 else:
                     d = cur - prev
                     change = f'{"+" if d > 0 else ""}{d}'
-                rows_pc.append(
-                    f'<tr><td>{esc(labels_pc[key])}</td>'
-                    f'<td class="mm-num">{cur}</td>'
-                    f'<td class="mm-num">{prev}</td>'
-                    f'<td class="mm-src">{esc(change)}</td></tr>')
+                rows_pc.append([(esc(labels_pc[key]), ""), (f'{cur}', "num"),
+                                (f'{prev}', "num"), (esc(change), "src")])
             if rows_pc:
                 body.append(f'<p class="mm-src">'
                             f'{esc(_fmt_range(*pc["current_range"]))} against '
@@ -6812,11 +7012,8 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                             'were not measuring something yet in the earlier '
                             'period, we say so rather than show it as a rise '
                             'from zero.</p>')
-                body.append('<table class="mm-table"><thead><tr><th>Metric</th>'
-                            '<th class="mm-num">Current</th>'
-                            '<th class="mm-num">Previous</th><th>Change</th>'
-                            "</tr></thead><tbody>" + "".join(rows_pc)
-                            + "</tbody></table>")
+                body.append(_table([("Metric", False), ("Current", True),
+                                    ("Previous", True), ("Change", False)], rows_pc))
         body.append("</section>")
 
     # ---- Market snapshot
@@ -6824,8 +7021,8 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     corpus = overview.get("corpus") or {}
     with_year = ((formation or {}).get("coverage") or {}).get("measured") \
         or (formation or {}).get("vendors_in_scope") or 0
-    body.append(section_open("Market snapshot"))
-    body.append('<div class="mm-stats">')
+    body.append(_sec("Market snapshot"))
+    body.append(_stats_open())
     body.append(_stat("Vendors in this market",
                       str(cov["registry"] - cov["excluded"]),
                       f'{cov["watching"]} currently monitored'))
@@ -6844,7 +7041,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     body.append(_stat("Articles and posts collected",
                       str(corpus.get("recent", corpus.get("total", 0))),
                       f'over the {days} days covered here'))
-    body.append("</div></section>")
+    body.append(_stats_close() + "</section>")
 
     # ---- Market formation
     if formation:
@@ -6852,13 +7049,13 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         recent = sum(int(r.get("vendors") or 0)
                      for r in formation.get("founded_by_year") or []
                      if r.get("year") and int(r["year"]) >= cutoff)
-        body.append(section_open("Market formation"))
+        body.append(_sec("Market formation"))
         body.append(f'<p>{recent} of the {with_year} vendors with a known '
                     f'founding year were founded in {cutoff} or later.</p>')
         body.append(_coverage(formation.get("coverage")))
         body.append(_bar_chart(formation["founded_by_year"],
                                label_key="year", value_key="vendors"))
-        body.append("<h3>Announcements per month</h3>")
+        body.append(_h(3, "Announcements per month"))
         body.append(_coverage(formation.get("announcement_coverage")))
         body.append(_bar_chart(formation["announcements_by_month"],
                                label_key="month", value_key="signal",
@@ -6869,65 +7066,61 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     if teaser:
         body.append(_teaser_open("Funding, hiring, headcount, announcements, "
                                  "sentiment and who is talking"))
-    body.append(section_open("Funding and investor activity"))
+    body.append(_sec("Funding and investor activity"))
     capital_devs = [d for d in developments
                     if d["event_type"] in ("funding", "acquisition")]
     if capital_devs:
-        body.append("<h3>Funding and acquisition events in the period</h3>")
-        body.append('<table class="mm-table"><tbody>' + "".join(
-            f'<tr><td><a href="#{_dev_anchor(d)}">{esc(d["headline"])}</a>'
-            f'<div class="mm-src">{esc(d["event_type_label"])} · '
-            f'{esc(_dev_date(d))} · {esc(d["provenance_label"])}</div></td></tr>'
-            for d in capital_devs) + "</tbody></table>")
+        body.append(_h(3, "Funding and acquisition events in the period"))
+        body.append(_table([], [
+            [(_a(f'#{_dev_anchor(d)}', esc(d["headline"]))
+              + _sub(f'{esc(d["event_type_label"])} · '
+                     f'{esc(_dev_date(d))} · {esc(d["provenance_label"])}'), "")]
+            for d in capital_devs]))
     else:
         body.append('<p class="mm-src">No funding round or acquisition was '
                     'observed in the period on the sources we collect. That '
                     'is what we saw, not a statement that none happened.</p>')
     top_funded = overview.get("top_funded") or []
     if top_funded:
-        body.append("<h3>Disclosed funding</h3>")
+        body.append(_h(3, "Disclosed funding"))
         body.append(f'<p class="mm-src">{fund["disclosed"]} of '
                     f'{fund["disclosed"] + fund["undisclosed"]} vendors have a '
                     f'published total, adding to {_money(fund["total_musd"])}. '
                     'The best-funded of them:</p>')
-        body.append('<table class="mm-table"><thead><tr><th>Vendor</th>'
-                    '<th class="mm-num">Disclosed total</th><th>Last round</th>'
-                    "</tr></thead><tbody>" + "".join(
-            f'<tr><td>{esc(r.get("vendor") or "")}</td>'
-            f'<td class="mm-num">{_money(float(r["musd"]) if r.get("musd") is not None else None)}</td>'
-            f'<td class="mm-src">{esc(_stage_label(r.get("last_round")) if r.get("last_round") else "—")}</td></tr>'
-            for r in top_funded[:10]) + "</tbody></table>")
+        body.append(_table(
+            [("Vendor", False), ("Disclosed total", True), ("Last round", False)],
+            [[(esc(r.get("vendor") or ""), ""),
+              (_money(float(r["musd"]) if r.get("musd") is not None else None), "num"),
+              (esc(_stage_label(r.get("last_round")) if r.get("last_round") else "—"), "src")]
+             for r in top_funded[:10]]))
     if funding:
-        body.append("<h3>Funding stage across the market</h3>")
+        body.append(_h(3, "Funding stage across the market"))
         body.append(_coverage(funding.get("coverage")))
         body.append(_bar_chart(
             [{**r, "stage": _stage_label(r.get("stage"))} for r in funding["stages"]],
             label_key="stage", value_key="vendors"))
         if funding.get("shared_investors"):
-            body.append("<h3>Investors backing more than one vendor</h3>")
-            body.append('<table class="mm-table"><tbody>' + "".join(
-                f'<tr><td>{esc(i["investor"])}</td>'
-                f'<td class="mm-src">{esc(", ".join(i["backing"]))}</td></tr>'
-                for i in funding["shared_investors"]) + "</tbody></table>")
+            body.append(_h(3, "Investors backing more than one vendor"))
+            body.append(_table([], [
+                [(esc(i["investor"]), ""), (esc(", ".join(i["backing"])), "src")]
+                for i in funding["shared_investors"]]))
         # Crunchbase's own scores, as secondary data and labelled as theirs.
         # A level that did not move in the period is not a development.
         read_n = (funding.get("coverage") or {}).get("measured") or 0
         comparable = bool((pc or {}).get("comparable"))
         events = funding.get("momentum_events") or []
-        body.append("<h3>Crunchbase scores</h3>")
+        body.append(_h(3, "Crunchbase scores"))
         body.append('<p class="mm-src">Crunchbase\'s own Growth and '
                     'Attention (Heat) scores, 0 to 100, for reference.</p>')
         if comparable and events:
-            body.append("<h4>Crunchbase score changes in the period</h4>")
-            body.append('<table class="mm-table"><thead><tr><th>Vendor</th>'
-                        '<th class="mm-num">Attention/Heat Δ</th>'
-                        '<th class="mm-num">Growth Δ</th><th>Last observed</th>'
-                        "</tr></thead><tbody>" + "".join(
-                f'<tr><td>{esc(e["vendor"])}</td>'
-                f'<td class="mm-num">{_signed(e.get("heat_delta"))}</td>'
-                f'<td class="mm-num">{_signed(e.get("growth_delta"))}</td>'
-                f'<td class="mm-src">{esc((e.get("observed_at") or "")[:10])}</td>'
-                "</tr>" for e in events[:15]) + "</tbody></table>")
+            body.append(_h(4, "Crunchbase score changes in the period"))
+            body.append(_table(
+                [("Vendor", False), ("Attention/Heat Δ", True), ("Growth Δ", True),
+                 ("Last observed", False)],
+                [[(esc(e["vendor"]), ""), (_signed(e.get("heat_delta")), "num"),
+                  (_signed(e.get("growth_delta")), "num"),
+                  (esc((e.get("observed_at") or "")[:10]), "src")]
+                 for e in events[:15]]))
         else:
             body.append(f'<p class="mm-src">Read for {read_n} of '
                         f'{registry_total} vendors. '
@@ -6937,7 +7130,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         fm_with_data = [r for r in funding.get("by_month") or []
                         if r.get("avg_heat_score") is not None]
         if len(fm_with_data) >= 2:
-            body.append("<h4>Crunchbase Growth and Attention scores, as of each month</h4>")
+            body.append(_h(4, "Crunchbase Growth and Attention scores, as of each month"))
             body.append(_line_chart(
                 funding["by_month"], x_key="month",
                 series=[("avg_heat_score", "#475569", "Crunchbase Attention (Heat) score"),
@@ -6946,7 +7139,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
 
     # ---- Hiring
     if hiring and hiring.get("openings"):
-        body.append(section_open("Hiring"))
+        body.append(_sec("Hiring"))
         body.append(f'<p>We found {hiring["openings"]} open roles across '
                     f'{len(hiring["by_vendor"])} vendors.</p>')
         top = hiring["by_vendor"]
@@ -6965,16 +7158,15 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     hc_with_data = [p for p in hc_trend["points"]
                     if p.get("avg_pct_vs_baseline") is not None]
     if hc_with_data or (movers and movers.get("movers")):
-        body.append(section_open("Headcount"))
+        body.append(_sec("Headcount"))
         moved = [m for m in ((movers or {}).get("movers") or [])
                  if m.get("metric") == "Staff"]
         if moved:
-            body.append("<h3>Vendors whose LinkedIn headcount moved</h3>")
-            body.append('<table class="mm-table"><tbody>' + "".join(
-                f'<tr><td>{esc(m.get("vendor") or "")}</td>'
-                f'<td class="mm-num">{esc(m.get("value") or "")}</td>'
-                f'<td class="mm-src">{esc(m.get("detail") or "")}</td></tr>'
-                for m in moved[:10]) + "</tbody></table>")
+            body.append(_h(3, "Vendors whose LinkedIn headcount moved"))
+            body.append(_table([], [
+                [(esc(m.get("vendor") or ""), ""), (esc(m.get("value") or ""), "num"),
+                 (esc(m.get("detail") or ""), "src")]
+                for m in moved[:10]]))
         if hc_with_data:
             if len(hc_with_data) < 3:
                 readings = "; ".join(
@@ -6999,7 +7191,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     # ---- Vendor announcements
     if sn and sn.get("vendors"):
         totals = sn["totals"]
-        body.append(section_open("Vendor announcements"))
+        body.append(_sec("Vendor announcements"))
         body.append(f'<p>{totals["signal"]} of '
                     f'{sum(totals.values())} collected vendor posts contained '
                     'a concrete company claim or announcement. The rest were '
@@ -7012,9 +7204,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                     ("commentary", "#8b93a1", "Commentary"),
                     ("noise", "#d4d8de", "No content")]))
         if sn.get("signal_kinds"):
-            body.append("<p>" + " ".join(
-                f'<span class="mm-kind">{esc(k["kind"])} {k["n"]}</span>'
-                for k in sn["signal_kinds"]) + "</p>")
+            body.append(_kinds([(k["kind"], k["n"]) for k in sn["signal_kinds"]]))
         body.append("</section>")
 
     # ---- Sentiment
@@ -7023,7 +7213,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     sentiment_trend = [r for r in (corpus.get("sentiment_trend") or [])
                        if r.get("week") not in partial_weeks]
     if any(r.get("net_all") is not None for r in sentiment_trend):
-        body.append(section_open("Sentiment"))
+        body.append(_sec("Sentiment"))
         latest_row = next(
             (r for r in reversed(sentiment_trend)
              if r.get("net_all") is not None), None)
@@ -7044,12 +7234,12 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         body.append("</section>")
 
     # ---- Who is being heard
-    body.append(section_open("Who is being heard"))
+    body.append(_sec("Who is being heard"))
     active = overview.get("most_active") or []
     scored = [v for v in active if v.get("activity_index") is not None]
     top = (scored or active)[:ACTIVITY_TOP_N]
     if top:
-        body.append("<h3>Most active vendors</h3>")
+        body.append(_h(3, "Most active vendors"))
         body.append(
             f'<p class="mm-src">Ranked on LinkedIn posts, open roles and '
             f'outside articles in the last {days} days; the score averages '
@@ -7059,14 +7249,10 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
             body.append(_bar_chart(top, label_key="vendor",
                                    value_key="activity_index",
                                    colours=vendor_colours))
-        body.append(
-            '<table class="mm-table"><thead><tr><th>Vendor</th>'
-            '<th class="mm-num">Score</th>'
-            '<th class="mm-num">Own posts</th>'
-            '<th class="mm-num">Open roles</th>'
-            '<th class="mm-num">Written about</th></tr></thead><tbody>'
-            + "".join(_activity_row(v) for v in top)
-            + "</tbody></table>")
+        body.append(_table(
+            [("Vendor", False), ("Score", True), ("Own posts", True),
+             ("Open roles", True), ("Written about", True)],
+            [_activity_cells(v) for v in top]))
         unscored = sum(1 for v in active if v.get("activity_index") is None)
         if unscored:
             body.append(
@@ -7078,7 +7264,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
             [v for v in sov["vendors"] if v.get("earned")],
             key=lambda v: v.get("earned_share") or 0, reverse=True)
         if earned_rows and sov.get("earned_share_reliable"):
-            body.append("<h3>Share of voice</h3>")
+            body.append(_h(3, "Share of voice"))
             body.append(f'<p class="mm-src">How {sov["earned_total"]} '
                         'mentions by people outside these companies were '
                         "split between them. The vendors' own posts are "
@@ -7091,37 +7277,32 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         loud_rows = [v for v in sov.get("vendors") or []
                      if v.get("reactions_per_post") is not None]
         if loud_rows:
-            body.append("<h3>Posts and response</h3>")
+            body.append(_h(3, "Posts and response"))
             body.append('<p class="mm-src">Vendors with fewer than five posts '
                         'are left out.</p>')
             loud_rows = sorted(loud_rows, key=lambda v: v["own_posts"], reverse=True)
-            body.append('<table class="mm-table"><thead><tr><th>Vendor</th>'
-                        '<th class="mm-num">Posts</th>'
-                        '<th class="mm-num">Reactions/post</th>'
-                        '<th class="mm-num">Mentions by others</th>'
-                        "</tr></thead><tbody>" + "".join(
-                f'<tr><td>{esc(v["vendor"])}</td>'
-                f'<td class="mm-num">{v["own_posts"]}</td>'
-                f'<td class="mm-num">{v["reactions_per_post"]}</td>'
-                f'<td class="mm-num">{v["earned"]}</td></tr>'
-                for v in loud_rows[:20]) + "</tbody></table>")
+            body.append(_table(
+                [("Vendor", False), ("Posts", True), ("Reactions/post", True),
+                 ("Mentions by others", True)],
+                [[(esc(v["vendor"]), ""), (f'{v["own_posts"]}', "num"),
+                  (f'{v["reactions_per_post"]}', "num"), (f'{v["earned"]}', "num")]
+                 for v in loud_rows[:20]]))
     consistent = (voices or {}).get("consistent") or []
     if consistent:
-        body.append("<h3>Accounts posting repeatedly about the market</h3>")
+        body.append(_h(3, "Accounts posting repeatedly about the market"))
         body.append(f'<p class="mm-src">Accounts with at least '
                     f'{(voices or {}).get("consistent_min_posts", 3)} posts in '
                     "the period. Vendors' LinkedIn company posts are counted "
                     "elsewhere; a vendor's own account here is marked as one.</p>")
-        body.append('<table class="mm-table"><thead><tr><th>Account</th>'
-                    '<th>Who</th><th>Platform</th><th class="mm-num">Posts</th>'
-                    '<th class="mm-num">Reactions</th><th>Latest post</th>'
-                    "</tr></thead><tbody>" + "".join(
-            _voice_row(v) for v in consistent[:20]) + "</tbody></table>")
+        body.append(_table(
+            [("Account", False), ("Who", False), ("Platform", False), ("Posts", True),
+             ("Reactions", True), ("Latest post", False)],
+            [_voice_cells(v) for v in consistent[:20]]))
     elif voices and voices.get("voices"):
         body.append('<p class="mm-src">No outside account posted about the '
                     'market more than once or twice in the period.</p>')
     if highlights:
-        body.append("<h3>Outside voices, quoted</h3>")
+        body.append(_h(3, "Outside voices, quoted"))
         for h in highlights[:3]:
             meta = " · ".join(x for x in (
                 f'@{h.get("author")}' if h.get("author") else "",
@@ -7129,7 +7310,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                 (f'{h["engagement"]:,} reactions, comments and reposts'
                  if h.get("engagement") else "no measured response")) if x)
             quote = _clip(h.get("quote") or "", 190)
-            link = (f'<a href="{esc(h["uri"])}">&ldquo;{esc(quote)}&rdquo;</a>'
+            link = (_a(esc(h["uri"]), f'&ldquo;{esc(quote)}&rdquo;')
                     if h.get("uri") else f'&ldquo;{esc(quote)}&rdquo;')
             body.append(f'<p class="mm-src">{esc(meta)}</p><p>{link}</p>')
     body.append("</section>")
@@ -7137,12 +7318,11 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     # ---- What people are saying: the discussion that became no development
     discussion_rows = assessment.get("discussion") or []
     if discussion_rows:
-        body.append(section_open("What people are saying"))
+        body.append(_sec("What people are saying"))
         body.append('<p class="mm-src">Practitioner and analyst discussion '
                     'of the market, not vendor news.</p>')
-        body.append('<table class="mm-table"><tbody>'
-                    + "".join(_coverage_row(a) for a in discussion_rows[:20])
-                    + "</tbody></table>")
+        body.append(_table([], [_coverage_cells(a, cfb=cfb)
+                                for a in discussion_rows[:20]]))
         body.append("</section>")
 
     # ================================================================
@@ -7178,22 +7358,19 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         "collection state, country, founding year, staff, funding and open "
         "roles.",
         anchor="mm-registry"))
-    body.append(section_open("Vendor registry"))
-    body.append('<p><a class="mm-btn" href="#mm-missing">Is your company missing?</a></p>')
+    body.append(_sec("Vendor registry"))
+    body.append(_btn("Is your company missing?", "#mm-missing"))
     body.append('<p class="mm-src">Sorted by collection state, then by the '
                 "date of each vendor's latest development, then by name."
                 + (f' {left_out} vendor{"" if left_out == 1 else "s"} on the '
                    'list are not shown, because collection is off for them or '
                    'we have never read anything about them.' if left_out else "")
                 + '</p>')
-    body.append('<table class="mm-table"><thead><tr>'
-                "<th>Vendor</th><th>Status</th><th>Country</th>"
-                "<th>Founded</th>"
-                '<th class="mm-num">LinkedIn headcount</th>'
-                '<th class="mm-num">Disclosed funding</th>'
-                f'<th class="mm-num">Developments, {days}d</th>'
-                '<th class="mm-num">Open roles</th>'
-                "<th>Latest development</th></tr></thead><tbody>")
+    reg_head = [("Vendor", False), ("Status", False), ("Country", False),
+                ("Founded", False), ("LinkedIn headcount", True),
+                ("Disclosed funding", True), (f"Developments, {days}d", True),
+                ("Open roles", True), ("Latest development", False)]
+    reg_rows: List[List[tuple]] = []
     short_state = {"material_change": "Changed",
                    "monitored_no_material_change": "No change",
                    "incomplete_coverage": "Incomplete",
@@ -7207,38 +7384,39 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         label = short_state.get(state, state or "—")
         reasons = "; ".join(st.get("reasons") or [])
         last_sig = last_material.get(row["vendor"], "")
-        row_html = (
-            f'<tr><td>{esc(row["vendor"])}</td>'
-            f'<td class="mm-src" title="{esc(reasons)}">{esc(label)}</td>'
-            f'<td>{esc(row.get("country") or "—")}</td>'
-            f'<td>{esc(str(row.get("founded_year") or "—"))}</td>'
-            f'<td class="mm-num">{esc(str(row.get("headcount_linkedin") or row.get("headcount_workbook") or "—"))}</td>'
-            f'<td class="mm-num">{_money(raised) if raised else esc(row.get("funding_status") or "—")}</td>'
-            f'<td class="mm-num">{announced.get(row["vendor"], 0) if watched else "—"}</td>'
-            f'<td class="mm-num">{esc(jobs_cell)}</td>'
-            f'<td class="mm-src">{esc(last_sig[:10]) if last_sig else "—"}</td></tr>')
-        body.append(_teaser_row(row_html)
-                    if teaser and i >= TEASER_REGISTRY_ROWS else row_html)
-    body.append("</tbody></table>"
-                '<p class="mm-src">A dash under developments or open roles '
+        reg_rows.append([
+            (esc(row["vendor"]), ""),
+            (esc(label), "src", esc(reasons)),
+            (esc(row.get("country") or "—"), ""),
+            (esc(str(row.get("founded_year") or "—")), ""),
+            (esc(str(row.get("headcount_linkedin") or row.get("headcount_workbook") or "—")), "num"),
+            (_money(raised) if raised else esc(row.get("funding_status") or "—"), "num"),
+            (f'{announced.get(row["vendor"], 0) if watched else "—"}', "num"),
+            (esc(jobs_cell), "num"),
+            (esc(last_sig[:10]) if last_sig else "—", "src")])
+    # In the shared view the rows after the first few are blurred (their digits replaced first).
+    body.append(_table(reg_head, reg_rows,
+                       blur_from=TEASER_REGISTRY_ROWS if teaser else None)
+                + '<p class="mm-src">A dash under developments or open roles '
                 'means collection is paused for that vendor.</p>'
                 + ((f'<p class="mm-src">Rows after the first {TEASER_REGISTRY_ROWS} '
-                    'are blurred in this shared view. <a href="#mm-trial">Request a '
-                    'trial</a> for the full registry.</p>') if teaser else "")
+                    'are blurred in this shared view. ' + _a("#mm-trial", "Request a trial")
+                    + ' for the full registry.</p>') if teaser else "")
                 + "</section>")
 
     # ================================================================
     # How this was measured
     # ================================================================
     body.append(_drawer_close())
-    body.append(_contact_panel(market["id"], market["name"], trial=False,
-                               public=bool(market.get("is_public"))))
+    if not cf:   # the Cyber Futurists design has Get in touch in its footer, once
+        body.append(_contact_panel(market["id"], market["name"], trial=False,
+                                   public=bool(market.get("is_public"))))
     body.append(_drawer_open(
         "How this was measured",
         "Which sources we read, how much of the market each one reached, what "
         "every figure counts, and the records behind it.",
         anchor="mm-method"))
-    body.append(section_open("What an event type can and cannot tell you"))
+    body.append(_sec("What an event type can and cannot tell you"))
     body.append('<p>A product launch is a statement that something is available; it says '
                 'nothing about adoption, which this report reads only from customer evidence. '
                 'A funding round is capital raised, not revenue. A partnership is an agreement, '
@@ -7249,17 +7427,11 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
     body.append("</section>")
     if teaser:
         body.append(_teaser_open("Coverage figures"))
-    body.append(section_open("How much of the market we checked"))
+    body.append(_sec("How much of the market we checked"))
     body.append(
         "<p>Per source: vendors it could read, set up for it, attempted, and "
         "read successfully.</p>")
-    body.append('<table class="mm-table"><thead><tr><th>Source</th>'
-                '<th>State</th>'
-                '<th class="mm-num">Eligible</th>'
-                '<th class="mm-num">Configured</th>'
-                '<th class="mm-num">Attempted</th>'
-                '<th class="mm-num">Collected</th><th>Notes</th>'
-                "</tr></thead><tbody>")
+    src_rows: List[List[tuple]] = []
     # A source nobody has set up for any vendor is not a measurement of the
     # market. Listing it as a row of zeros beside the sources we read makes
     # the table look like it is reporting on broken collectors. It is named
@@ -7270,42 +7442,38 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         if src.get("state") == "not_configured":
             not_covered.append(src)
             continue
-        body.append(
-            f'<tr><td>{esc(src["name"])}</td>'
-            f'<td>{esc(src.get("state_label") or "")}</td>'
-            f'<td class="mm-num">{src["eligible"]} / {src["registry_total"]}</td>'
-            f'<td class="mm-num">{src["configured"]}</td>'
-            f'<td class="mm-num">{src["attempted"]}</td>'
-            f'<td class="mm-num">{src["successful"]}</td>'
-            f'<td class="mm-src">{esc(src.get("note") or "")}</td></tr>')
-    body.append("</tbody></table>")
+        src_rows.append([
+            (esc(src["name"]), ""), (esc(src.get("state_label") or ""), ""),
+            (f'{src["eligible"]} / {src["registry_total"]}', "num"),
+            (f'{src["configured"]}', "num"), (f'{src["attempted"]}', "num"),
+            (f'{src["successful"]}', "num"), (esc(src.get("note") or ""), "src")])
+    body.append(_table(
+        [("Source", False), ("State", False), ("Eligible", True), ("Configured", True),
+         ("Attempted", True), ("Collected", True), ("Notes", False)], src_rows))
     if not_covered:
         body.append('<p class="mm-src">Not read for this market: '
                     + "; ".join(f'{esc(s["name"])} ({esc(s["note"])})' if s.get("note")
                                 else esc(s["name"]) for s in not_covered)
                     + ".</p>")
-    body.append('<table class="mm-table"><thead><tr><th>Coverage</th>'
-                '<th class="mm-num">Vendors</th><th class="mm-num">%</th>'
-                "</tr></thead><tbody>")
-    body.append(_pct_row("Being watched", cov["watching"], registry_total))
+    pct_rows = [_pct_cells("Being watched", cov["watching"], registry_total)]
     if cov.get("paused"):
-        body.append(_pct_row("Paused", cov["paused"], registry_total))
-    body.append(_pct_row("We have seen something from", cov["observed"], registry_total))
+        pct_rows.append(_pct_cells("Paused", cov["paused"], registry_total))
+    pct_rows.append(_pct_cells("We have seen something from", cov["observed"], registry_total))
     if formation and formation.get("announcement_coverage"):
         ac = formation["announcement_coverage"]
-        body.append(_pct_row("Posting on LinkedIn in the period",
-                             ac["measured"], ac["total"]))
+        pct_rows.append(_pct_cells("Posting on LinkedIn in the period",
+                                   ac["measured"], ac["total"]))
     if funding and funding.get("coverage"):
         fc = funding["coverage"]
-        body.append(_pct_row("Crunchbase profile read", fc["measured"], fc["total"]))
+        pct_rows.append(_pct_cells("Crunchbase profile read", fc["measured"], fc["total"]))
     if hiring and hiring.get("coverage"):
         hc = hiring["coverage"]
         # hiring["coverage"] counts vendors with at least one listing in the
         # window, not vendors whose board we read. Labelled "Job boards read"
         # it sat under a table row saying 82 boards were read and showed 20.
-        body.append(_pct_row("Have public job listings",
-                             hc["measured"], hc["total"]))
-    body.append("</tbody></table>")
+        pct_rows.append(_pct_cells("Have public job listings",
+                                   hc["measured"], hc["total"]))
+    body.append(_table([("Coverage", False), ("Vendors", True), ("%", True)], pct_rows))
     counts = observation.get("counts") or {}
     body.append(
         f'<p class="mm-src">Of the {registry_total} vendors, '
@@ -7321,7 +7489,7 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
 
     if teaser:
         body.append(_TEASER_END)
-    body.append(section_open("About this report"))
+    body.append(_sec("About this report"))
     body.append(
         "<p>Aunoo matches everything it collects against the phrases that "
         "define this market and the names of its vendors. Company and funding "
@@ -7336,31 +7504,26 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         "verified it.</p>")
     body.append("</section>")
 
-    body.append(section_open("Where the numbers come from"))
-    body.append("<h3>Which sources we use</h3>")
+    body.append(_sec("Where the numbers come from"))
+    body.append(_h(3, "Which sources we use"))
     body.append("<p>Each source, where it is published, and the provider "
                 "we get it through.</p>")
-    body.append('<table class="mm-table"><thead><tr>'
-                "<th>What</th><th>Published on</th>"
-                "<th>We get it from</th><th>Whose words</th>"
-                "</tr></thead><tbody>")
-    for row in mmet.SOURCE_LEGEND:
-        body.append(f'<tr><td>{esc(row["content"])}</td>'
-                    f'<td>{esc(row["platform"])}</td>'
-                    f'<td>{esc(row["provider"])}</td>'
-                    f'<td>{esc(row["ownership"])}</td></tr>')
-    body.append("</tbody></table>")
+    body.append(_table(
+        [("What", False), ("Published on", False), ("We get it from", False),
+         ("Whose words", False)],
+        [[(esc(row["content"]), ""), (esc(row["platform"]), ""),
+          (esc(row["provider"]), ""), (esc(row["ownership"]), "")]
+         for row in mmet.SOURCE_LEGEND]))
     if jobs_notes:
-        body.append("<h3>How the job figures were assembled</h3>")
-        body.append("<ul>" + "".join(f"<li>{esc(n)}</li>"
-                                     for n in jobs_notes) + "</ul>")
-    body.append("<h3>What each figure counts</h3>")
+        body.append(_h(3, "How the job figures were assembled"))
+        body.append(_ul([esc(n) for n in jobs_notes]))
+    body.append(_h(3, "What each figure counts"))
     seen_metrics = set()
     for meta in _metric_blocks(overview, analyses, headcount):
         if not meta or meta.get("metric_id") in seen_metrics:
             continue
         seen_metrics.add(meta["metric_id"])
-        body.append(f'<h4>{esc(meta["label"])}</h4>')
+        body.append(_h(4, esc(meta["label"])))
         body.append(f'<p>{esc(meta["definition"])}</p>')
         bits = [f'Counts {esc(meta["numerator"])}']
         if meta.get("denominator"):
@@ -7371,15 +7534,14 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
         note = (note[0].upper() + note[1:].rstrip(".") + ".") if note else ""
         body.append(f'<p class="mm-src">{", ".join(bits)}. {esc(note)}</p>')
         if meta.get("limitations"):
-            body.append("<ul>" + "".join(
-                f"<li>{esc(l)}</li>" for l in meta["limitations"]) + "</ul>")
-    body.append("<h3>Post classification</h3>")
+            body.append(_ul([esc(l) for l in meta["limitations"]]))
+    body.append(_h(3, "Post classification"))
     body.append(
         "<p>Vendor posts are classed as <strong>announcement</strong> (a "
         "company event or verifiable update), <strong>commentary</strong> "
         "(interpretation or educational material), <strong>promotion</strong> "
         "(marketing with no event in it) or <strong>unreviewed</strong>.</p>")
-    body.append("<h3>How developments are chosen</h3>")
+    body.append(_h(3, "How developments are chosen"))
     body.append(
         "<p>A development is an acquisition, funding, product launch or "
         "expansion, partnership, customer or deployment, executive "
@@ -7403,12 +7565,14 @@ def build_market_report(conn, market: Dict[str, Any], *, days: int = 30,
                                  period_txt=period_txt, teaser=teaser)
         rendered = market_cf.legacy_page(
             ctx, "".join(body), active="report", title=f'{market["name"]} Market Maturity Map',
-            eyebrow=f"{_v2_kicker(market)} · {period_txt}", sub=question[:400],
+            # One line over the title: the kicker, the period and (only when it is not the period's last day)
+            # the generated date, with no repeated date and no clock time. The period tabs read as words.
+            eyebrow=market_cf.overline(_v2_kicker(market), period_txt, generated), sub=question[:400],
             note=(scope_text[:500] + " " if scope_text else "") + f"{vendor_count} vendors, {period_txt}.",
-            corner="Generated " + generated.strftime("%-d %B %Y, %H:%M UTC"),
+            fill=True, lead=True, lead_html=lead_html,
             filters=[("Reporting period", market_cf.tab_links(
-                [(f"{d} days", "?" + _relink(link_params, days=d, view="report"), d == days) for d in (7, 30, 90)],
-                "Reporting period"))],
+                [(market_cf.period_label(d), "?" + _relink(link_params, days=d, view="report"), d == days)
+                 for d in (7, 30, 90)], "Reporting period"))],
             nav_html=market_cf.jump_nav([("Maturity Map", "#mm-horizon"), ("Assessment", "#mm-assessment"),
                                          ("Who moved", "#mm-moved"), ("Developments", "#mm-developments"),
                                          ("Evidence", "#mm-analysis"), ("Vendors", "#mm-registry"),

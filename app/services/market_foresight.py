@@ -349,6 +349,29 @@ def render(conn, kind: str, market: Dict[str, Any], *, run_id: Optional[str] = N
     if hasattr(generated_at, "isoformat"):
         generated_at = generated_at.isoformat()
     model_used = run.get("model_used") or raw.get("model_used")
+    from app.services.market_report_html import cf_design
+    if cf_design(market) is not None:
+        # The Cyber Futurists design draws both reports itself, from the run's data (the designer's pages).
+        # A site without these modules falls through to the old report in the new frame.
+        try:
+            if kind == "consensus":
+                from app.services.market_cf_consensus import consensus_page
+                return consensus_page(market, raw, run=run, history=history, front_href=front_href,
+                                      generated_at=generated_at, model_used=model_used,
+                                      public=not show_advice(market)).encode("utf-8")
+            from app.database import get_database_instance
+            from app.services.market_cf_horizons import horizons_page
+            cards: List[Any] = []
+            try:
+                cards = (get_database_instance().facade.get_horizons_executive_summary(run["id"]) or {}).get("summaries") or []
+            except Exception:  # noqa: BLE001 — the cards are optional
+                logger.debug("no executive summary for horizons run %s", run["id"])
+            return horizons_page(market, raw.get("scenarios") or [], cards, run=run, history=history,
+                                 front_href=front_href, generated_at=generated_at, model_used=model_used,
+                                 articles=_horizons_articles(conn, run["id"]),
+                                 public=not show_advice(market)).encode("utf-8")
+        except ImportError:
+            pass
     if kind == "consensus":
         from app.services.consensus_html import build_consensus_html
         blob = build_consensus_html(market["name"], raw, generated_at=generated_at,

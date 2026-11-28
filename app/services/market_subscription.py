@@ -37,10 +37,11 @@ import json
 import logging
 import html
 import os
+import re
 import secrets
 import time
 from hashlib import sha256
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from sqlalchemy import text
@@ -738,6 +739,85 @@ def build_pricing_page(market: Dict[str, Any], *, front_href: str, about_href: s
         '<p class="fine">Prices in US dollars. Invoices come from Aunoo AI Ltd. A key is for its named user, '
         "not for republication.</p>"
         "</form></section></section>" + _sites_card())
+    from app.services.market_report_html import cf_design
+    market_cf = cf_design(market)
+    if market_cf is not None and hasattr(market_cf, "pricing_page"):
+        # The Cyber Futurists design draws this page from its content, not from the markup above. The wording
+        # and the figures are the same ones: PRODUCTS, OFFERS, the call prices and the text of this function.
+        def items(html_list: str) -> List[str]:
+            return [html.unescape(re.sub(r"<[^>]+>", "", x)).strip()
+                    for x in re.findall(r"<li>(.*?)</li>", html_list, flags=re.S)]
+        feed_html, adv_html = cards.split('<div class="plan"><h3>Advisory</h3>')
+        c30_html, c60_html = call_cards.split('<div class="plan"><h3>60-minute call</h3>')
+        here = feed_slug()
+        others = [x for k, x in SISTER_SITES.items() if k != here]
+        content = {
+            "doc_title": f"Pricing — {market['name']}", "kicker": "Pricing", "title": "Pricing",
+            "sub": "The data behind this site for your AI tools, and the analysts who maintain it.",
+            "intro": ["The news, maturity maps and reports on this site stay free to read. The paid plans are for "
+                      "people who want to query the data behind them, or talk to the analysts who maintain it."],
+            "blocks": [
+                {"title": "What is in the data", "list": items(_whats_inside(totals))},
+                {"title": "What is MCP?", "paras": [
+                    "MCP (Model Context Protocol) lets an AI assistant query an outside data source. Once you add our "
+                    "MCP server to Claude or another MCP client, you can ask \"Which vendors raised money this "
+                    "quarter?\" and get an answer from our data, with sources."]},
+                {"title": "Who counts as a user?", "paras": [
+                    "A user is one named person. The feed includes one user and Advisory two; extra users at the same "
+                    f"company cost {seat['monthly']} a month each. For larger teams, ask for a company licence below."]},
+                {"title": "Can I switch from monthly to annual?", "paras": [
+                    "Yes. If you switch within three months, we deduct what you have already paid from the annual "
+                    "price."]},
+                {"title": "How do I cancel?", "paras": [
+                    "You can cancel at any time, and your plan runs to the end of the period you have paid for. "
+                    "Advisory is billed by the quarter."]},
+                {"title": "Can I pay by invoice?", "paras": [
+                    "Annual plans can be paid by invoice. Monthly and quarterly plans are paid by card."]},
+            ],
+            "groups": [
+                {"id": "pricing", "title": "Plans", "plans": [
+                    {"name": "MCP feed", "prices": [(feed["monthly"], "per month, for one user"),
+                                                    (feed["annual"], f"per year, {feed['saving']}")],
+                     "items": items(feed_html), "cta": ("Start 7-day free trial", checkout_href("feed", "month")),
+                     "fine": "We take card details at sign-up and charge nothing if you cancel within 7 days."},
+                    {"name": "Advisory", "prices": [(adv["quarterly"], "per quarter"),
+                                                    (adv["annual"], f"per year, {adv['saving']}")],
+                     "items": items(adv_html), "cta": ("Subscribe", checkout_href("advisory", "quarter")),
+                     "fine": "Annual plans can be paid by invoice."}]},
+                {"id": "calls", "title": "Single calls",
+                 "body": "One call with an analyst, no subscription. You pay by card when you book, and you can "
+                         "reschedule once at no charge.",
+                 "plans": [
+                     {"name": "30-minute call", "prices": [(_usd(inq.OPTIONS[30]["cents"]), "one call, paid when you book")],
+                      "items": items(c30_html), "cta": ("Book 30 minutes", f"{book}?minutes=30#call")},
+                     {"name": "60-minute call", "prices": [(_usd(inq.OPTIONS[60]["cents"]), "one call, paid when you book")],
+                      "items": items(c60_html), "cta": ("Book 60 minutes", f"{book}?minutes=60#call")}]},
+            ],
+            "request": {
+                "title": "Company licence or invoice",
+                "body": "Tell us which plan you want on an annual invoice, or how many people need access for a "
+                        "company licence. We reply by email.",
+                "action": action, "error": error, "options_label": "Plan",
+                "options": [{"value": k, "label": o["label"], "price": f'{o["price"]} {o["per"]}'.strip(),
+                             "checked": k == chosen} for k, o in OFFERS.items()],
+                "fields": [
+                    {"name": "name", "label": "Your name", "value": v.get("name") or "", "required": True, "auto": "name"},
+                    {"name": "email", "label": "Work email", "value": v.get("email") or "", "kind": "email",
+                     "required": True, "auto": "email"},
+                    {"name": "company", "label": "Company", "value": v.get("company") or "", "auto": "organization"},
+                    {"name": "note", "label": "Anything we should know? (optional)", "value": v.get("note") or "",
+                     "area": True, "placeholder": "How many people need access, when you want to start."}],
+                "submit": "Send",
+                "fine": "Prices in US dollars. Invoices come from Aunoo AI Ltd. A key is for its named user, not for "
+                        "republication."},
+            "more": ({"title": "Our other markets",
+                      "body_html": "We run the same kind of site, with its own feed and the same plans, for two more "
+                                   "markets. " + " ".join(
+                                       f'<strong class="font-medium text-nav-hover">{html.escape(x["name"])}</strong>: '
+                                       f'{html.escape(x["what"])}' for x in others),
+                      "links": [(x["name"], x["url"]) for x in others]} if others else None),
+        }
+        return market_cf.pricing_page(market, content, front_href=front_href)
     return _shell(market, title=f"Pricing — {market['name']}",
                   kicker="Pricing", h1="Pricing",
                   sub="The data behind this site for your AI tools, and the analysts who maintain it.",

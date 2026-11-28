@@ -7,6 +7,10 @@
  */
 @import 'tailwindcss' source(none);
 @source "../../app/services/market_cf.py";
+@source "../../app/services/market_cf_consensus.py";
+@source "../../app/services/market_cf_horizons.py";
+@source "../../app/services/market_cf_map.py";
+@source "../../app/services/market_cf_blocks.py";
 
 /*
  * Design tokens, from the Figma file c2MFkNGIeRMrfENRyUsKVp, page CyberFuturists.
@@ -32,6 +36,7 @@
   --color-surface-hero: #050809; /* color/surface/hero-base */
   --color-surface-card-dark: #25262b; /* Aunoo Marketing/Surface/Card dark — footer cells (4420:2688) */
   --color-line-divider-dark: #343543; /* Aunoo Marketing/Line/Divider dark — dashed rules on dark */
+  --color-line-tile-dark: #333437; /* Landing pages 2026, date tile border (4587:1611) */
   --color-surface-tile-dark: #27282c; /* Aunoo Marketing/Surface/Tile dark — dropdown footer (4422:4264) */
   --color-surface-hover-dark: #2c2d33; /* open nav trigger and hovered dropdown item (4422:4172, 4422:4191) */
   --color-marker-idle: #4a4b57; /* dropdown item marker at rest (4422:4220) */
@@ -49,7 +54,7 @@
   /* Primary accent = the footer pink since 2026-11-05 (user; was Figma mint #7ecfbd / #4cbba5 / #86ead4).
      Text on accent/accent-marker fills uses surface-hero (5.07:1); on accent-highlight, primary is fine (4.88:1). */
   --color-accent: #d84898; /* fills: story cards */
-  --color-button-primary: #de63a8; /* every primary (pink) button fill (user, 2026-11-06); near-black labels 5.6:1 */
+  --color-button-primary: #8da4ef; /* every primary button fill. AI in the SOC only (Mariam, 2026-11-24): the AI SOC market indigo, was the Cyber Futurists pink #DE63A8, which the other pinks below keep; near-black labels 7.6:1 */
   --color-accent-marker: #d84898; /* markers, CTA band, dots */
   --color-accent-highlight: #de63a8; /* the one light pink (= button-primary, 2026-11-06): badges, glow, markers on dark */
   --color-line-dashed: #afadb6; /* color/line/dashed */
@@ -186,6 +191,16 @@
 
   --text-meta: 12px; /* Mono meta lines, chart legends (live site) */
   --text-meta--line-height: 1.5;
+
+  --text-date-day: 32px; /* Date tile day (Figma "Landing pages 2026" 4587:1612 has 40px; made smaller, Mariam 2026-11-24) */
+  --text-date-day--line-height: normal;
+  --text-date-day--letter-spacing: -0.01em;
+  --text-date-day--font-weight: 400;
+
+  --text-date-month: 20px; /* Date tile month (Figma 4587:1613 has 27px; made smaller, Mariam 2026-11-24) */
+  --text-date-month--line-height: normal;
+  --text-date-month--letter-spacing: -0.01em;
+  --text-date-month--font-weight: 400;
 
   --text-micro: 10px; /* Mono counts in the vendor lookup (live site) */
   --text-micro--line-height: normal;
@@ -683,24 +698,6 @@ section[data-tone='dark'] > [data-reveal-group] > .border-dash > [aria-hidden='t
   background-color: var(--color-line-divider-dark);
 }
 
-/* Live dot beside "Generated …" in the hero clock (user, 2026-11-07): a very slow beep, a ring that swells and fades
-   every 3s. Off for reduced motion (the dot stays, solid). */
-@media (prefers-reduced-motion: no-preference) {
-  .live-beep {
-    animation: live-beep 3s cubic-bezier(0, 0, 0.2, 1) infinite;
-  }
-}
-@keyframes live-beep {
-  0% {
-    transform: scale(1);
-    opacity: 0.7;
-  }
-  70%,
-  100% {
-    transform: scale(2.6);
-    opacity: 0;
-  }
-}
 
 /* Sections are 120px top and bottom at every width (layout spec, Mariam 2026-11-11; phones were 64px). */
 
@@ -732,14 +729,29 @@ section[data-tone='dark'] > [data-reveal-group] > .border-dash > [aria-hidden='t
   width: 100%;
   height: auto;
 }
-.cf-map svg svg,
-.cf-map .mm-hz-legend,
-.cf-map .mm-hz-axis {
+/* The sidebar card is 336px wide: no stage icons, legend or axis, and larger type. The overlay (.cf-map-big,
+   Mariam 24 Nov 2026) is the full drawing with vendor names from md. */
+.cf-map:not(.cf-map-big) svg svg,
+.cf-map:not(.cf-map-big) .mm-hz-legend,
+.cf-map:not(.cf-map-big) .mm-hz-axis {
   display: none;
 }
 .cf-map svg text {
   font-family: var(--font-sans);
+}
+.cf-map:not(.cf-map-big) svg text {
   font-size: 26px;
+}
+/* The drawing carries two sets of name labels, placed for the top 40 and for every vendor. */
+.cf-map.mm-top .mm-lbl-all,
+.cf-map:not(.mm-top) .mm-lbl-top {
+  display: none;
+}
+@media (width < 48rem) {
+  .cf-map-big .mm-lbl-all,
+  .cf-map-big .mm-lbl-top {
+    display: none;
+  }
 }
 .cf-map [fill='#f8fafc'] {
   fill: var(--color-surface-card-alt);
@@ -897,13 +909,13 @@ section[data-tone='dark'] > [data-reveal-group] > .border-dash > [aria-hidden='t
   --text-muted: color-mix(in srgb, var(--color-primary) 70%, transparent);
   --text-subtle: color-mix(in srgb, var(--color-primary) 70%, transparent);
   --text-on-dark: var(--color-on-dark);
-  --accent: var(--color-button-primary);
+  --accent: var(--color-accent-highlight);
   --accent-strong: var(--color-surface-dark);
   --accent-strong-hover: var(--color-heading);
   --accent-ink: var(--color-primary);
   --accent-text-active: var(--color-nav-hover);
-  --accent-tint-30: color-mix(in srgb, var(--color-button-primary) 30%, transparent);
-  --accent-tint-15: color-mix(in srgb, var(--color-button-primary) 15%, transparent);
+  --accent-tint-30: color-mix(in srgb, var(--color-accent-highlight) 30%, transparent);
+  --accent-tint-15: color-mix(in srgb, var(--color-accent-highlight) 15%, transparent);
   --accent-tint-08: color-mix(in srgb, var(--color-primary) 6%, transparent);
   --on-accent: var(--color-on-dark);
   --beat-moves: #cc4e00;
@@ -1321,7 +1333,7 @@ section[data-tone='dark'] > [data-reveal-group] > .border-dash > [aria-hidden='t
 
 /* Buttons: the system's dark button; the shared view's trial ask stays the pink primary. */
 .mm-v2.cf-legacy .mm-btn,
-.mm-v2.cf-legacy button:not([data-switch]) {
+.mm-v2.cf-legacy button:not([data-switch]):not([data-cf]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1579,4 +1591,117 @@ section[data-tone='dark'] > [data-reveal-group] > .border-dash > [aria-hidden='t
 }
 .cf-photo > .cf-photo-fg.cf-photo-fill {
   object-fit: cover;
+}
+
+/* Analyst View (Mariam, 24 Nov 2026: "set text to fill"): text inside the cards runs the full card width. */
+.mm-v2.cf-legacy.cf-fill .mm-drawer-b,
+.mm-v2.cf-legacy.cf-fill .n-story-sum,
+.mm-v2.cf-legacy.cf-fill .n-why,
+.mm-v2.cf-legacy.cf-fill .n-finding > p {
+  max-width: none;
+}
+/* The Analyst View map's segment key sits in a row with the Show button. */
+.mm-v2.cf-legacy [data-report-map] .mm-hz-seg {
+  margin: 0;
+}
+/* The signals are named under the map (the card's legend lines, the Analyst View's Highlight toggles), so the
+   drawing's own three legend entries go; its line about movement trails stays. */
+.cf-map-big .mm-hz-legend > :nth-child(-n + 6),
+.cf-rmap .mm-hz-legend > :nth-child(-n + 6) {
+  display: none;
+}
+@media (width < 48rem) {
+  .cf-map-big .mm-hz-legend {
+    display: none;
+  }
+}
+.mm-v2.cf-legacy.cf-fill .mm-src {
+  max-width: none;
+}
+/* The map's folds on the Analyst View: her chevron at the right end instead of the browser's triangle. */
+.mm-v2.cf-legacy .mm-fold > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  list-style: none;
+}
+.mm-v2.cf-legacy .mm-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.mm-v2.cf-legacy .mm-fold > summary::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 4px 4px 0 0;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 250ms ease-out;
+}
+.mm-v2.cf-legacy .mm-fold[open] > summary::after {
+  transform: rotate(-135deg);
+  margin-top: 8px;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * Analyst View drawers drawn with the design's own blocks (app/services/market_cf_blocks.py: DrawerPanel and
+ * ReportBlocks). The drawers still sit inside .mm-v2.cf-legacy, whose unlayered rules restyle bare tags (h3, p, a,
+ * table, th, td, summary…) and would beat the utility classes written on the blocks. Inside .cfb (the drawer's
+ * <details>) every unlayered rule is rolled back to the layered styles, Tailwind's base and utilities, so only the
+ * blocks' own classes apply. The selector carries two ids' worth of specificity so it wins without !important.
+ * Rules for content inside .cfb therefore have to be layered, as the ones below are.
+ * ------------------------------------------------------------------------------------------------------------- */
+.cfb:not(#_):not(#_),
+.cfb:not(#_):not(#_) *,
+.cfb:not(#_):not(#_) *::before,
+.cfb:not(#_):not(#_) *::after {
+  all: revert-layer;
+}
+@layer components {
+  /* Plain text the report writes as bare tags: ReportBlocks' paragraph, muted line, list, bold run and link. */
+  .cfb p:not([class]) {
+    @apply text-body;
+  }
+  .cfb p.mm-src {
+    @apply text-caption text-primary/70;
+  }
+  .cfb span.mm-src {
+    @apply text-primary/70;
+  }
+  .cfb ul:not([class]) {
+    @apply flex list-disc flex-col gap-2 pl-5 text-body;
+  }
+  .cfb strong {
+    @apply font-medium;
+  }
+  .cfb a:not([class]) {
+    @apply tap-target rounded-button text-primary underline underline-offset-4 decoration-primary/70 hover:decoration-primary focus-visible:focus-ring;
+  }
+  /* The shared view: blurred figures (their digits already replaced) with the request card under them. */
+  .cfb .mm-teaser {
+    @apply relative flex flex-col gap-4;
+  }
+  .cfb .mm-teaser-body {
+    @apply pointer-events-none flex max-h-48 flex-col gap-6 overflow-hidden opacity-50 blur-sm select-none;
+  }
+  .cfb .mm-teaser-cta > div {
+    @apply flex flex-col items-start gap-1 rounded-md bg-surface-card-alt p-4 text-body;
+  }
+  .cfb .mm-teaser-cta br {
+    @apply hidden;
+  }
+  .cfb .mm-teaser-cta a.mm-btn {
+    @apply relative isolate mt-2 inline-flex max-w-full items-center justify-center gap-2 overflow-hidden rounded-button bg-surface-dark px-panel py-3.5 text-center text-button text-on-dark hover:bg-heading focus-visible:focus-ring;
+  }
+  .cfb tr.mm-teaser-row td {
+    @apply pointer-events-none blur-xs select-none;
+  }
+}
+@layer utilities {
+  /* A section keeps its dashed rule when it is the first thing inside the blurred block (it is not the drawer's
+     first section). In the utilities layer to outrank first:border-t-0 and first:pt-0. */
+  .cfb .mm-teaser-body > section:first-child {
+    @apply border-t pt-6;
+  }
 }

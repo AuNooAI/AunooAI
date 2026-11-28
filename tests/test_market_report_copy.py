@@ -253,10 +253,12 @@ def test_every_drawer_is_closed_and_none_is_left_open(conn, market):
 
     # Collapsed, not merely styled small. `<details open>` on any of these
     # would put the whole report back on one page.
-    assert '<details class="mm-drawer" id="mm-analysis">' in html
-    assert '<details class="mm-drawer" id="mm-registry">' in html
-    assert '<details class="mm-drawer" id="mm-method">' in html
-    assert 'mm-drawer" open' not in html and 'mm-drawer open' not in html
+    # Either design: the old drawer, or the Cyber Futurists one (id first, its own classes).
+    import re as _re
+    for anchor in ('mm-analysis', 'mm-registry', 'mm-method'):
+        tag = _re.search(rf'<details\b[^>]*\bid="{anchor}"[^>]*>', html)
+        assert tag, f'{anchor} is not a drawer'
+        assert ' open' not in tag.group(0), f'{anchor} is open'
 
 
 def test_the_nav_points_at_the_drawers_themselves(conn, market):
@@ -274,7 +276,8 @@ def test_the_nav_points_at_the_drawers_themselves(conn, market):
 
     for anchor in ('mm-analysis', 'mm-registry', 'mm-method'):
         assert f'href="#{anchor}"' in html, f'{anchor} is not in the nav'
-        assert f'<details class="mm-drawer" id="{anchor}">' in html, (
+        import re as _re
+        assert _re.search(rf'<details\b[^>]*\bid="{anchor}"', html), (
             f'{anchor} must sit on the drawer, not on a marker beside it')
 
 
@@ -293,13 +296,15 @@ def test_the_lead_answers_before_it_shows_evidence(conn, market):
         "SELECT * FROM bw_markets WHERE id = :m"), {'m': market}).mappings().first()
     html = build_market_report(conn, dict(row), days=30).decode()
 
-    order = [html.index(marker) for marker in (
-        '<h2>Executive assessment</h2>',
-        '<h2>Vendors with a development</h2>',
-        '<h2>What this says about the market</h2>',
-        '<h2>Developments</h2>',
-        '<h2>Vendor activity</h2>',
-        '<details class="mm-drawer" id="mm-analysis">',
+    import re as _re
+    # Either design: headings may carry classes, and the drawer its own markup.
+    order = [_re.search(pattern, html).start() for pattern in (
+        r'<h2[^>]*>Executive assessment</h2>',
+        r'<h2[^>]*>Vendors with a development</h2>',
+        r'<h2[^>]*>What this says about the market</h2>',
+        r'<h2[^>]*>Developments</h2>',
+        r'<h2[^>]*>Vendor activity</h2>',
+        r'<details\b[^>]*\bid="mm-analysis"',
     )]
     assert order == sorted(order), 'the lead is out of order'
     assert 'Funding and investor activity' in html

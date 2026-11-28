@@ -120,6 +120,10 @@ SECTION_TONE = {"analysis": "other", "moves": "orange", "wider": "bronze", "laun
 SECTION_ACTIVE = {"orange": "#cc4e00", "bronze": "#7d5e54", "blue": "#0d74ce", "green": "#218358",
                   "plum": "#953ea3", "ruby": "#ca244d", "cyan": "#107d98", "yellow": "#9e6c00"}
 SECTION_ICONS = ("analysis", "moves", "wider", "launches", "hiring", "cases", "voices", "social", "research")
+#: Icons for the cells added to the live nine (Mariam, 24 Nov 2026): Phosphor Icons, fill weight (MIT), saved
+#: beside the Figma ones under the card's id. They have no chip colour, so they stay dark when current.
+SECTION_ICONS_ADDED = ("movers", "sponsored", "highlights", "investors", "market-map", "topics", "who-moved",
+                       "attention", "influencers", "briefing")
 #: The market's own colour (Mariam's "Markets we track" chips): the bars, the sparkline gradient and the map
 #: dots. ``config.design_tone`` on the market picks it; AI SOC indigo is the default. Class names are whole
 #: strings here because Tailwind scans this file for them.
@@ -207,19 +211,36 @@ def button(label: str, href: str, *, variant: str = "primary", size: str = "lg",
             f'md:shrink-0 md:whitespace-nowrap {v} {s}">{esc(label)}{arr}</a>')
 
 
+def soft_button(inner: str, href: str, *, dark: bool = False, size: str = "lg", title: Optional[str] = None) -> str:
+    """Button.astro's "outline" variant: no stroke, a soft fill tinted for its surface. ``inner`` is html."""
+    v = "bg-on-dark/8 text-on-dark hover:bg-on-dark/12" if dark else "bg-button-fill text-primary hover:brightness-95"
+    sz = {"lg": "px-panel py-3.5 text-button-snug", "sm": "px-5 py-3 text-button"}[size]
+    t = f' title="{esc(title)}"' if title else ""
+    return (f'<a href="{_attr(href)}"{t} class="group/btn relative isolate inline-flex max-w-full items-center '
+            'justify-center gap-2 overflow-hidden rounded-button text-center transition-[scale,background-color,'
+            'color,filter] duration-150 ease-out focus-visible:focus-ring motion-safe:active:scale-98 '
+            f'md:shrink-0 md:whitespace-nowrap {v} {sz}">{inner}</a>')
+
+
+def back_button(href: str, *, dark: bool = False) -> str:
+    return soft_button('<span class="inline-flex items-center gap-2"><span aria-hidden="true">←</span>Back</span>',
+                       href, dark=dark, size="sm" if dark else "lg")
+
+
 def tab_links(items: List[Tuple[str, str, bool]], aria_label: str, *, tone: str = "dark") -> str:
     """Tabs that switch pages (the period and vendor filters): one bar, the current option filled.
-    ``items`` = (label, href, current)."""
+    ``items`` = (label, href, current) or (label, href, current, icon html)."""
     bar = "bg-surface-card-dark" if tone == "dark" else "bg-surface-page"
     item = ("text-on-dark/70 hover:text-nav-hover aria-[current=page]:bg-surface-page "
             "aria-[current=page]:text-primary") if tone == "dark" else (
             "text-primary/70 hover:text-primary aria-[current=page]:bg-surface-dark "
             "aria-[current=page]:text-on-dark")
     links = "".join(
-        f'<a href="{_attr(h)}"' + (' aria-current="page"' if cur else "")
-        + f' class="inline-flex h-9 pointer-coarse:h-11 items-center rounded-button px-4 text-caption font-medium '
-        f'whitespace-nowrap transition-colors duration-150 ease-out focus-visible:focus-ring {item}">{esc(lbl)}</a>'
-        for lbl, h, cur in items)
+        f'<a href="{_attr(it[1])}"' + (' aria-current="page"' if it[2] else "")
+        + f' class="inline-flex h-9 pointer-coarse:h-11 items-center gap-1.5 rounded-button px-4 text-caption font-medium '
+        f'whitespace-nowrap transition-colors duration-150 ease-out focus-visible:focus-ring {item}">'
+        f'{it[3] if len(it) > 3 else ""}{esc(it[0])}</a>'
+        for it in items)
     return (f'<div class="max-w-full overflow-x-auto"><nav aria-label="{esc(aria_label)}" '
             f'class="inline-flex items-center gap-0.5 rounded-button p-1 {bar}">{links}</nav></div>')
 
@@ -243,6 +264,35 @@ def tab_switch(group: str, labels: List[str], aria_label: str, *, tone: str = "l
             f'class="inline-flex items-center gap-0.5 rounded-button p-1 {bar}">{buttons}</div></div>')
 
 
+def switch(group: str, label: str, *, cls: str = "") -> str:
+    """Switch.astro (Mariam, 24 Nov 2026): an on/off control. Tabs stay for choosing between views; a yes/no
+    choice is a switch. A 44x24 track with a thumb that slides; the label is part of the button. It shows one
+    of two views of a card: ``data-switch-panel="<group>:0"`` (off, the default) and ``"<group>:1"`` (on,
+    hidden). Several switches may share a group (a card and its overlay): they stay in step. Without script
+    the off view stays."""
+    return (f'<button type="button" role="switch" aria-checked="false" data-switch="{esc(group)}" '
+            'class="group/sw inline-flex min-h-11 items-center gap-3 rounded-button text-left text-caption text-primary '
+            f'focus-visible:focus-ring {cls}"><span aria-hidden="true" class="relative h-6 w-11 shrink-0 rounded-full '
+            'bg-line-dashed transition-colors duration-150 ease-out group-aria-checked/sw:bg-surface-dark">'
+            '<span class="absolute top-0.5 left-0.5 size-5 rounded-full bg-surface-card-alt transition-[translate] '
+            'duration-250 ease-out group-aria-checked/sw:translate-x-5 motion-reduce:transition-none"></span></span>'
+            f'{esc(label)}</button>')
+
+
+def incumbents_label(n: Optional[int]) -> str:
+    """The label of the incumbents switch: "Include incumbents (19)" (Mariam's wording, 24 Nov 2026)."""
+    return f"Include incumbents ({n})" if n else "Include incumbents"
+
+
+#: The period tabs read as words (Mariam, 24 Nov 2026), so the filters need no visible title. The periods are
+#: rolling days, not calendar periods; the wording is hers and Oliver's choice.
+PERIOD_LABELS = {7: "This week", 30: "This month", 90: "This quarter"}
+
+
+def period_label(days: int) -> str:
+    return PERIOD_LABELS.get(int(days), f"{days} days")
+
+
 def disclosure(closed: str, opened: str, inner: str, *, cls: str = "", summary_cls: str = "pt-5",
                body_cls: str = "") -> str:
     """"Show N more" / "All N": a <details> whose label flips when open."""
@@ -258,7 +308,7 @@ DIVIDED = "[&>*+*]:border-t [&>*+*]:border-dashed [&>*+*]:border-button-fill"
 
 def panel(title: str, body: str, *, id_: Optional[str] = None, more: Optional[Tuple[str, str]] = None,
           intro: Optional[str] = None, strip: Optional[str] = None, size: str = "md",
-          divided: bool = False, cls: str = "", heading_html: Optional[str] = None) -> str:
+          divided: bool = False, cls: str = "", heading_html: Optional[str] = None, fill: bool = False) -> str:
     """Panel.astro: a light card with an h2, an optional "All N →" link, the intro, a strip line and the
     content. ``size`` lg = 40px titles and 32px padding; md = data cards (h2 at H3 size, 24px padding)."""
     lg = size == "lg"
@@ -277,7 +327,7 @@ def panel(title: str, body: str, *, id_: Optional[str] = None, more: Optional[Tu
             '<div class="flex flex-col gap-3"><div class="flex items-baseline justify-between gap-4">'
             + (heading_html or f'<h2{title_id} class="{head_cls} text-heading">{esc(title)}</h2>')
             + more_html + "</div>"
-            + (f'<p class="max-w-measure text-body text-primary/70">{esc(intro)}</p>' if intro else "")
+            + (f'<p class="{"" if fill else "max-w-measure "}text-body text-primary/70">{esc(intro)}</p>' if intro else "")
             + (f'<p class="text-body">{strip}</p>' if strip else "")
             + f'</div><div class="flex flex-col {DIVIDED if divided else ""}">{body}</div></section>')
 
@@ -290,8 +340,8 @@ def empty(text_: str) -> str:
 # Stories and posts
 # ---------------------------------------------------------------------------
 
-def _support_lines(dev: Dict[str, Any]) -> str:
-    """The records behind a development as light caption lines ("More: …", "Social: …"), with the same
+def _support_parts(dev: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """The records behind a development as (label, links html) pairs ("More", "Social"), with the same
     labelling rules as the v2 page (``_evidence_label``)."""
     from app.services.market_report_html import _evidence_label
 
@@ -299,11 +349,9 @@ def _support_lines(dev: Dict[str, Any]) -> str:
     if not rows:
         measured = [r for r in (dev.get("evidence") or []) if r.get("voice") == "measured"]
         if measured:
-            return (f'<p class="text-caption text-primary/70"><span>Source:</span> '
-                    f'{esc(measured[0].get("title") or "platform data")}</p>')
+            return [("Source", esc(measured[0].get("title") or "platform data"))]
         held = int(dev.get("evidence_count") or 0)
-        return (f'<p class="text-caption text-primary/70"><span>Source:</span> {held} record'
-                f'{"" if held == 1 else "s"} held, none with a public link</p>') if held else ""
+        return [("Source", f'{held} record{"" if held == 1 else "s"} held, none with a public link')] if held else []
     seen: set = set()
     records = [r for r in rows if r.get("voice") == "owned" or not r.get("social")]
     talk = [r for r in rows if r not in records]
@@ -312,11 +360,21 @@ def _support_lines(dev: Dict[str, Any]) -> str:
         return ", ".join(a(r["uri"], esc(_evidence_label(r, seen)), LINK_UNDERLINED) for r in items)
     out = []
     if records:
-        label = "Source" if len(records) == 1 and not talk else "More"
-        out.append(f'<p class="text-caption text-primary/70"><span>{label}:</span> {links(records)}</p>')
+        out.append(("Source" if len(records) == 1 and not talk else "More", links(records)))
     if talk:
-        out.append(f'<p class="text-caption text-primary/70"><span>Social:</span> {links(talk)}</p>')
-    return "".join(out)
+        out.append(("Social", links(talk)))
+    return out
+
+
+def _support_lines(dev: Dict[str, Any]) -> str:
+    """The same records as light caption lines, one per label."""
+    return "".join(f'<p class="text-caption text-primary/70"><span>{label}:</span> {html_}</p>'
+                   for label, html_ in _support_parts(dev))
+
+
+#: Left out of a story's meta line as the usual case (Mariam, 23 Nov 2026); two or more sources and
+#: independent reporting stay, since those are worth knowing.
+_META_USUAL = ("1 source", "Vendor sources only")
 
 
 def _byline(parts: Iterable[str]) -> str:
@@ -337,8 +395,11 @@ def photo(image: str, cls: str = "") -> str:
 
 
 def story(dev: Dict[str, Any], tone: str, *, images: Optional[Dict[str, str]] = None,
-          logos: Optional[Dict[str, str]] = None, tag: Optional[str] = None, cls: str = "") -> str:
-    """StoryItem: photo on top (16:9), tag chip, title, summary, byline and the sources."""
+          logos: Optional[Dict[str, str]] = None, tag: Optional[str] = None, cls: str = "",
+          side: bool = False, fill: bool = False) -> str:
+    """StoryItem: photo on top (16:9), tag chip, title, summary and one meta line: vendor, date and the
+    sources as links (Mariam, 23 Nov 2026; it was a byline and a separate sources line). ``side``: from md
+    the photo is a 192px thumbnail right of the text (the front page's news rows, 24 Nov 2026)."""
     from app.services.market_report_html import (_clip, _dev_anchor, _dev_date, _dev_image, _dev_sources,
                                                  _development_summary_for_display, _summary_unless_duplicate, _v2_tag)
 
@@ -348,17 +409,25 @@ def story(dev: Dict[str, Any], tone: str, *, images: Optional[Dict[str, str]] = 
     title = esc(dev.get("headline") or "")
     if top:
         title = a(top["uri"], title, "rounded-button underline-offset-4 hover:underline focus-visible:focus-ring")
+    support = _support_parts(dev)
+    meta = [dev_vendors(dev, logos), esc(_dev_date(dev))]
+    meta += [esc(x) for x in (_dev_sources(dev), dev.get("provenance_label") or "") if x and x not in _META_USUAL]
+    if support:
+        meta.append(f"<span>{support[0][0]}:</span> {support[0][1]}")
+    later = "".join(f'<p class="text-caption text-primary/70"><span>{label}:</span> {html_}</p>'
+                    for label, html_ in support[1:])
     return (f'<article id="{_dev_anchor(dev)}" class="n-story flex scroll-mt-24 flex-col gap-4 py-6 first:pt-0 '
-            f'last:pb-0 {cls}" data-src="{esc(dev.get("headline_source") or "")}"'
+            f'last:pb-0 {"md:flex-row md:items-start md:gap-6 " if side else ""}{cls}" '
+            f'data-src="{esc(dev.get("headline_source") or "")}"'
             f'{_publication_attrs(dev)}>'
-            + (photo(image, "aspect-video w-full rounded-nav bg-surface-card-alt") if image else "")
+            + (photo(image, "aspect-video w-full rounded-nav bg-surface-card-alt"
+                     + (" md:order-last md:w-48 md:shrink-0" if side else "")) if image else "")
             + '<div class="flex min-w-0 flex-1 flex-col items-start gap-3">'
             + chip(tag or _v2_tag(dev), tone)
             + f'<h3 class="text-h4 text-heading text-balance">{title}</h3>'
-            + (f'<p class="max-w-measure text-body">{esc(_development_summary_for_display(dev, summary, 320))}</p>' if summary else "")
-            + _byline([dev_vendors(dev, logos), esc(_dev_date(dev)), esc(_dev_sources(dev)),
-                       esc(dev.get("provenance_label") or "")])
-            + _support_lines(dev) + "</div></article>")
+            + (f'<p class="{"" if fill else "max-w-measure "}text-body">'
+               f'{esc(_development_summary_for_display(dev, summary, 320))}</p>' if summary else "")
+            + _byline(meta) + later + "</div></article>")
 
 
 def _publication_attrs(dev):
@@ -545,7 +614,7 @@ def research_items(items: List[Dict[str, Any]], logos: Optional[Dict[str, str]] 
 
 
 def highlights(findings: List[Dict[str, Any]], devs_by_id: Dict[str, Dict[str, Any]], *,
-               opened: bool = False) -> str:
+               opened: bool = False, fill: bool = False) -> str:
     """Highlights: numbered findings that open to the statement and the evidence (links jump to the story)."""
     from app.services.market_report_html import _clip, _dev_anchor
 
@@ -573,7 +642,7 @@ def highlights(findings: List[Dict[str, Any]], devs_by_id: Dict[str, Dict[str, A
             f'<span aria-hidden="true" class="w-6 shrink-0 text-body text-primary/70 tabular-nums">{i + 1}</span>'
             f'<span class="flex-1 text-body-l">{esc(f["headline"])}</span><span class="mt-2">{CHEVRON}</span>'
             '</summary><div class="flex flex-col gap-3 pb-4 pl-10">'
-            f'<p class="max-w-measure text-body">{esc(f.get("body") or "")}</p>'
+            f'<p class="{"" if fill else "max-w-measure "}text-body">{esc(f.get("body") or "")}</p>'
             + (f'<ul class="flex flex-col gap-2 text-caption">{"".join(ev)}</ul>' if ev else "")
             + "</div></details></li>")
     return f'<ol class="flex flex-col">{"".join(items)}</ol>'
@@ -628,11 +697,11 @@ def trend_spark(points: List[Optional[float]], *, w: int = 96, h: int = 36, tone
             f'aria-label="{esc(label)}"><title>{esc(label)}</title><defs>'
             f'<linearGradient id="{sid}l" x1="0" x2="1" y1="0" y2="0"><stop offset="0" '
             f'style="stop-color:{MARKET_TONES[tone][1]}"></stop><stop offset="1" style="stop-color:'
-            'var(--color-button-primary)"></stop></linearGradient>'
+            'var(--color-accent-highlight)"></stop></linearGradient>'
             f'<linearGradient id="{sid}a" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:'
-            'var(--color-button-primary);stop-opacity:.22"></stop><stop offset="1" style="stop-color:'
-            'var(--color-button-primary);stop-opacity:0"></stop></linearGradient></defs>'
-            f'{body}<circle cx="{lx:.1f}" cy="{ly:.1f}" r="3.5" style="fill:var(--color-button-primary)" '
+            'var(--color-accent-highlight);stop-opacity:.22"></stop><stop offset="1" style="stop-color:'
+            'var(--color-accent-highlight);stop-opacity:0"></stop></linearGradient></defs>'
+            f'{body}<circle cx="{lx:.1f}" cy="{ly:.1f}" r="3.5" style="fill:var(--color-accent-highlight)" '
             'stroke="var(--color-surface-card)" stroke-width="1.5"></circle></svg>')
 
 
@@ -715,10 +784,21 @@ def movers_chart(chart: Dict[str, Any], logos: Optional[Dict[str, str]], *, map_
         body += disclosure(f"All {len(rows)}", "Top 10",
                            f'<ol class="flex flex-col" start="11">{"".join(row(r) for r in rest)}</ol>',
                            cls="border-t border-dashed border-button-fill", summary_cls="pt-4", body_cls="pt-2")
+    # The subline in two parts (Mariam, 23 Nov 2026): a short line under the title, and what counts towards the
+    # rank behind "How it's ranked". From md the summary sits in the card's top right corner, level with the
+    # incumbents switch, and the text opens under it as a small card (the chart card is the positioned parent).
+    ranked = ('<details class="group/r" data-ranked><summary class="tap-target inline-flex cursor-pointer list-none '
+              'items-center gap-1.5 rounded-button text-button focus-visible:focus-ring md:absolute md:top-11 md:right-8 '
+              '[&::-webkit-details-marker]:hidden">How it&#x27;s ranked<svg aria-hidden="true" viewBox="0 0 12 12" '
+              'class="size-3 transition-transform duration-250 ease-out group-open/r:rotate-180"><path d="M2.5 4.5 6 8l3.5-3.5" '
+              'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>'
+              '</summary><p class="max-w-measure pt-2 text-body text-primary/70 md:absolute md:top-18 md:right-8 md:z-10 '
+              'md:w-80 md:rounded-nav md:bg-surface-card-alt md:p-4 md:text-caption md:text-primary md:shadow-raised">'
+              "Headcount change, hiring, launches and partnerships, earned mentions and the vendor's own posts over "
+              "90 days.</p></details>")
     return ('<div class="flex flex-col gap-4"><div class="flex flex-col gap-3">'
             f'<{heading} class="text-heading-m-strong text-heading md:text-h2">{esc(title)}</{heading}>'
-            f'<p class="max-w-measure text-body text-primary/70">Week of {esc(span)} · ranked by {how}: headcount '
-            "change, hiring, launches and partnerships, earned mentions and the vendor's own posts over 90 days.</p>"
+            f'<p class="text-body text-primary/70">Week of {esc(span)} · ranked by {how}</p>{ranked}'
             f"</div><div>{body}</div></div>")
 
 
@@ -755,35 +835,74 @@ def sponsored_list(rows: List[Dict[str, Any]], logos: Optional[Dict[str, str]]) 
     return f'<ul class="flex flex-col">{"".join(out)}</ul>'
 
 
-def maturity_map(horizon: Dict[str, Any], full_href: str) -> str:
-    """The Market Maturity Map card body: the v2 arc (names on hover), restyled by ``.cf-map`` in the
-    design CSS, with the start-ups / incumbents switch as Tabs."""
+def maturity_map(horizon: Dict[str, Any], full_href: str, title: str = "Market Maturity Map") -> str:
+    """The Market Maturity Map card body: the v2 arc without names, restyled by ``.cf-map`` in the design CSS,
+    with the incumbents Switch (Mariam, 24 Nov 2026; it was Tabs). The map is small in the 384px sidebar, so
+    an Expand button in its top corner opens it large in an overlay (a native dialog: Esc, Close or a click
+    outside closes it), with vendor names from md and the same switch (one shared state)."""
+    try:   # her own map component, drawn from the same data (market_cf_map); the restyled old drawing is the fallback
+        from app.services import market_cf_map
+        return market_cf_map.map_card(horizon, full_href, title)
+    except ImportError:
+        pass
     from app.services.market_report_html import (_HORIZON_TOP, _horizon_svg, _segment_key, _segment_map)
 
     cfg = horizon.get("config") or {}
 
-    def block(h: Dict[str, Any]) -> str:
+    def draw(h: Dict[str, Any], big: bool) -> str:
         svg = _horizon_svg(h.get("rated") or [], None, cfg.get("tiers") or {}, tiers=h.get("tiers") or {},
-                           bands=h.get("bands") or {}, with_inputs=False, labels=False, label_scale=2.0,
-                           segments=_segment_map(h))
+                           bands=h.get("bands") or {}, with_inputs=False, segments=_segment_map(h),
+                           **({} if big else {"labels": False, "label_scale": 2.0}))
+        top = len(h.get("rated") or []) > _HORIZON_TOP
+        return (f'<div class="mm-hz cf-map{" cf-map-big" if big else ""}{" mm-top" if top else ""}">{svg}'
+                f'<div class="mm-hz-tip" hidden></div></div><div class="cf-map-key">{_segment_key(h)}</div>'
+                # The three signals, in the map's own wording (her MaturityMap legend).
+                '<ul class="flex flex-col gap-1.5 pt-4 text-caption text-primary/70">' + "".join(
+                    '<li class="flex items-center gap-2"><svg aria-hidden="true" viewBox="0 0 16 16" class="size-4 '
+                    'shrink-0 text-primary"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" '
+                    f'stroke-width="{w}"{dash}></circle></svg>{esc(text_)}</li>' for _, text_, w, dash in _SIGNALS)
+                + "</ul>")
+
+    def block(h: Dict[str, Any], big: bool = False) -> str:
         rated, counts = h.get("rated") or [], h.get("counts") or {}
         top = len(rated) > _HORIZON_TOP
-        return (f'<div class="mm-hz cf-map{" mm-top" if top else ""}">{svg}<div class="mm-hz-tip" hidden></div></div>'
-                f'<div class="cf-map-key">{_segment_key(h)}</div>'
-                f'<p class="pt-3 text-caption text-primary/70">{counts.get("rated", len(rated))} of '
+        return (draw(h, big)
+                + f'<p class="pt-3 text-caption text-primary/70">{counts.get("rated", len(rated))} of '
                 f'{counts.get("eligible", "")} vendors mapped by scale and momentum'
                 + (f"; the {_HORIZON_TOP} largest and fastest shown here" if top else "") + ". "
                 + a(full_href, "Full map with names", LINK_UNDERLINED) + ".</p>")
 
+    expand = ('<button type="button" data-map-expand aria-haspopup="dialog" aria-label="Expand map" class="absolute top-5 '
+              'right-0 z-10 grid size-11 place-items-center rounded-button bg-surface-page text-primary transition-colors '
+              'duration-150 ease-out hover:bg-button-fill focus-visible:focus-ring"><svg aria-hidden="true" '
+              'viewBox="0 0 16 16" class="size-4"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" '
+              'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>')
+
+    def dialog(sw: str, maps: str) -> str:
+        return ('<dialog data-map-dialog aria-labelledby="map-big-title" class="size-full max-h-none max-w-none '
+                'place-items-center bg-transparent p-4 text-primary backdrop:bg-surface-dark/90 open:grid md:p-8 '
+                'motion-safe:transition-opacity motion-safe:duration-250 motion-safe:ease-out '
+                'motion-safe:starting:open:opacity-0"><div class="flex max-h-full w-full max-w-220 flex-col gap-5 '
+                'overflow-y-auto rounded-md bg-surface-card p-6 md:p-8"><div class="flex items-center justify-between gap-4">'
+                f'<h2 id="map-big-title" class="text-h3 text-heading">{esc(title)}</h2><button type="button" data-map-close '
+                'aria-label="Close" class="grid size-11 shrink-0 place-items-center rounded-button bg-surface-page '
+                'text-primary transition-colors duration-150 ease-out hover:bg-button-fill focus-visible:focus-ring">'
+                '<svg aria-hidden="true" viewBox="0 0 16 16" class="size-4"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9" fill="none" '
+                'stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg></button></div>'
+                f'{sw}{maps}</div></dialog>')
+
     alt = horizon.get("with_incumbents")
     if not alt:
-        return block(horizon)
+        return (f'<div class="relative"><div class="pt-5">{block(horizon)}</div>{expand}</div>'
+                + dialog("", f'<div data-map-big>{block(horizon, True)}</div>'))
     with_inc = {**horizon, **alt}
     n = sum(1 for r in alt.get("rated") or [] if r.get("segment") == "incumbent")
-    return (tab_switch("map", ["Start-ups only", f"Including incumbents ({n})" if n else "Including incumbents"],
-                       "Which vendors to show")
-            + f'<div data-switch-panel="map:0" class="pt-5">{block(horizon)}</div>'
-            f'<div data-switch-panel="map:1" hidden class="pt-5">{block(with_inc)}</div>')
+    sw = switch("map", incumbents_label(n), cls="self-start")
+    return (sw + f'<div class="relative"><div data-switch-panel="map:0" class="pt-5">{block(horizon)}</div>'
+            f'<div data-switch-panel="map:1" hidden class="pt-5">{block(with_inc)}</div>{expand}</div>'
+            # The same switch group as the card, so the overlay and the card always show the same view.
+            + dialog(sw, f'<div data-switch-panel="map:0" data-map-big>{block(horizon, True)}</div>'
+                         f'<div data-switch-panel="map:1" data-map-big hidden>{block(with_inc, True)}</div>'))
 
 
 def bar_list(groups: List[Dict[str, Any]], tone: str = "soc") -> str:
@@ -972,7 +1091,7 @@ def briefing(conn, market: Dict[str, Any], *, restricted: bool, link_params: Dic
                  f'<h3 class="text-h4">{esc(b.get("title", ""))}</h3>'
                  + (f'<p class="text-body">{esc(summary)}</p>' if summary else "")
                  + (f'<p class="text-body">The briefing itself is part of the trial.</p>' if restricted else "")
-                 + cta + "</div>")
+                 + cta + "</div>", id_="briefing")
 
 
 def investors(market: Dict[str, Any], *, europe: bool = False) -> str:
@@ -1093,11 +1212,44 @@ links.forEach(function(a){a.addEventListener('click',function(e){var t=document.
 t.scrollIntoView({behavior:how(),block:'start'});history.replaceState(null,'',a.hash);t.focus({preventScroll:true});});});});}
 sectionNavs();
 
+// Tabs that switch a view on the page (data-index), and on/off switches (role=switch: every switch of one group
+// stays in step, e.g. the map card and its overlay). Delegated, so content that arrives after a swap works too.
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-switch]');if(!b)return;
-var g=b.getAttribute('data-switch'),i=b.getAttribute('data-index');
-[].forEach.call(document.querySelectorAll('[data-switch="'+g+'"]'),function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});
+var g=b.getAttribute('data-switch'),i=b.getAttribute('data-index'),all=document.querySelectorAll('[data-switch="'+g+'"]');
+if(b.getAttribute('role')==='switch'){i=b.getAttribute('aria-checked')==='true'?'0':'1';
+[].forEach.call(all,function(o){o.setAttribute('aria-checked',i==='1'?'true':'false');});}
+else [].forEach.call(all,function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});
 [].forEach.call(document.querySelectorAll('[data-switch-panel^="'+g+':"]'),function(p){p.hidden=p.getAttribute('data-switch-panel')!==g+':'+i;});
 document.dispatchEvent(new CustomEvent('cf:switch',{detail:{group:g,index:+i}}));});
+
+// "How it's ranked" opens as a small card over the title row from md: a click anywhere else or Escape closes it.
+function closeRanked(keep){[].forEach.call(document.querySelectorAll('details[data-ranked][open]'),function(d){if(!keep||!d.contains(keep))d.open=false;});}
+document.addEventListener('click',function(e){closeRanked(e.target);});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closeRanked(null);});
+
+// Market Maturity Map overlay (a native dialog). Delegated, so it keeps working after the filters swap the content.
+document.addEventListener('click',function(e){var t=e.target,dlg=document.querySelector('[data-map-dialog]');
+if(!dlg||!dlg.showModal||!t.closest)return;
+if(t.closest('[data-map-expand]')){document.documentElement.style.overflow='hidden';
+dlg.addEventListener('close',function(){document.documentElement.style.overflow='';},{once:true});dlg.showModal();}
+else if(t.closest('[data-map-close]')||t===dlg)dlg.close();});
+
+// Analyst View map (Mariam, 24 Nov 2026): Arc / Grid is the only tab group; Show and Highlight are buttons under
+// the map. The two maps (start-ups, with incumbents) take the same state, so the incumbents switch changes nothing else.
+document.addEventListener('cf:switch',function(e){if(e.detail.group!=='rmap')return;
+[].forEach.call(document.querySelectorAll('[data-rmap-layout]'),function(p){p.hidden=p.getAttribute('data-rmap-layout')!==String(e.detail.index);});});
+document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-rmap-show],[data-report-map] button[data-hl]');if(!t)return;
+var maps=[].slice.call(document.querySelectorAll('[data-report-map]'));
+if(t.hasAttribute('data-rmap-show')){var all=t.getAttribute('aria-pressed')!=='true';
+maps.forEach(function(m){var b=m.querySelector('[data-rmap-show]'),hz=m.querySelector('.mm-hz');if(!b||!hz)return;
+hz.classList.toggle('mm-top',!all);b.setAttribute('aria-pressed',String(all));
+b.querySelector('[data-rmap-show-text]').textContent=b.getAttribute(all?'data-less':'data-more');});return;}
+var k=t.getAttribute('aria-pressed')==='true'?null:t.getAttribute('data-hl');
+maps.forEach(function(m){var hz=m.querySelector('.mm-hz');
+[].forEach.call(m.querySelectorAll('button[data-hl]'),function(o){var on=o.getAttribute('data-hl')===k;o.setAttribute('aria-pressed',on?'true':'false');
+if(on&&hz)hz.style.setProperty('--mm-hl',o.style.getPropertyValue('--mm-hl'));});
+[].forEach.call(m.querySelectorAll('.mm-hz-pt'),function(g){var on=k&&(' '+g.getAttribute('data-m')+' ').indexOf(' '+k+' ')>=0;
+g.classList.toggle('mm-on',!!on);g.classList.toggle('mm-dim',!!k&&!on);});});});
 
 [].forEach.call(document.querySelectorAll('[data-clock]'),function(el){
 function pad(n){return String(n).padStart(2,'0');}
@@ -1168,6 +1320,13 @@ show(key(a),true);});
 addEventListener('popstate',function(){if(key(location)!==shown)show(key(location),false);});
 ['pointerenter','focusin'].forEach(function(ev){document.addEventListener(ev,function(e){var a=filterLink(e);if(a&&key(a)!==shown)load(key(a)).catch(function(){});},true);});
 })();
+
+// A link that targets something inside a closed drawer (#mm-method, #mm-changed): open the drawers around it,
+// then go there. On arrival and whenever the address's hash changes.
+function openFor(h){if(!h||h.length<2)return;var t=null;try{t=document.getElementById(decodeURIComponent(h.slice(1)));}catch(e){}
+if(!t)return;var x=t,hit=false;while(x){if(x.tagName==='DETAILS'&&!x.open){x.open=true;hit=true;}x=x.parentElement;}
+if(hit)t.scrollIntoView();}
+openFor(location.hash);addEventListener('hashchange',function(){openFor(location.hash);});
 
 function ripple(b,x,y){if(reduce)return;var r=b.getBoundingClientRect(),s=2*Math.hypot(Math.max(x,r.width-x),Math.max(y,r.height-y));
 var d=document.createElement('span');d.className='btn-ripple';d.setAttribute('aria-hidden','true');
@@ -1358,8 +1517,43 @@ def feed_card(market: Dict[str, Any]) -> str:
 
 
 def _live_dot() -> str:
-    return ('<span aria-hidden="true" class="relative flex size-2 shrink-0"><span class="live-beep absolute inset-0 '
-            'rounded-full bg-chip-green"></span><span class="relative size-2 rounded-full bg-chip-green"></span></span>')
+    """LiveDot: the green "live" dot. Its swelling ring was removed (Mariam, 24 Nov 2026), so the dot is still."""
+    return '<span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-chip-green"></span>'
+
+
+def _hero_art(when: Optional[datetime]) -> str:
+    """The hero illustration (Mariam, 24 Nov 2026: a robot with a magnifying glass beside a calendar tile),
+    inline so its date can be the page's own. Her file draws "10 November 2026" as fixed shapes; on a page
+    that is rebuilt every day that date would be wrong, so those three shapes are replaced by text in the
+    same place, size and colour, set from the page's generated date. Without a date the file is used as drawn."""
+    svg = _asset("hero-news.svg")
+    if when is not None:
+        marks = (("M181.039 76.9159", f'<text x="191.4" y="76.6" text-anchor="middle" font-size="10.3" fill="#94959E">{when.year}</text>'),
+                 ("M87.7146 165.56", f'<text x="72" y="165.6" font-size="90" letter-spacing="-2.5" fill="#899FE5">{when.day}</text>'),
+                 ("M74.1686 201.489", f'<text x="72.6" y="201.5" font-size="27" letter-spacing="-0.3" fill="#94959E">{when.strftime("%B")}</text>'))
+        for start, text_ in marks:
+            svg, hits = re.subn(r'<path d="' + re.escape(start) + r'[^"]*"[^>]*/>', text_, svg, count=1)
+            if hits != 1:   # the artwork changed: draw it as it is rather than half-replaced
+                svg = _asset("hero-news.svg")
+                break
+    return svg.replace("<svg ", '<svg aria-hidden="true" focusable="false" class="block h-auto w-full" '
+                       'style="font-family:var(--font-sans)" ', 1)
+
+
+def _eu_badge() -> str:
+    """The small EU badge (eu-blue disc, the 12 stars) before the European option of the vendor filter."""
+    return ('<span aria-hidden="true" class="flex size-4 shrink-0 items-center justify-center rounded-full bg-eu-blue">'
+            f'<img src="{_svg_uri("eu-stars.svg")}" alt="" width="12" height="12" class="size-3"></span>')
+
+
+def overline(kicker: str, period_txt: str, generated: Optional[datetime] = None) -> str:
+    """The line over the Analyst View's title (Mariam, 24 Nov 2026): the kicker and the period with no repeated
+    date and no clock time, "Cyberfuturists · 3–10 November 2026" (the month is said once when both days share
+    it). The generated date is added only when it is not the last day of the period."""
+    short = re.sub(r"(\d{1,2}) ([^\W\d]+)–(\d{1,2}) \2 (\d{4})", r"\1–\3 \2 \4", f"{kicker} · {period_txt}")
+    made = generated.strftime("%-d %B %Y") if generated else ""
+    end = re.search(r"–(\d{1,2} [^\W\d]+ \d{4})", f"{kicker} · {period_txt}")
+    return f"{short} · Generated {made}" if made and (not end or end.group(1) != made) else short
 
 
 def _powered_by() -> str:
@@ -1370,46 +1564,64 @@ def _powered_by() -> str:
             f'<span class="sr-only">aunoo</span><span class="inline-flex">{logo}</span></p>')
 
 
-def _clock() -> str:
-    """The visitor's time as one line in the hero's date line: "Your time 16:51 · Madrid · GMT+1" (the page
-    script fills it; minutes only, so nothing ticks next to the title). Hidden until the script runs."""
-    return ('<time data-clock hidden class="tabular-nums max-md:basis-full max-md:pl-4.5 md:before:mr-2.5 '
-            "md:before:content-['·']\"><span data-clock-sr class=\"sr-only\"></span>"
-            '<span data-clock-text aria-hidden="true"></span></time>')
-
-
 def hero(ctx: Dict[str, Any], *, eyebrow: str, title: str, sub: str, filters: List[Tuple[str, str]],
-         clock: bool = True, note: str = "", corner: str = "", swap: Iterable[str] = ()) -> str:
-    """The hero as a masthead and a filter bar (Mariam, 12 Nov 2026), over the shimmering dot grid (drawn by
-    the page script in the market's accent colour). Everything reads down one left edge: the date line (live
-    dot · Generated … · the visitor's time), the title and the subtitle; then one bar under a dashed rule
-    with the filters as dark Tabs under their labels on the left and Powered by aunoo on the right.
-    ``filters`` = (label, tabs html). A filter named in ``swap`` replaces the page's content in place
-    (``data-view-filter``; see the view swap in the page script)."""
-    swap = set(swap)
+         clock: bool = True, note: str = "", corner: str = "", swap: Iterable[str] = (),
+         art: bool = False, titled: Iterable[str] = (), lead: bool = False, back: Optional[str] = None,
+         extra: str = "") -> str:
+    """The hero as a title over a control strip (Mariam, 24 Nov 2026) on a plain dark surface (her
+    ``HeroSection plain``: no dot grid on AI in the SOC): 160px top, the text down the left edge, then one strip
+    along the bottom edge under a 1px rule with the page's controls on the left and Powered by aunoo at the
+    right end. The strip is a wrapping row: Powered by drops under the controls only when they would overlap.
+    The strip sits right above the section row, so the two read as one toolbar.
+
+    ``art`` (the front page): the hero illustration sits right of the title, bottom-aligned with it (above
+    it on phones), and the "Generated …" line stays for screen readers only. Other pages show ``eyebrow``
+    over the title.
+
+    ``filters`` = (label, tabs html). The label is the tabs' accessible name and is not drawn (the tab labels
+    say what they filter), except for a filter named in ``titled`` (Runs, Feeds). A filter named in ``swap``
+    replaces the page's content in place (``data-view-filter``; see the view swap in the page script).
+    ``lead`` (the Analyst View): the title at display size, the question in white under it, then the scope.
+    ``back``: a Back button over the eyebrow (section pages). ``extra``: html after the filters in the strip.
+    ``clock`` is accepted for older callers; the visitor's clock is no longer on the page."""
+    swap, titled = set(swap), set(titled)
 
     def group(lbl: str, html_: str) -> str:
         mark = f' data-view-filter="{esc(lbl)}"' if lbl in swap else ""
-        return (f'<div class="flex min-w-0 max-w-full flex-col gap-3"{mark}>'
-                f'<p class="text-caption text-on-dark/70">{esc(lbl)}</p>{html_}</div>')
-    tabs = "".join(group(lbl, html_) for lbl, html_ in filters if html_)
-    big = len(title) <= 28
+        if lbl in titled:
+            return (f'<div class="flex min-w-0 max-w-full flex-col gap-3"{mark}>'
+                    f'<p class="text-caption text-on-dark/70">{esc(lbl)}</p>{html_}</div>')
+        return f'<div class="min-w-0 max-w-full"{mark}>{html_}</div>'
+    shown = [(lbl, html_) for lbl, html_ in filters if html_]
+    tabs = "".join(group(lbl, html_) for lbl, html_ in shown)
+    labelled = any(lbl in titled for lbl, _ in shown) or bool(extra)
+    big = lead or len(title) <= 28
+    text_ = (f'<h1 data-reveal="blur" data-view-text="title" class="text-heading-m-strong text-nav-hover '
+             f'{"md:text-display" if big else "md:text-h1"}">{esc(title)}</h1>'
+             + (f'<p data-reveal data-view-text="sub" class="max-w-measure text-body-l{" text-nav-hover" if lead else ""}">'
+                f'{esc(sub)}</p>' if sub else "")
+             + (f'<p data-reveal class="max-w-measure text-body{"" if lead else " text-on-dark/70"}">{esc(note)}</p>'
+                if note else ""))
+    if art:
+        # Decorative; the date on its calendar tile is the page's generated date (see _hero_art).
+        top = ('<div class="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">'
+               f'<div data-reveal class="w-full max-w-100 shrink-0 md:order-last">{_hero_art(ctx.get("generated"))}'
+               f'<p class="sr-only" data-view-text="generated">{esc(eyebrow)}</p></div>'
+               f'<div class="flex min-w-0 flex-col gap-4">{text_}</div></div>')
+    else:
+        top = ('<div class="flex max-w-200 flex-col gap-4">'
+               + (f'<span data-reveal class="self-start">{back_button(back, dark=True)}</span>' if back else "")
+               + (f'<p data-reveal class="text-eyebrow-wide text-on-dark/70">{esc(eyebrow)}</p>' if eyebrow else "")
+               + text_ + "</div>")
+    right = (f'<div class="flex flex-col gap-2 md:items-end"><p class="text-caption text-on-dark/70">{esc(corner)}</p>'
+             f"{_powered_by()}</div>") if corner else _powered_by()
     return ('<section class="relative overflow-hidden bg-surface-dark">'
-            '<canvas data-dots aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;'
-            f'color:{MARKET_TONES[market_tone(ctx.get("market") or {})][1]}"></canvas>'
-            '<div data-reveal-group class="relative mx-auto '
-            'box-content flex max-w-content flex-col gap-12 px-6 pt-65 pb-35 text-on-dark md:gap-16">'
-            '<div class="flex max-w-200 flex-col gap-5 md:gap-6">'
-            f'<p data-reveal class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-eyebrow-wide text-on-dark/70">{_live_dot()}'
-            f'<span data-view-text="generated">{esc(eyebrow)}</span>{_clock() if clock else ""}</p>'
-            f'<h1 data-reveal="blur" data-view-text="title" class="text-heading-m-strong text-nav-hover {"md:text-display" if big else "md:text-h1"}">{esc(title)}</h1>'
-            + (f'<p data-reveal data-view-text="sub" class="max-w-measure text-body-l">{esc(sub)}</p>' if sub else "")
-            + (f'<p data-reveal class="max-w-measure text-body text-on-dark/70">{esc(note)}</p>' if note else "")
-            + '</div><div data-reveal class="flex flex-col gap-8 border-t border-dashed border-line-divider-dark pt-8 '
-            'md:flex-row md:items-end md:justify-between"><div class="flex min-w-0 max-w-full flex-wrap gap-x-8 gap-y-5">'
-            f'{tabs}</div><div class="flex flex-col gap-2 md:items-end">'
-            + (f'<p class="text-caption text-on-dark/70">{esc(corner)}</p>' if corner else "")
-            + f"{_powered_by()}</div></div></div></section>")
+            '<div data-reveal-group class="relative mx-auto box-content max-w-content px-6 pt-40">'
+            f'<div class="flex flex-col gap-12 text-on-dark md:gap-14">{top}'
+            f'<div data-reveal class="flex flex-wrap {"items-end" if labelled or corner else "items-center"} justify-between '
+            'gap-6 border-t border-line-divider-dark pt-5 pb-10">'
+            f'<div class="flex min-w-0 max-w-full flex-wrap {"items-end gap-x-10 gap-y-5" if labelled else "gap-x-6 gap-y-4"}">'
+            f"{tabs}{extra}</div>{right}</div></div></div></section>")
 
 
 def _section_row(cells: str) -> str:
@@ -1442,42 +1654,45 @@ _SECTION_LINK = ('group/s relative flex h-12 w-full items-center justify-center 
                  'focus-visible:-outline-offset-2 aria-[current=true]:text-primary lg:px-2.5')
 
 
-def section_nav(keys: List[str]) -> str:
-    """SectionNav: the sticky row of the page's sections, each with its marker icon (grey at rest, its
-    section's colour while in view). Hover and the current section share one gliding underline."""
+def section_nav(cells_: List[Any]) -> str:
+    """SectionNav: the sticky row of the page's cards, each with its marker icon (grey at rest, its section's
+    colour while in view; a cell without a chip colour, Analysis included, stays dark). Hover and the current
+    cell share one gliding underline. A cell is a section key (its label is the section's heading) or
+    (anchor id, label) for another card on the page."""
     from app.services.market_report_html import V2_SECTIONS
 
     cells = []
-    for k in keys:
-        tone = SECTION_TONE.get(k, "other")
-        active = SECTION_ACTIVE.get(tone, "var(--color-chip-mauve)")
+    for c in cells_:
+        k, label = (c, V2_SECTIONS[c]["heading"]) if isinstance(c, str) else c
+        tone = SECTION_TONE.get(k, "other") if k in SECTION_ICONS else "other"
+        active = SECTION_ACTIVE.get(tone, "var(--color-primary)")
         icon = ""
-        if k in SECTION_ICONS:
+        if k in SECTION_ICONS or k in SECTION_ICONS_ADDED:
             uri = _svg_uri(f"sections/{k}.svg")
             icon = ('<span aria-hidden="true" class="size-5 shrink-0 bg-current text-primary/70 transition-[scale] '
                     'duration-250 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/s:text-primary '
                     'group-aria-[current=true]/s:text-(--mk)! motion-safe:group-aria-[current=true]/s:scale-110 lg:size-4" '
                     f'style="--mk:{active};mask:url({uri}) center / contain no-repeat;-webkit-mask:url({uri}) center / contain no-repeat"></span>')
-        cells.append(f'<li class="relative shrink-0 lg:flex-1"><a href="#{k}" data-section-link '
-                     f'data-glide-item="sections" class="{_SECTION_LINK}">{icon}{esc(V2_SECTIONS[k]["heading"])}</a></li>')
+        cells.append(f'<li class="relative shrink-0 lg:flex-1"><a href="#{esc(k)}" data-section-link '
+                     f'data-glide-item="sections" class="{_SECTION_LINK}">{icon}{esc(label)}</a></li>')
     return _section_row("".join(cells))
 
 
 _CONTACT_JS = r"""
 (function(){var f=document.getElementById('mm-contact-form');if(!f)return;var t0=Date.now();
-var kind=f.querySelector('[data-kind-input]'),m=document.getElementById('mm-contact-msg'),base=f.getAttribute('data-base');
+var radios=[].slice.call(f.querySelectorAll('[data-kind-input]')),m=document.getElementById('mm-contact-msg'),base=f.getAttribute('data-base');
 var btn=f.querySelector('button[type=submit]'),lbl=btn.querySelector('[data-submit-label]');
 var labels={news:'Send',missing:'Tell us',trial:'Request trial',data:'Ask about access'};
-var kinds=[].map.call(f.querySelectorAll('[data-switch="kind"]'),function(b){return b.getAttribute('data-kind');});
-function show(k){kind.value=k;[].forEach.call(f.querySelectorAll('[data-kinds]'),function(g){var on=g.getAttribute('data-kinds').split(' ').indexOf(k)>=0;
+var kinds=radios.map(function(r){return r.value;});
+function show(k){radios.forEach(function(r){r.checked=r.value===k;});[].forEach.call(f.querySelectorAll('[data-kinds]'),function(g){var on=g.getAttribute('data-kinds').split(' ').indexOf(k)>=0;
 g.hidden=!on;var i=g.querySelector('input');if(i)i.required=on&&g.hasAttribute('data-required');});lbl.textContent=labels[k]||'Send';m.textContent='';}
-document.addEventListener('cf:switch',function(e){if(e.detail.group==='kind')show(kinds[e.detail.index]);});
+radios.forEach(function(r){r.addEventListener('change',function(){if(r.checked)show(r.value);});});
 function pick(){var k={'#mm-data':'data','#mm-missing':'missing','#mm-tip':'news','#mm-trial':'trial'}[location.hash];
-if(!k||kinds.indexOf(k)<0)return;var b=f.querySelector('[data-switch="kind"][data-kind="'+k+'"]');if(b)b.click();show(k);}
+if(!k||kinds.indexOf(k)<0)return;show(k);}
 pick();addEventListener('hashchange',pick);
 [].forEach.call(f.querySelectorAll('input[type=url],input[name=website]'),function(u){u.addEventListener('blur',function(){var v=u.value.trim();
 if(v&&!/^https?:[/][/]/i.test(v))u.value='https://'+v.replace(/^[a-z]*:?[/]+/i,'');});});
-f.addEventListener('submit',function(e){e.preventDefault();if(!f.reportValidity())return;var k=kind.value,el=f.elements,d,ep,ok;
+f.addEventListener('submit',function(e){e.preventDefault();if(!f.reportValidity())return;var k=(radios.filter(function(r){return r.checked;})[0]||radios[0]).value,el=f.elements,d,ep,ok;
 if(k==='news'){ep='news-tip';d={url:el['url'].value,note:el['note'].value,email:el['email2'].value};ok='Thanks. We will read it.';}
 else if(k==='missing'){ep='vendor-request';d={company:el['company'].value,website:el['website'].value,email:el['email'].value,note:el['note'].value};ok='Thanks. We will look at '+d.company+' and reply at '+d.email+'.';}
 else if(k==='data'){ep='contact-request';d={kind:'data',name:el['name'].value,company:el['org'].value,email:el['email'].value,note:el['need'].value};ok='Thanks. We will reply at '+d.email+'.';}
@@ -1493,7 +1708,8 @@ else{m.textContent=(x.j&&typeof x.j.detail==='string')?x.j.detail:'Could not sen
 
 def contact(market: Dict[str, Any], *, trial: bool) -> str:
     """NewsContact on the dark footer: copy on the left (with the intelligence feed and Advisory links), the
-    form on the right. The choice is Tabs; each kind posts to its own endpoint, as on the v2 page."""
+    form on the right. The choice is radio cards (Mariam, 24 Nov 2026; it was Tabs: a form question with
+    sentence-length answers); each kind posts to its own endpoint, as on the v2 page."""
     from app.services import market_inquiry as inq
     from app.services import market_subscription as msub
 
@@ -1519,10 +1735,18 @@ def contact(market: Dict[str, Any], *, trial: bool) -> str:
     if public:
         paras.append(f'Choosing a product in this market? <a href="{inq.inquiry_href(mid)}" class="{link}">Advisory</a> helps '
                      'buyers build a shortlist, test vendor claims and plan a proof of concept.')
-    tabs = tab_switch("kind", [lbl for _, lbl in kinds], "What is it about?", tone="dark")
-    tabs = tabs.replace('data-switch="kind" data-index="0"', f'data-switch="kind" data-kind="{kinds[0][0]}" data-index="0"', 1)
-    for i, (k, _) in enumerate(kinds[1:], 1):
-        tabs = tabs.replace(f'data-switch="kind" data-index="{i}"', f'data-switch="kind" data-kind="{k}" data-index="{i}"', 1)
+    # Native radios, so arrow keys and screen readers get a radio group; each answer is a card with a radio
+    # mark, side by side (they wrap when the form is narrow), in the fields' own style.
+    cards = "".join(
+        '<label class="group/k flex min-h-12 cursor-pointer items-center gap-3 rounded-button bg-surface-dark px-4 py-3 '
+        'text-label text-on-dark transition-colors duration-150 ease-out hover:bg-surface-hover-dark '
+        'has-checked:text-nav-hover has-focus-visible:focus-ring">'
+        f'<input type="radio" name="kind" value="{k}"{" checked" if i == 0 else ""} data-kind-input class="sr-only">'
+        '<span aria-hidden="true" class="grid size-5 shrink-0 place-items-center rounded-full border-2 border-on-dark/50 '
+        'transition-colors duration-150 ease-out group-has-checked/k:border-nav-hover"><span class="size-2.5 scale-0 '
+        'rounded-full bg-nav-hover transition-transform duration-250 ease-[cubic-bezier(0.23,1,0.32,1)] '
+        f'group-has-checked/k:scale-100 motion-reduce:transition-none"></span></span>{esc(lbl)}</label>'
+        for i, (k, lbl) in enumerate(kinds))
     from app.services.market_report_html import _HP_FIELD
     return ('<div id="mm-contact" tabindex="-1" class="grid scroll-mt-24 grid-cols-1 gap-grid outline-none '
             'lg:grid-cols-[1fr_--spacing(150)]"><div data-reveal class="flex flex-col gap-5 py-2 text-on-dark lg:pr-10">'
@@ -1532,8 +1756,8 @@ def contact(market: Dict[str, Any], *, trial: bool) -> str:
             + "".join(f'<p class="max-w-measure text-body-l">{p}</p>' for p in paras) + "</div>"
             f'<form id="mm-contact-form" data-reveal data-base="/api/market-monitor/markets/{mid}/" novalidate '
             'class="flex flex-col gap-5 rounded-md bg-surface-card-dark p-6 text-on-dark md:p-10">'
-            '<div class="flex flex-col gap-2"><p class="text-caption">What is it about?</p>' + tabs
-            + f'<input type="hidden" name="kind" value="{kinds[0][0]}" data-kind-input></div>'
+            '<fieldset class="flex flex-wrap gap-2"><legend class="pb-2 text-caption">What is it about?</legend>'
+            + cards + '</fieldset>'
             + _HP_FIELD.replace('class="mm-hp"', 'class="mm-hp absolute -left-[9999px] size-px overflow-hidden"')
             + '<p class="text-caption">Fields marked <span aria-hidden="true">*</span><span class="sr-only">with an '
             'asterisk</span> are required.</p>'
@@ -1581,7 +1805,7 @@ def footer(ctx: Dict[str, Any]) -> str:
             'max-w-content flex-col gap-16 px-6 pt-section-y pb-12">'
             + contact(market, trial=bool(ctx.get("teaser")))
             + '<div data-reveal class="flex flex-col gap-4 border-t border-line-divider-dark pt-8 text-caption text-on-dark/70">'
-            '<div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">'
+            '<div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">'
             f'<p class="flex flex-wrap items-center gap-x-2 gap-y-1"><span>{esc(market["name"])} · {esc(ctx.get("period_txt") or "")}'
             f'</span>{line}</p><p class="flex flex-wrap gap-x-4 gap-y-1">{legal}</p></div>'
             f'<p class="ai-disclosure" role="note">{esc(disclosure_text(long=True))}</p></div></div></footer>')
@@ -1610,7 +1834,8 @@ def document(title: str, description: str, body: str) -> str:
 # Pages
 # ---------------------------------------------------------------------------
 
-#: News panels in the live pairs (Mariam's layout: two columns, a row shares its height).
+#: News panels in the live order, one per row at the full main column (Mariam, 24 Nov 2026: the live pairs left
+#: each card about 390px wide beside the sidebar, too narrow to read).
 _PAIRS = ("moves", "wider", "launches", "hiring", "cases", "voices", "social", "research")
 _SHOW = 3
 
@@ -1619,17 +1844,19 @@ def _period_tabs(ctx: Dict[str, Any], *, section: Optional[str] = None, topic: O
     from app.services.market_report_html import _relink
 
     lp, days = ctx["link_params"], ctx["days"]
-    return tab_links([(f"{d} days", _q(lp, days=d, view="v2", section=section, topic=topic), d == days)
+    return tab_links([(period_label(d), _q(lp, days=d, view="v2", section=section, topic=topic), d == days)
                       for d in (7, 30, 90)], "Reporting period")
 
 
-def _region_tabs(ctx: Dict[str, Any]) -> str:
+def _region_tabs(ctx: Dict[str, Any], *, section: Optional[str] = None) -> str:
     from app.services.market_report_html import _relink
 
     if not ctx.get("region_filter"):
         return ""
     base = {k: v for k, v in ctx["link_params"].items() if k != "region"}
-    return tab_links([(lbl, _q(base, days=ctx["days"], view="v2", region=r), r == ctx.get("region"))
+    # The European option carries the small EU badge (Mariam, 23 Nov 2026).
+    return tab_links([(lbl, _q(base, days=ctx["days"], view="v2", region=r, section=section), r == ctx.get("region"),
+                       _eu_badge() if r else "")
                       for lbl, r in (("All vendors", None), ("European vendors", "europe"))], "Vendors shown")
 
 
@@ -1644,8 +1871,10 @@ def _generated(ctx: Dict[str, Any]) -> str:
     return "Generated " + ctx["generated"].strftime("%-d %B %Y, %H:%M UTC")
 
 
-def _section_items(key: str, items: List[Any], ctx: Dict[str, Any], *, total: Optional[int] = None) -> List[str]:
-    """One section's entries as separate articles, so a panel can show a few and fold the rest."""
+def _section_items(key: str, items: List[Any], ctx: Dict[str, Any], *, total: Optional[int] = None,
+                   side: bool = False) -> List[str]:
+    """One section's entries as separate articles, so a panel can show a few and fold the rest. ``side``:
+    stories are rows, text left and a small photo right (the front page)."""
     lp, images, logos = ctx["link_params"], ctx.get("images"), ctx.get("logos")
     tone = SECTION_TONE.get(key, "other")
     if key == "analysis":
@@ -1660,7 +1889,8 @@ def _section_items(key: str, items: List[Any], ctx: Dict[str, Any], *, total: Op
         return voice_posts(items)
     if key == "social":
         return voice_posts(items) + highlight_posts(ctx["parts"].get("highlights") or [])
-    out = [story(d, tone, images=images, logos=logos) for d in items if d.get("event_type") != "significant_hiring"]
+    out = [story(d, tone, images=images, logos=logos, side=side) for d in items
+           if d.get("event_type") != "significant_hiring"]
     hire = [d for d in items if d.get("event_type") == "significant_hiring"]
     if hire:
         out.append(hiring_story(hire, logos=logos))
@@ -1674,18 +1904,34 @@ def _empty_line(key: str, days: int) -> str:
     return empty(sec["empty"]) if sec.get("empty") else empty(f'No {sec["thing"]} in the last {days} days.')
 
 
+def _strip(key: str, ctx: Dict[str, Any]) -> Optional[str]:
+    """The note that leads a section (hiring: open roles and how many vendors list jobs)."""
+    if key != "hiring":
+        return None
+    h = ctx.get("hiring") or {}
+    if not int(h.get("openings") or 0):
+        return None
+    return (f'<strong class="font-medium">{int(h["openings"])}</strong> open roles; '
+            f'{esc((h.get("coverage") or {}).get("label") or "coverage unknown")}.')
+
+
+def _wide(ctx: Dict[str, Any], hero_html: str, content: str, *, doc_title: str, description: str,
+          active: Optional[str] = None) -> str:
+    """A page whose content runs the full content width under the hero (section pages, the news river)."""
+    body = ('<header class="absolute inset-x-0 top-0 z-20">' + navbar(ctx, active=active) + "</header>"
+            '<main id="main">' + hero_html + '<div aria-hidden="true" class="h-12"></div>'
+            '<section class="relative"><div data-reveal-group class="mx-auto box-content flex max-w-content flex-col '
+            f'px-6 pb-section-y">{content}{ctx.get("shared_note") or ""}</div></section></main>' + footer(ctx))
+    return document(doc_title, description, body)
+
+
 def _news_panel(key: str, entries: List[str], ctx: Dict[str, Any], *, count: int) -> str:
     """A front-page news panel: 3 entries from md (2 on phones), the rest in "Show N more", "All N →"."""
     from app.services.market_report_html import V2_SECTIONS, _relink
 
     sec = V2_SECTIONS[key]
     more = (f"All {count}", _q(ctx["link_params"], days=ctx["days"], view="v2", section=key)) if count > 1 else None
-    strip = None
-    if key == "hiring":
-        h = ctx.get("hiring") or {}
-        if int(h.get("openings") or 0):
-            strip = (f'<strong class="font-medium">{int(h["openings"])}</strong> open roles; '
-                     f'{esc((h.get("coverage") or {}).get("label") or "coverage unknown")}.')
+    strip = _strip(key, ctx)
     if not entries:
         return panel(sec["heading"], _empty_line(key, ctx["days"]), id_=key, more=more, intro=sec["subline"], strip=strip)
 
@@ -1745,7 +1991,7 @@ def front_page(ctx: Dict[str, Any]) -> str:
             items[:_V2_CAPS[key]] if key in _V2_CAPS else items)
         count = len(items) + (len(parts.get("highlights") or []) if key == "social" else 0)
         total = sum(1 for d in items if isinstance(d, dict) and d.get("event_type") == "significant_hiring")
-        entries = _section_items(key, shown, ctx, total=total)
+        entries = _section_items(key, shown, ctx, total=total, side=key != "analysis")
         if key == "analysis":
             sec = V2_SECTIONS[key]
             more = (f"All {count}", _q(lp, days=days, view="v2", section=key)) if count > 1 else None
@@ -1756,39 +2002,59 @@ def front_page(ctx: Dict[str, Any]) -> str:
 
     chart_card = ""
     if ctx.get("chart_html") and ctx.get("chart_inc_html"):
-        n_inc = ctx.get("chart_inc_count")
-        chart_card = (tab_switch("movers", ["Start-ups only", "Including incumbents"], "Which vendors to show")
+        chart_card = (switch("movers", incumbents_label(ctx.get("chart_inc_count")), cls="self-start")
                       + f'<div data-switch-panel="movers:0">{ctx["chart_html"]}</div>'
                       f'<div data-switch-panel="movers:1" hidden>{ctx["chart_inc_html"]}</div>')
     elif ctx.get("chart_html"):
         chart_card = ctx["chart_html"]
 
+    # The section row follows the cards on the page (Mariam, 24 Nov 2026: with no cell for a card, the row
+    # lost its place there): one cell per card, in the page's reading order (the phone order: main column, then
+    # the sidebar). Added labels are the card titles where short; Top movers, Funding, Market map, Topics,
+    # Attention and Influencers are hers.
+    cells: List[Any] = [("movers", "Top movers")] if chart_card else []
     featured = ctx.get("featured") or []
     sponsored = ""
     if featured:
         heading = "Sponsored" if all(r.get("sponsored") for r in featured) else "Featured"
         sponsored = panel(heading, sponsored_list(featured, logos), id_="sponsored")
+        cells.append(("sponsored", heading))
+    if findings:
+        cells.append(("highlights", "Highlights"))
+    cells += present
+    funding = investors(market, europe=bool(ctx.get("region")))
+    if funding:
+        cells.append(("investors", "Funding"))
     # Beside the chart: the small feed card, then Sponsored. One column-2 block spanning the chart's rows.
     side_top = feed_card(market) + sponsored
 
     side: List[str] = []
     if ctx.get("horizon"):
-        side.append(panel("Market Maturity Map", maturity_map(ctx["horizon"], _q(lp, days=days, view="report") + "#mm-horizon")))
+        side.append(panel("Market Maturity Map", maturity_map(ctx["horizon"], _q(lp, days=days, view="report") + "#mm-horizon"),
+                          id_="market-map"))
+        cells.append(("market-map", "Market map"))
     groups = topic_groups(ctx.get("topics"), lp, days)
     if groups:
-        side.append(panel("What the market is talking about", bar_list(groups, tone)))
+        side.append(panel("What the market is talking about", bar_list(groups, tone), id_="topics"))
+        cells.append(("topics", "Topics"))
     eu_ids = ctx.get("eu_ids")
     devs = ctx["assessment"].get("developments") or []
-    side.append(panel("Who moved", who_moved(_recent_movers(_devs_of_vendors(devs, eu_ids) if eu_ids is not None else devs), logos)))
+    side.append(panel("Who moved", who_moved(_recent_movers(_devs_of_vendors(devs, eu_ids) if eu_ids is not None else devs), logos),
+                      id_="who-moved"))
+    cells.append(("who-moved", "Who moved"))
     att = attention_groups(ctx.get("sov_rows") or [], logos, ctx.get("sov_prev"))
     if att:
-        side.append(panel("Who got attention", bar_list(att, tone)))
+        side.append(panel("Who got attention", bar_list(att, tone), id_="attention"))
+        cells.append(("attention", "Attention"))
     infl = influencers(ctx.get("tracked") or [], ctx.get("top_voices"), teaser=bool(ctx.get("teaser")))
     if infl:
-        side.append(panel("Influence and Influencers", infl,
+        side.append(panel("Influence and Influencers", infl, id_="influencers",
                           intro="Voices who posted this period first, then the rest we follow and track, by reach, "
                                 "with places kept for each platform."))
-    side.append(ctx.get("briefing_html") or "")
+        cells.append(("influencers", "Influencers"))
+    if ctx.get("briefing_html"):
+        side.append(ctx["briefing_html"])
+        cells.append(("briefing", "Weekly briefing"))
 
     region_note = ""
     if ctx.get("region"):
@@ -1797,14 +2063,16 @@ def front_page(ctx: Dict[str, Any]) -> str:
                        "whole market.</p>")
     pairs = "".join(panels[k] for k in _PAIRS if k in panels)
     main_rest = (region_note + lead_html
-                 + (panel("Highlights", highlights(findings, ctx["devs_by_id"])) if findings else "")
+                 + (panel("Highlights", highlights(findings, ctx["devs_by_id"]), id_="highlights") if findings else "")
                  + panels.get("analysis", "")
-                 + f'<div class="grid grid-cols-1 gap-grid md:grid-cols-2">{pairs}</div>'
-                 + investors(market, europe=bool(ctx.get("region"))))
+                 + f'<div class="flex flex-col gap-grid">{pairs}</div>'
+                 + funding)
     grid = ('<div class="grid grid-cols-1 items-start gap-grid lg:grid-cols-[minmax(0,1fr)_--spacing(96)] '
             'lg:grid-rows-[auto_auto_1fr]">'
-            + (f'<div id="v2-chart" data-reveal class="flex flex-col gap-6 rounded-md bg-surface-card p-6 md:p-8 lg:col-start-1 '
-               f'lg:row-start-1">{chart_card}</div>' if chart_card else "")
+            # #v2-chart is the old name of this card; the vendor pages still link to it.
+            + ('<div id="movers" tabindex="-1" data-reveal class="relative flex scroll-mt-24 flex-col gap-6 rounded-md '
+               'bg-surface-card p-6 outline-none md:p-8 lg:col-start-1 lg:row-start-1">'
+               f'<span id="v2-chart" aria-hidden="true" class="absolute -top-24"></span>{chart_card}</div>' if chart_card else "")
             + (f'<div class="flex min-w-0 flex-col gap-grid lg:col-start-2 lg:row-span-2 lg:row-start-1">{side_top}</div>'
                if side_top else "")
             + f'<div class="flex min-w-0 flex-col gap-grid lg:col-start-1 lg:row-span-2 {"lg:row-start-2" if chart_card else "lg:row-start-1"}">{main_rest}</div>'
@@ -1813,19 +2081,19 @@ def front_page(ctx: Dict[str, Any]) -> str:
     body = ('<header class="absolute inset-x-0 top-0 z-20">' + navbar(ctx, active="front") + "</header>"
             '<main id="main">' + hero(ctx, eyebrow=_generated(ctx), title=market["name"],
                                       sub=f'Market News and Trends for {market["name"]}', filters=filters,
-                                      swap=("Vendors shown", "Reporting period"))
+                                      swap=("Vendors shown", "Reporting period"), art=True)
             # Everything under the hero is one block, so the two filters can replace it without a page load.
-            + '<div data-view-body>' + section_nav(present) + '<div aria-hidden="true" class="h-9"></div>'
+            + '<div data-view-body>' + section_nav(cells) + '<div aria-hidden="true" class="h-9"></div>'
             '<section class="relative"><div data-reveal-group class="mx-auto box-content flex max-w-content flex-col px-6 '
             f'pb-section-y">{grid}{ctx.get("shared_note") or ""}</div></section></div></main>' + footer(ctx))
     return document(f'{market["name"]} front page', f'Market News and Trends for {market["name"]}.', body)
 
 
 def _single(ctx: Dict[str, Any], *, title: str, eyebrow: str, sub: str, filters: List[Tuple[str, str]],
-            content: str, doc_title: str, active: Optional[str] = None) -> str:
+            content: str, doc_title: str, active: Optional[str] = None, titled: Iterable[str] = ()) -> str:
     """A page of the site that is not the front page: the same chrome, one column of content."""
     body = ('<header class="absolute inset-x-0 top-0 z-20">' + navbar(ctx, active=active) + "</header>"
-            '<main id="main">' + hero(ctx, eyebrow=eyebrow, title=title, sub=sub, filters=filters, clock=False)
+            '<main id="main">' + hero(ctx, eyebrow=eyebrow, title=title, sub=sub, filters=filters, titled=titled)
             + '<section class="relative"><div data-reveal-group class="mx-auto box-content flex max-w-content flex-col '
             f'gap-grid px-6 pt-12 pb-section-y"><div class="mx-auto flex w-full max-w-200 flex-col gap-grid">{content}'
             f'{ctx.get("shared_note") or ""}</div></div></section></main>' + footer(ctx))
@@ -1833,7 +2101,10 @@ def _single(ctx: Dict[str, Any], *, title: str, eyebrow: str, sub: str, filters:
 
 
 def section_page(ctx: Dict[str, Any]) -> str:
-    """One section as its own page: every entry, newest first (or ranked), in one card."""
+    """One section as its own page (Mariam's sections page): every entry as its own card, in order, reading
+    left to right: three across on desktop (two for a two-entry section, full width for one), one on phones.
+    The hero has a Back button to this section on the front page and the front page's filters re-pointed at
+    this section; Newest first / Ranked is ours. The hiring note leads, as on the card."""
     from app.services.market_report_html import (V2_SECTIONS, _V2_CAPS, _TEASER_END, _relink, _teaser_open)
 
     key, sort, market = ctx["section"], ctx.get("sort"), ctx["market"]
@@ -1852,28 +2123,54 @@ def section_page(ctx: Dict[str, Any]) -> str:
     lp, days = ctx["link_params"], ctx["days"]
     order = tab_links([("Newest first", _q(lp, days=days, view="v2", section=key), sort != "rank"),
                        ("Ranked", _q(lp, days=days, view="v2", section=key, sort="rank"), sort == "rank")], "Order")
-    card = (f'<section id="{key}" data-reveal class="flex flex-col rounded-md bg-surface-card p-6 text-primary md:p-8 {DIVIDED}">'
-            + ("".join(entries) or _empty_line(key, days)) + "</section>")
-    return _single(ctx, title=sec["heading"], eyebrow=f'{market["name"]} · {ctx.get("period_txt") or ""}',
-                   sub=f'{sec["subline"]} {count} in the period.',
-                   filters=[("Reporting period", _period_tabs(ctx, section=key)), ("Order", order)],
-                   content=card, doc_title=f'{market["name"]} — {sec["heading"]}')
+    back = _q(lp, days=days, view="v2") + f"#{key}"
+    cols = ("grid grid-cols-1 items-start gap-grid md:grid-cols-2 lg:grid-cols-3" if len(entries) >= 3 else
+            "grid grid-cols-1 items-start gap-grid md:grid-cols-2" if len(entries) == 2 else
+            "grid grid-cols-1 items-start gap-grid")
+    cards = "".join(f'<div data-reveal class="flex min-w-0 flex-col rounded-md bg-surface-card p-6 text-primary">{e}</div>'
+                    for e in entries)
+    if not cards:
+        cards = ('<div data-reveal class="flex flex-col rounded-md bg-surface-card p-6 text-primary">'
+                 + _empty_line(key, days) + "</div>")
+    strip = _strip(key, ctx)
+    content = ('<div class="flex flex-col gap-8">' + f'<h2 class="sr-only">{esc(sec["heading"])}</h2>'
+               + (f'<p data-reveal class="max-w-measure text-body-l text-primary">{strip}</p>' if strip else "")
+               + f'<div id="{key}" class="{cols}">{cards}</div>'
+               + f'<span data-reveal class="self-start">{back_button(back)}</span></div>')
+    sub_ = f'{sec["subline"]} {count} in the period.'
+    head = hero(ctx, eyebrow=f'{market["name"]} · {ctx.get("period_txt") or ""}', title=sec["heading"], sub=sub_,
+                filters=[("Vendors shown", _region_tabs(ctx, section=key)),
+                         ("Reporting period", _period_tabs(ctx, section=key)), ("Order", order)], back=back)
+    return _wide(ctx, head, content, doc_title=f'{market["name"]} — {sec["heading"]}', description=sub_)
 
 
-def river(rows: List[Dict[str, Any]]) -> str:
-    """The news river: every record newest first, grouped by day; a line is a time, a source and a headline,
-    with the other records of one story as "More:" links (same rules as ``render_news_river``)."""
+_RIVER_SHOW = 10
+
+
+def river(rows: List[Dict[str, Any]], logos: Optional[Dict[str, str]] = None) -> str:
+    """The news river (Mariam's RiverItem): one panel per day, newest first; ten lines per day, then "Show N
+    more". A line is the time, the source (a tracked vendor with its mark, else the plain label), the type
+    tag for a vendor's own page or post, the linked headline, and the other records of one story as "More:"
+    links (same rules as ``render_news_river``)."""
     from app.services import market_assessment as massess
     from app.services.market_report_html import _clip, _river_day, _river_source, _river_time
 
     if not rows:
         return empty("Nothing collected in the period.")
-    out, day, cur = [], None, []
+    out: List[str] = []
+    day: Optional[str] = None
+    cur: List[str] = []
 
     def flush() -> None:
-        if cur:
-            out.append(f'<section class="flex flex-col gap-2 rounded-md bg-surface-card p-6 md:p-8"><h2 class="text-h3 text-heading">'
-                       f'{esc(day)}</h2><ul class="flex flex-col {DIVIDED}">{"".join(cur)}</ul></section>')
+        if not cur:
+            return
+        body = "".join(cur[:_RIVER_SHOW])
+        more = len(cur) - _RIVER_SHOW
+        if more > 0:
+            body += disclosure(f"Show {more} more", "Show fewer", "".join(cur[_RIVER_SHOW:]),
+                               body_cls=f"flex flex-col pt-4 {DIVIDED}")
+        slug = re.sub(r"[^a-z0-9]+", "-", str(day).lower()).strip("-")
+        out.append(panel(str(day), body, id_=slug, divided=True))
     for row in rows:
         d = _river_day(row.get("published"))
         if d != day:
@@ -1884,8 +2181,16 @@ def river(rows: List[Dict[str, Any]]) -> str:
         if author and headline.lower().startswith(f"@{author}:".lower()):
             headline = headline[len(author) + 2:].strip() or headline
         kind = row.get("article_class") or ""
+        source = _river_source(row)
+        m = re.match(r"^(.*?)( on (?:LinkedIn|X|Bluesky|Reddit))?$", source)
+        name = m.group(1) if m else source
+        tracked = {re.sub(r"\s*\([^)]*\)\s*$", "", v.get("vendor") or "") for v in (row.get("vendors") or [])}
+        if kind in ("vendor", "social") and name in tracked:
+            who = f'<span class="text-primary">{vendor_name(name, logos)}</span>{esc(m.group(2) or "")}'
+        else:
+            who = esc(source)
         others = ((row.get("cluster") or {}).get("others")) or []
-        more = ""
+        more_line = ""
         if others:
             seen: set = set()
             links = []
@@ -1895,15 +2200,18 @@ def river(rows: List[Dict[str, Any]]) -> str:
                     label = _clip(o["title"], 60)
                 seen.add(label.lower())
                 links.append(a(o["uri"], esc(label), LINK_UNDERLINED))
-            more = f'<p class="text-caption text-primary/70">More: {", ".join(links)}</p>'
-        cur.append('<li class="grid grid-cols-[--spacing(12)_1fr] gap-x-4 py-3">'
-                   f'<time class="text-caption tabular-nums text-primary/70">{esc(_river_time(row.get("published")))}</time>'
-                   f'<div class="flex min-w-0 flex-col gap-1"><p class="text-caption text-primary/70">{esc(_river_source(row))}'
-                   + (f' · {esc(kind)}' if kind in ("vendor", "social", "research") else "") + "</p>"
-                   + a(row["uri"], esc(_clip(headline, 180)), "text-label font-medium text-heading underline-offset-4 "
-                       "hover:underline focus-visible:focus-ring") + more + "</div></li>")
+            more_line = ('<p class="col-span-2 text-caption text-primary/70 md:col-span-1 md:col-start-2">More: '
+                         + ", ".join(links) + "</p>")
+        tag = (f'<span class="inline-flex items-center gap-1 rounded-nav bg-chip-other px-3 py-1.5 text-body text-primary '
+               f'md:whitespace-nowrap">{esc(kind)}</span>') if kind in ("vendor", "social", "research") else ""
+        cur.append('<article class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 py-4 first:pt-0 last:pb-0 md:gap-x-4">'
+                   f'<time class="self-center text-caption text-primary/70 tabular-nums">{esc(_river_time(row.get("published")))}</time>'
+                   f'<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-primary/70"><span>{who}</span>{tag}</div>'
+                   '<h3 class="col-span-2 min-w-0 text-label font-medium text-heading md:col-span-1 md:col-start-2">'
+                   + a(row["uri"], esc(_clip(headline, 180)), "rounded-button underline-offset-4 hover:underline "
+                       "focus-visible:focus-ring") + "</h3>" + more_line + "</article>")
     flush()
-    return "".join(out)
+    return f'<div class="flex flex-col gap-grid">{"".join(out)}</div>'
 
 
 def topic_page(ctx: Dict[str, Any]) -> str:
@@ -1994,21 +2302,248 @@ def legacy_css() -> str:
 def legacy_page(ctx: Dict[str, Any], content: str, *, title: str, eyebrow: str = "", sub: str = "", note: str = "",
                 filters: Optional[List[Tuple[str, str]]] = None, corner: str = "", active: Optional[str] = None,
                 doc_title: Optional[str] = None, description: Optional[str] = None, contact_form: bool = True,
-                nav_html: str = "", extra_css: str = "") -> str:
+                nav_html: str = "", extra_css: str = "", titled: Iterable[str] = (), fill: bool = False,
+                lead: bool = False, lead_html: str = "") -> str:
     """One of the other views in the site's chrome. ``content`` is the builder's markup without its bar,
-    masthead and footer; it is set inside ``.mm-news.mm-v2.cf-legacy`` so the old rules still apply."""
+    masthead and footer; it is set inside ``.mm-news.mm-v2.cf-legacy`` so the old rules still apply.
+    ``fill``: text inside the cards runs the full card width, not the 34rem measure (the Analyst View;
+    Mariam, 24 Nov 2026)."""
     body = ('<header class="absolute inset-x-0 top-0 z-20">' + navbar(ctx, active=active) + "</header>"
             '<main id="main">' + hero(ctx, eyebrow=eyebrow, title=title, sub=sub, note=note, filters=filters or [],
-                                      clock=False, corner=corner)
+                                      corner=corner, titled=titled, lead=lead)
             + nav_html + ('<div aria-hidden="true" class="h-12"></div>' if nav_html else "")
             + '<section class="relative"><div data-reveal-group class="mx-auto box-content flex max-w-content flex-col '
-            f'px-6 {"pt-0" if nav_html else "pt-12"} pb-section-y"><div class="mm-news mm-v2 cf-legacy">{content}</div>'
+            f'px-6 {"pt-0" if nav_html else "pt-12"} pb-section-y">{lead_html}<div class="mm-news mm-v2 cf-legacy{" cf-fill" if fill else ""}'
+            f'{" pt-(--spacing-grid)" if lead_html else ""}">{content}</div>'
             f'{ctx.get("shared_note") or ""}</div></section></main>'
             + (footer(ctx) if contact_form else footer_line_only(ctx)))
     head_css = f"<style>{legacy_css()}{scope_css(extra_css) if extra_css else ''}</style>"
     body = rebase_links(body, ctx.get("base") or "")
     return document(doc_title or title, description or sub or title, body).replace(
         "<style>", head_css + "<style>", 1)
+
+
+#: The map's signal legend lines, in the highlight order; each is a Highlight toggle. Ring styles as on the map.
+_SIGNALS = (("innovating", "innovating — top third by product work", "1.2", ' stroke-dasharray="2 2"'),
+            ("hiring", "hiring — top third by open roles per head", "1.6", ' stroke-dasharray="1 2.2"'),
+            ("funded", "raised in the last year", "1", ""))
+
+
+def report_map(horizon: Dict[str, Any], names_allowed: Optional[set], cfg: Dict[str, Any], full_view: bool) -> str:
+    """ReportMap: the Analyst View's Market Maturity Map in fewer tab groups (Mariam, 24 Nov 2026, "too many
+    tabs"). One control row for both maps: layout (Arc / Grid) is the only Tabs, and the incumbents Switch
+    sits at its right end. Under each map: the segment key, "Show all N" / "Show top 40" as one text button
+    that says what a click will show, and the signal legend, each line a Highlight toggle (one at a time; the
+    other dots fade). The two maps (start-ups, with incumbents) keep the same layout, Show and Highlight
+    state (page script). Without script: Arc, top 40, nothing highlighted."""
+    try:   # her ReportMap, MaturityMap and MaturityGrid, drawn from the same data (market_cf_map)
+        from app.services import market_cf_map
+        return market_cf_map.report_map(horizon, names_allowed, cfg, full_view)
+    except ImportError:
+        pass
+    from app.services.market_report_html import (_HORIZON_TOP, _MARKER_COLOURS, _horizon_grid_svg, _horizon_svg,
+                                                 _segment_key, _segment_map)
+
+    colours = dict(_MARKER_COLOURS)
+    chevron = ('<svg aria-hidden="true" viewBox="0 0 12 12" class="size-3 transition-transform duration-250 ease-out '
+               'group-aria-pressed/m:rotate-180"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" '
+               'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>')
+
+    def one(h: Dict[str, Any]) -> str:
+        rated = h.get("rated") or []
+        draw = dict(tiers=h.get("tiers") or {}, bands=h.get("bands") or {}, with_inputs=full_view,
+                    segments=_segment_map(h))
+        crowd = len(rated) > _HORIZON_TOP
+        show = (f'<button type="button" data-cf data-rmap-show aria-pressed="false" data-more="Show all {len(rated)}" '
+                f'data-less="Show top {_HORIZON_TOP}" class="group/m tap-target inline-flex items-center gap-1.5 '
+                f'rounded-button text-button focus-visible:focus-ring"><span data-rmap-show-text>Show all {len(rated)}'
+                f'</span>{chevron}</button>') if crowd else ""
+        toggles = "".join(
+            f'<button type="button" data-cf aria-pressed="false" data-hl="{k}" style="--mm-hl:{colours.get(k, "#0f172a")}" '
+            'class="inline-flex min-h-9 items-center gap-2 rounded-button bg-surface-page px-3 py-1.5 text-left text-caption '
+            'text-primary transition-colors duration-150 ease-out hover:bg-button-fill focus-visible:focus-ring '
+            'aria-pressed:bg-surface-dark aria-pressed:text-on-dark pointer-coarse:min-h-11">'
+            '<svg aria-hidden="true" viewBox="0 0 16 16" class="size-4 shrink-0"><circle cx="8" cy="8" r="6" fill="none" '
+            f'stroke="currentColor" stroke-width="{w}"{dash}></circle></svg><span>{esc(text_)}</span>'
+            f'<span class="font-medium tabular-nums">{sum(1 for r in rated if r.get(k))}</span></button>'
+            for k, text_, w, dash in _SIGNALS)
+        return ('<div data-report-map class="flex flex-col gap-5">'
+                f'<div class="mm-hz cf-rmap{" mm-top" if crowd else ""}">'
+                '<div class="mm-hz-view mx-auto w-full max-w-225" data-rmap-layout="0">'
+                + _horizon_svg(rated, names_allowed, cfg.get("tiers") or {}, **draw)
+                + '</div><div class="mm-hz-view" data-rmap-layout="1" hidden>'
+                + _horizon_grid_svg(rated, names_allowed, cfg.get("tiers") or {}, **draw)
+                + '</div><div class="mm-hz-tip" hidden></div></div>'
+                '<div class="flex flex-col gap-4 border-t border-dashed border-button-fill pt-5">'
+                f'<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">{_segment_key(h)}{show}</div>'
+                '<div role="group" aria-label="Highlight" class="flex flex-wrap items-center gap-2">'
+                f'<span class="pr-1 text-caption text-primary/70">Highlight</span>{toggles}</div></div></div>')
+
+    layout = tab_switch("rmap", ["Arc", "Grid"], "Map layout")
+    alt = horizon.get("with_incumbents")
+    if not alt:
+        return f'<div class="flex flex-col gap-6 pt-3"><div class="flex flex-wrap items-center gap-x-6 gap-y-3">{layout}</div>{one(horizon)}</div>'
+    with_inc = {**horizon, **alt}
+    n = sum(1 for r in alt.get("rated") or [] if r.get("segment") == "incumbent")
+    return ('<div class="flex flex-col gap-6 pt-3"><div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">'
+            f'{layout}{switch("report-map", incumbents_label(n))}</div>'
+            f'<div data-switch-panel="report-map:0">{one(horizon)}</div>'
+            f'<div data-switch-panel="report-map:1" hidden>{one(with_inc)}</div></div>')
+
+
+#: Development tags and their chip colours on the Analyst View (her ``TAG_TONE``: the same families as the
+#: front page's sections).
+TAG_TONE = {"Product launch": "blue", "Product expansion": "cyan", "Partnership": "bronze",
+            "Customer evidence": "plum", "Acquisition": "orange", "Funding": "yellow",
+            "Executive appointment": "ruby", "Headcount change": "other", "Hiring": "green"}
+_REPORT_SHOW = 10
+_FOLD = ("tap-target flex cursor-pointer list-none items-center gap-1.5 self-start rounded-button pt-5 text-button "
+         "focus-visible:focus-ring [&::-webkit-details-marker]:hidden")
+
+
+def _development_table(devs: List[Dict[str, Any]], logos: Optional[Dict[str, str]], *, brief: bool = False) -> str:
+    """DevelopmentTable: vendor, the development (a link to its entry below) with kind and date, the record to
+    open first with the source count and provenance, and why it matters. Below lg each row is a stack."""
+    from app.services.market_report_html import _clip, _dev_anchor, _dev_date, _dev_sources, _evidence_label
+
+    link = "tap-target rounded-button underline-offset-4 hover:underline focus-visible:focus-ring"
+    rows = []
+    for d in devs:
+        ev = [e for e in (d.get("evidence") or []) if e.get("uri")]
+        ev.sort(key=lambda e: {"independent": 0, "primary": 1}.get(e.get("voice"), 2))
+        top = (a(ev[0]["uri"], esc(_evidence_label(ev[0], set())), link + " font-medium underline") + " ") if ev else ""
+        rows.append(
+            '<tr class="border-b border-dashed border-button-fill last:border-b-0 max-lg:flex max-lg:flex-col max-lg:gap-2 max-lg:py-4">'
+            f'<td class="py-3 pr-4 align-top max-lg:p-0 lg:w-44">{dev_vendors_strong(d, logos)}</td>'
+            '<td class="py-3 pr-4 align-top max-lg:p-0">'
+            + a("#" + _dev_anchor(d), esc(_clip(d["headline"], 110)), link + " font-medium")
+            + f'<span class="block text-primary/70">{esc(d["event_type_label"])} · {esc(_dev_date(d))}</span></td>'
+            '<td class="py-3 pr-4 align-top max-lg:p-0 lg:w-60"><span class="sr-only lg:hidden">Evidence: </span>'
+            f'{top}<span class="text-primary/70">· {esc(_dev_sources(d))}</span>'
+            f'<span class="block text-primary/70">{esc(d["provenance_label"])}</span></td>'
+            '<td class="py-3 align-top max-lg:p-0 lg:w-72">'
+            + ("" if brief or not d.get("why_it_matters") else
+               f'<span class="sr-only lg:hidden">Why it matters: </span>{esc(d["why_it_matters"])}') + "</td></tr>")
+    head = "".join(f'<th scope="col" class="py-2 pr-4 font-normal text-primary/70 last:pr-0">{c}</th>'
+                   for c in ("Vendor", "Development", "Evidence", "Why it matters"))
+    return ('<table class="w-full border-collapse text-left text-caption max-lg:block"><thead class="max-lg:sr-only">'
+            f'<tr class="border-b border-button-fill">{head}</tr></thead><tbody class="max-lg:block">'
+            + "".join(rows) + "</tbody></table>")
+
+
+def dev_vendors_strong(dev: Dict[str, Any], logos: Optional[Dict[str, str]]) -> str:
+    names = [v.get("vendor") or "" for v in dev.get("vendors") or []]
+    return ", ".join(vendor_name(n, logos, strong=True) for n in names if n)
+
+
+def report_lead(conn, market: Dict[str, Any], *, horizon_slot: str, horizon_intro: str, assessment: Dict[str, Any],
+                devs_by_id: Dict[str, Dict[str, Any]], developments: List[Dict[str, Any]],
+                observation: Dict[str, Any], period_txt: str, rss_href: Optional[str], clustered: List[Dict[str, Any]],
+                shown: int, logos: Optional[Dict[str, str]], teaser: bool, link_params: Dict[str, Any],
+                withheld: Optional[List[str]] = None) -> str:
+    """The Analyst View above its drawers, in Mariam's cards: the Market Maturity Map, the executive assessment
+    (findings open), the weekly briefing, vendors with a development (the table), what this says about the
+    market, then the developments beside vendor activity. Text runs the full card width. The anchors are the
+    report's own (``mm-…``), so the jump row and old links keep working."""
+    from app.services import market_briefing as mbr
+    from app.services.market_briefing import source_label
+
+    out: List[str] = []
+    if horizon_slot:
+        # The map section is drawn by the report builder (method line, the map with its controls, the folds);
+        # its old markup needs the old stylesheet, so it sits in its own scope inside the card.
+        # The comment marks bound the one part of the page that names every rated vendor by decision; the
+        # entitlement test cuts between them before it checks the rest of the page for withheld names.
+        out.append("<!--mm-horizon-->"
+                   + panel("Market Maturity Map", f'<div class="mm-news mm-v2 cf-legacy cf-fill">{horizon_slot}</div>',
+                           id_="mm-horizon", intro=horizon_intro, size="lg", fill=True) + "<!--/mm-horizon-->")
+    findings = assessment.get("findings") or []
+    n = len(findings)
+    out.append(panel("Executive assessment", highlights(findings, devs_by_id, opened=True, fill=True) if findings
+                     else empty("No finding met the evidence bar in the period."),
+                     id_="mm-assessment", intro=f'{n} finding{"" if n == 1 else "s"}', size="lg", fill=True))
+    b = mbr.latest_approved(conn, market["id"])
+    if b:
+        # Only the sentences this reader may see: a sentence naming a withheld vendor is left out.
+        summary = mbr.safe_sentences(mbr.feed_summary(b.get("report_content") or ""), withheld or [])
+        approved = b.get("updated_at")
+        when = approved.strftime("%-d %B %Y") if hasattr(approved, "strftime") else str(approved or "")[:10]
+        cta = (button("Request a trial", "#mm-trial", variant="dark", size="md") if teaser else
+               button("Read the briefing", _q(link_params, view="briefing", id=b["id"]), variant="dark", size="md"))
+        out.append(panel("Weekly briefing", '<div class="flex flex-col items-start gap-3">'
+                         f'<h3 class="text-h4">{esc(b.get("title", ""))}</h3>'
+                         + (f'<p class="text-body">{esc(summary)}</p>' if summary else "")
+                         + ('<p class="text-body">The briefing itself is part of the trial.</p>' if teaser else "")
+                         + cta + "</div>", id_="mm-briefing", size="lg", fill=True,
+                         intro=f'{b.get("period_label", "")} · approved {when}'))
+    main_devs, other_devs = assessment.get("main_developments") or [], assessment.get("other_developments") or []
+    moved = (_development_table(main_devs, logos) if main_devs else
+             empty("No vendor had a development in the period, on the sources we collect."))
+    if other_devs:
+        moved += (f'<details class="group/d border-t border-dashed border-button-fill"><summary class="{_FOLD}">'
+                  f'Other developments ({len(other_devs)}){CHEVRON}</summary><div class="pt-4">'
+                  + _development_table(other_devs, logos, brief=True) + "</div></details>")
+    vendors_n = (observation.get("counts") or {}).get("material_change", 0)
+    out.append(panel("Vendors with a development", moved, id_="mm-moved", size="lg", fill=True,
+                     intro=f"{len(developments)} developments · {vendors_n} vendors"))
+    synth = assessment.get("synthesis") or []
+    out.append(panel("What this says about the market", (
+        '<ul class="grid grid-cols-1 gap-3 md:grid-cols-3">' + "".join(
+            '<li class="flex flex-col gap-3 rounded-md bg-surface-card-alt p-5">'
+            f'<h3 class="text-h4">{esc(x["heading"])}</h3><p class="text-body">{esc(x["text"])}</p>'
+            + (f'<p class="mt-auto text-caption text-primary/70">{esc(x["coverage"])}</p>' if x.get("coverage") else "")
+            + "</li>" for x in synth) + "</ul>") if synth else
+        empty("Too few developments in the period to say what the distribution means."),
+        id_="mm-synthesis", size="lg", fill=True))
+
+    # Developments beside Vendor activity (a main column and a 384px sidebar).
+    stories = [story(d, TAG_TONE.get(d.get("event_type_label") or "", "other"), logos=logos,
+                     tag=d.get("event_type_label"), fill=True)
+               for d in developments if d.get("event_type") != "significant_hiring"]
+    hire = [d for d in developments if d.get("event_type") == "significant_hiring"]
+    if hire:
+        stories.append(hiring_story(hire, logos=logos))
+    body = "".join(stories[:_REPORT_SHOW]) or empty("No material development in the period.")
+    if len(stories) > _REPORT_SHOW:
+        body += disclosure(f"Show {len(stories) - _REPORT_SHOW} more", "Show fewer", "".join(stories[_REPORT_SHOW:]),
+                           body_cls=f"flex flex-col pt-6 {DIVIDED}")
+    if clustered:
+        collected = int(assessment.get("collected_records") or 0)
+        head = (f"Everything we collected: the {shown} most recent of {collected} records" if collected > shown
+                else f"Everything we collected: all {shown} records")
+        items = "".join(
+            '<li class="flex flex-col gap-0.5 border-b border-dashed border-button-fill py-3 last:border-b-0">'
+            + a(r["uri"], esc(r.get("title") or r["uri"]), "tap-target rounded-button underline-offset-4 hover:underline "
+                "focus-visible:focus-ring")
+            + f'<span class="text-primary/70">{esc(source_label(r.get("news_source")))} · {esc((r.get("published") or "")[:10])}'
+            + (f' · +{r["cluster"]["size"] - 1} more like this' if (r.get("cluster") or {}).get("size", 1) > 1 else "")
+            + "</span></li>" for r in clustered)
+        body += (f'<details class="group/d"><summary class="{_FOLD}">{esc(head)}{CHEVRON}</summary>'
+                 '<div class="flex flex-col gap-4 pt-4"><p class="text-caption text-primary/70">Everything matched to this '
+                 "market in the period, including general discussion and anything that did not become a development.</p>"
+                 f'<ul class="flex flex-col text-caption">{items}</ul></div></details>')
+    collected = int(assessment.get("collected_records") or 0)
+    n_dev = len(developments)
+    devs_panel = panel("Developments", body, id_="mm-developments", size="lg", fill=True, divided=True,
+                       more=("RSS", rss_href) if rss_href else None, intro=period_txt,
+                       strip=f'{collected:,} records collected &rarr; {n_dev} development{"" if n_dev == 1 else "s"}')
+    dots = ("bg-chip-soc", "bg-chip-green", "bg-chip-orange")
+    states = [x for x in observation.get("states") or [] if x.get("n")]
+    names = {"linkedin_company_post": "LinkedIn page", "vendor_web": "website", "linkedin_jobs": "job listings",
+             "crunchbase_company": "Crunchbase page"}
+    required = [names.get(x, x.replace("_", " ")) for x in observation.get("required_sources") or []]
+    activity = panel("Vendor activity", '<ul class="flex flex-col">' + "".join(
+        '<li class="flex items-center gap-3 border-b border-dashed border-button-fill py-3 last:border-b-0">'
+        f'<span aria-hidden="true" class="size-2 shrink-0 rounded-full {dots[min(i, 2)]}"></span>'
+        f'<span class="w-10 text-label font-medium tabular-nums">{x["n"]}</span>'
+        f'<span class="text-caption">{esc(x["label"])}</span></li>' for i, x in enumerate(states)) + "</ul>"
+        '<p class="pt-4 text-caption text-primary/70">A vendor counts as having no development only when its '
+        + (esc(" and ".join(required)) if required else "expected sources")
+        + " were read during the period. Otherwise it is listed as partly collected.</p>",
+        id_="mm-observation", intro=f'{observation.get("total", 0)} vendors', fill=True, cls="lg:sticky lg:top-20")
+    out.append('<div class="grid grid-cols-1 items-start gap-grid lg:grid-cols-[minmax(0,1fr)_--spacing(96)]">'
+               f"{devs_panel}{activity}</div>")
+    return f'<div class="flex flex-col gap-grid">{"".join(out)}</div>'
 
 
 def footer_line_only(ctx: Dict[str, Any]) -> str:
@@ -2033,20 +2568,26 @@ def lite_ctx(market: Dict[str, Any], *, days: int, link_params: Optional[Dict[st
 
 
 def news_page(ctx: Dict[str, Any], clustered: List[Dict[str, Any]], *, n_rows: int) -> str:
-    """The News river (``view=news``): every record in the period, newest first, grouped by day."""
+    """The News river (``view=news``, Mariam's news-river page): the period tabs and the feeds in the hero's
+    strip, then every record in the period, newest first, one panel per day at the full content width."""
     from app.services.market_report_html import _feed_query, _relink
 
     market, lp, days = ctx["market"], ctx["link_params"], ctx["days"]
-    periods = tab_links([(f"{d} days", _q(lp, days=d, view="news"), d == days) for d in (7, 30, 90)],
+    periods = tab_links([(period_label(d), _q(lp, days=d, view="news"), d == days) for d in (7, 30, 90)],
                         "Reporting period")
     feeds = ""
     if ctx.get("feed_params") is not None:
         q = _feed_query(days, ctx["feed_params"])
-        feeds = tab_links([("RSS", f"feed.xml?{q}", False), ("AI feed", f"feed.json?{q}", False)], "Feeds")
-    return _single(ctx, title="News river", eyebrow=f'{market["name"]} · {ctx.get("period_txt") or ""}',
-                   sub=f"{n_rows} articles and posts matched in the period, {len(clustered)} stories, newest first.",
-                   filters=[("Reporting period", periods), ("Feeds", feeds)], content=river(clustered),
-                   doc_title=f'{market["name"]} — news river', active="news")
+        feeds = ('<nav aria-labelledby="feeds-label" class="flex flex-col gap-3"><p id="feeds-label" '
+                 'class="text-caption text-on-dark/70">Feeds</p><div class="flex flex-wrap gap-2">'
+                 + soft_button("RSS", f"feed.xml?{q}", dark=True, size="sm", title="Subscribe in a feed reader")
+                 + soft_button("AI feed", f"feed.json?{q}", dark=True, size="sm",
+                               title="JSON feed for AI assistants (JSON Feed 1.1)") + "</div></nav>")
+    sub_ = f"{n_rows} articles and posts matched in the period, {len(clustered)} stories, newest first."
+    head = hero(ctx, eyebrow=f'Market monitor · {ctx.get("period_txt") or ""}', title=f'{market["name"]}: news river',
+                sub=sub_, filters=[("Reporting period", periods)], extra=feeds)
+    return _wide(ctx, head, river(clustered, ctx.get("logos")), doc_title=f'{market["name"]} — news river',
+                 description=sub_, active="news")
 
 
 def briefing_page(ctx: Dict[str, Any], briefing_row: Optional[Dict[str, Any]], *, restricted: bool,
@@ -2146,9 +2687,125 @@ def foresight_page(market: Dict[str, Any], kind: str, label: str, html_doc: str,
                             if kind == "consensus" else
                             "What the coverage of this market says about the next three to five years."),
                        corner=f"Run of {when_txt}" if when_txt else "",
-                       filters=[("Runs", tab_links(runs, "Runs") if runs else "")], active=kind,
+                       filters=[("Runs", tab_links(runs, "Runs") if runs else "")], titled=("Runs",), active=kind,
                        doc_title=f'{market["name"]} — {label}')
     return page.replace("<style>", f"<style>{scope_css(styles)}</style><style>", 1)
+
+
+_SECTION = ('<section{id} class="relative"><div data-reveal-group class="mx-auto box-content flex max-w-content '
+            'flex-col gap-12 px-6 pb-section-y">{inner}</div></section>')
+_BULLETS = "flex flex-col [&>li+li]:border-t [&>li+li]:border-dashed [&>li+li]:border-button-fill"
+_FIELD = ("h-12 w-full rounded-button bg-surface-card-alt px-4 text-label text-primary placeholder:text-primary/70 "
+          "focus-visible:focus-ring")
+
+
+def _bullets(items: List[str]) -> str:
+    return (f'<ul class="{_BULLETS}">' + "".join(
+        '<li class="flex gap-3 py-3 text-body first:pt-0 last:pb-0"><span aria-hidden="true" class="mt-2.5 size-1.5 '
+        f'shrink-0 rounded-full bg-primary/70"></span><span>{esc(t)}</span></li>' for t in items) + "</ul>")
+
+
+def _section_heading(title: str, body: str = "") -> str:
+    return ('<div class="flex flex-col gap-5 text-primary">'
+            f'<h2 data-reveal="blur" class="max-w-180 text-heading-m-strong md:text-h2">{esc(title)}</h2>'
+            + (f'<p data-reveal class="max-w-155 text-body">{esc(body)}</p>' if body else "") + "</div>")
+
+
+def plan_card(plan: Dict[str, Any]) -> str:
+    """PlanCard: the plan name, each price as a stat over its period line, what the plan includes, and (ours)
+    the button that opens the checkout or the booking page, with its small print."""
+    prices = "".join('<div class="flex flex-col gap-1">'
+                     f'<dt class="order-2 text-caption text-primary/70">{esc(per)}</dt>'
+                     f'<dd class="order-1 text-stat text-primary">{esc(amount)}</dd></div>'
+                     for amount, per in plan["prices"])
+    cta = plan.get("cta")
+    return ('<article data-reveal class="flex h-full flex-col gap-6 rounded-md bg-surface-card p-6 text-primary md:p-8">'
+            f'<h3 class="text-h3 text-heading">{esc(plan["name"])}</h3>'
+            f'<dl class="flex flex-wrap gap-x-10 gap-y-5">{prices}</dl>' + _bullets(plan["items"])
+            + '<div class="mt-auto flex flex-col items-start gap-3 border-t border-dashed border-button-fill pt-5">'
+            + (button(cta[0], cta[1], size="md") if cta else "")
+            + (f'<p class="text-caption text-primary/70">{esc(plan["fine"])}</p>' if plan.get("fine") else "")
+            + "</div></article>")
+
+
+def pricing_page(market: Dict[str, Any], d: Dict[str, Any], *, front_href: str) -> str:
+    """The pricing page (Mariam's pricing page): the hero with a button that jumps to the form, the intro, the
+    reference blocks as cards two across, the plans and the single calls as PlanCards, the invoice / licence
+    form beside its copy (plan as radio cards), and on the dark footer the card for our other market sites.
+    ``d`` is the page's content from ``market_subscription.pricing_content``; nothing is decided here."""
+    ctx = ctx_from_front(market, front_href)
+    req = d["request"]
+    jump = ('<span class="self-start">' + button(req["title"], "#request") + "</span>")
+    head = hero(ctx, eyebrow=d["kicker"], title=d["title"], sub=d["sub"], filters=[], extra=jump)
+    blocks = "".join(
+        panel(b["title"], "".join(f'<p class="max-w-measure text-body">{esc(t)}</p>' for t in b.get("paras") or [])
+              + (_bullets(b["list"]) if b.get("list") else ""))
+        for b in d["blocks"])
+    first = _SECTION.format(id="", inner="".join(
+        f'<p data-reveal class="max-w-200 text-body-l text-primary">{esc(t)}</p>' for t in d["intro"])
+        + f'<div class="grid grid-cols-1 gap-grid md:grid-cols-2">{blocks}</div>')
+    groups = "".join(
+        _SECTION.format(id=f' id="{g["id"]}"', inner=_section_heading(g["title"], g.get("body") or "")
+                        + '<div class="grid grid-cols-1 gap-grid md:grid-cols-2">'
+                        + "".join(plan_card(pl) for pl in g["plans"]) + "</div>")
+        for g in d["groups"])
+    options = "".join(
+        '<label class="group/o relative flex cursor-pointer flex-col gap-1 rounded-md bg-surface-card-alt p-4 pr-12 '
+        'transition-colors duration-150 ease-out hover:bg-[color-mix(in_srgb,var(--color-surface-card-alt)_94%,var(--color-primary))] '
+        'has-focus-visible:focus-ring">'
+        f'<input type="radio" name="plan" value="{esc(o["value"])}"{" checked" if o.get("checked") else ""} class="peer sr-only">'
+        f'<span class="text-label font-medium">{esc(o["label"])}</span>'
+        f'<span class="text-caption text-primary/70">{esc(o["price"])}</span>'
+        '<span aria-hidden="true" class="absolute top-4 right-4 grid size-5 place-items-center rounded-full border-2 '
+        'border-primary/40 transition-colors duration-150 ease-out peer-checked:border-surface-dark '
+        'peer-checked:[&>span]:scale-100"><span class="size-2.5 scale-0 rounded-full bg-surface-dark transition-transform '
+        'duration-250 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"></span></span></label>'
+        for o in req["options"])
+
+    def field(f: Dict[str, Any]) -> str:
+        attrs = (f' name="{esc(f["name"])}" maxlength="{2000 if f.get("area") else 200}"'
+                 + (" required" if f.get("required") else "")
+                 + (f' autocomplete="{esc(f["auto"])}"' if f.get("auto") else "")
+                 + (f' placeholder="{esc(f["placeholder"])}"' if f.get("placeholder") else ""))
+        control = (f'<textarea class="{_FIELD} h-auto min-h-30 resize-y py-3"{attrs}>{esc(f.get("value") or "")}</textarea>'
+                   if f.get("area") else
+                   f'<input class="{_FIELD}" type="{esc(f.get("kind") or "text")}"{attrs} value="{esc(f.get("value") or "")}">')
+        return (f'<label class="flex flex-col gap-2 text-caption{" md:col-span-2" if f.get("area") else ""}">'
+                f'<span>{esc(f["label"])}{"<span aria-hidden=\"true\"> *</span>" if f.get("required") else ""}</span>'
+                f"{control}</label>")
+    form = (f'<form method="post" action="{_attr(req["action"])}" class="flex flex-col gap-6 rounded-md bg-surface-card p-6 '
+            'text-primary md:p-10"><fieldset class="flex min-w-0 flex-col gap-3">'
+            f'<legend class="mb-3 text-caption">{esc(req["options_label"])}</legend>'
+            f'<div class="grid gap-3 md:grid-cols-2">{options}</div></fieldset>'
+            + (f'<p class="text-caption font-medium" role="alert">{esc(req["error"])}</p>' if req.get("error") else "")
+            + '<p class="text-caption">Fields marked <span aria-hidden="true">*</span><span class="sr-only">with an '
+            'asterisk</span> are required.</p>'
+            f'<div class="grid gap-5 md:grid-cols-2">{"".join(field(f) for f in req["fields"])}</div>'
+            '<div aria-hidden="true" class="sr-only"><label>Website<input type="text" name="website" tabindex="-1" '
+            'autocomplete="off"></label></div><div class="flex flex-col gap-4"><span class="self-start">'
+            '<button type="submit" class="group/btn relative isolate inline-flex max-w-full items-center justify-center gap-2 '
+            'overflow-hidden rounded-button bg-surface-dark px-panel py-3.5 text-center text-button-snug text-on-dark '
+            'transition-[scale,background-color,color,filter] duration-150 ease-out hover:bg-heading focus-visible:focus-ring '
+            f'motion-safe:active:scale-98 md:shrink-0 md:whitespace-nowrap">{esc(req["submit"])}</button></span>'
+            f'<p class="text-caption text-primary/70">{esc(req["fine"])}</p></div></form>')
+    request = _SECTION.format(id=' id="request"', inner=(
+        '<div class="grid grid-cols-1 gap-grid lg:grid-cols-[1fr_--spacing(170)]"><div data-reveal class="flex flex-col '
+        f'gap-5 py-2 text-primary lg:pr-10"><h2 class="text-heading-m-strong text-heading md:text-h2">{esc(req["title"])}</h2>'
+        f'<p class="max-w-measure text-body-l">{esc(req["body"])}</p></div><div data-reveal>{form}</div></div>'))
+    more = d.get("more")
+    aside = ""
+    if more:
+        aside = ('<aside data-reveal class="flex flex-col gap-10 rounded-md bg-surface-card-dark p-6 md:p-10 lg:flex-row '
+                 'lg:items-center"><div class="flex flex-1 flex-col gap-3">'
+                 f'<h2 class="text-heading-m-strong text-nav-hover md:text-h2">{esc(more["title"])}</h2>'
+                 f'<p class="max-w-measure text-body-l">{more["body_html"]}</p></div>'
+                 '<span class="flex flex-wrap gap-3 self-start lg:self-center">'
+                 + "".join(button(t, h, external=True) for t, h in more["links"]) + "</span></aside>")
+    foot = footer_line_only(ctx).replace('pt-section-y pb-12">', 'pt-section-y pb-12">' + aside, 1)
+    body = ('<header class="absolute inset-x-0 top-0 z-20">' + navbar(ctx, active="pricing") + "</header>"
+            '<main id="main">' + head + '<div aria-hidden="true" class="h-12"></div>' + first + groups + request
+            + "</main>" + foot)
+    return document(d["doc_title"], d["sub"], rebase_links(body, ctx.get("base") or ""))
 
 
 def ctx_from_front(market: Dict[str, Any], front_href: str, *, teaser: bool = False) -> Dict[str, Any]:

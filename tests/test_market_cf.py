@@ -153,3 +153,59 @@ def test_hrefs_are_escaped_exactly_once_and_section_survives():
     q = cf._q({"token": "t"}, days=30, view="v2", section="moves")
     assert q == "?token=t&days=30&view=v2&section=moves" and "§" not in q
     assert "amp;amp;" not in cf._attr(q) and "&amp;section=moves" in cf._attr(q)
+
+
+# --- Mariam's 23-24 Nov 2026 changes ---------------------------------------------------------------------
+
+def test_switch_is_one_button_and_period_tabs_read_as_words():
+    sw = cf.switch("movers", cf.incumbents_label(11))
+    assert 'role="switch"' in sw and 'aria-checked="false"' in sw and 'data-switch="movers"' in sw
+    assert "Include incumbents (11)" in sw and cf.incumbents_label(None) == "Include incumbents"
+    assert [cf.period_label(d) for d in (7, 30, 90)] == ["This week", "This month", "This quarter"]
+    assert cf.period_label(14) == "14 days"
+
+
+def test_analyst_view_overline_says_each_date_once():
+    from datetime import datetime
+    last = datetime(2026, 11, 28, 10, 3)
+    assert cf.overline("Cyberfuturists", "21 November–28 November 2026", last) == "Cyberfuturists · 21–28 November 2026"
+    assert cf.overline("Cyberfuturists", "30 October–28 November 2026", last) == "Cyberfuturists · 30 October–28 November 2026"
+    assert cf.overline("Cyberfuturists", "21 November–28 November 2026", datetime(2026, 11, 29)).endswith(
+        "· Generated 29 November 2026")
+
+
+def test_hero_illustration_carries_the_page_date_not_the_drawn_one():
+    from datetime import datetime
+    art = cf._hero_art(datetime(2027, 2, 4))
+    assert ">4</text>" in art and ">February</text>" in art and ">2027</text>" in art
+    assert art.count("<text") == 3 and "M87.7146 165.56" not in art
+    # Without a date the artwork is used as drawn.
+    assert "<text" not in cf._hero_art(None) and "M87.7146 165.56" in cf._hero_art(None)
+
+
+def test_front_page_hero_has_no_filter_titles_and_marks_the_european_option():
+    ctx = {"market": {"id": 2, "name": "AI in the SOC", "config": {}}, "generated": None}
+    tabs = cf.tab_links([("All vendors", "?a=1", True), ("European vendors", "?region=europe", False, cf._eu_badge())],
+                        "Vendors shown")
+    html = cf.hero(ctx, eyebrow="Generated 28 November 2026", title="AI in the SOC", sub="Market News",
+                   filters=[("Vendors shown", tabs)], swap=("Vendors shown",), art=True)
+    assert 'aria-label="Vendors shown"' in html and ">Vendors shown</p>" not in html
+    assert 'data-view-filter="Vendors shown"' in html and "bg-eu-blue" in html
+    assert 'class="sr-only" data-view-text="generated"' in html and "pt-40" in html and "data-clock" not in html
+    # A filter named in ``titled`` keeps its visible label (Runs, Feeds).
+    runs = cf.hero(ctx, eyebrow="x", title="Consensus", sub="", filters=[("Runs", tabs)], titled=("Runs",))
+    assert ">Runs</p>" in runs
+
+
+def test_section_row_has_a_cell_per_card_and_added_cells_stay_dark():
+    row = cf.section_nav([("movers", "Top movers"), "analysis", "moves", ("briefing", "Weekly briefing")])
+    assert re.findall(r'href="#([a-z-]+)" data-section-link', row) == ["movers", "analysis", "moves", "briefing"]
+    cells = row.split("<li ")
+    assert "--mk:var(--color-primary)" in cells[2] and "--mk:var(--color-primary)" in cells[3]   # movers, analysis
+    assert "--mk:#cc4e00" in cells[4]                                                              # moves keeps its colour
+
+
+def test_contact_choice_is_a_radio_group():
+    html = cf.contact({"id": 2, "name": "AI in the SOC", "is_public": True}, trial=False)
+    assert html.count('type="radio" name="kind"') == 3 and html.count(" checked") == 1
+    assert "<fieldset" in html and 'data-switch="kind"' not in html and 'type="hidden" name="kind"' not in html

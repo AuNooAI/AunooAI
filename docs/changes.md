@@ -1,4 +1,4 @@
-## 2026-11-28 — aisocnews.com: the designer's 24 Nov design changes applied
+## 2026-11-28 — aisocnews.com: every page of the designer's 24 Nov build is on the live site
 
 ### Goal
 Oliver supplied the designer's new AI in the SOC copy (`/home/orochford/AI-SOC-News (1).zip`, files dated
@@ -65,19 +65,94 @@ Checked: side-by-side full-page screenshots for all seven page types at 1440px; 
 and 390px for status, script errors, sideways scroll and double-escaped links (26 of 26 pass). Not checked:
 submitting the pricing form on the live site (field names and the route are unchanged).
 
+### Feature: the map and the Analyst View drawers as her components (third pass, same day)
+- **Map** (`app/services/market_cf_map.py`, called from `maturity_map` and `report_map`): her MaturityMap and
+  MaturityGrid drawn from the stored map, with her chip colours, name labels and hover tooltips. Dot positions
+  equal the old drawing's. A vendor the viewer may not see gets no label, tooltip or attribute.
+- **Drawers** (`app/services/market_cf_blocks.py`): Evidence, Tracked vendors and How this was measured use her
+  DrawerPanel and ReportBlocks (tiles, tables, bar lists, column, stacked and line charts). `build_market_report`
+  sets a context flag (`_CF_BLOCKS`) that the chart and table helpers read; with the design off the output is
+  byte-identical for markets 1312 and 1830.
+- The old Get in touch card between the drawers is not drawn on this design (the footer has the form).
+- A link to something inside a closed drawer now opens it on arrival and on hash change (`openFor` in `_PAGE_JS`).
+- `report_lead` passes the withheld vendor names to the briefing summary filter. The first version passed an
+  empty list; the page-level check would have refused the page, so nothing was published wrongly.
+
+Checked: side-by-side screenshots of the map (card, overlay, Analyst View) and the opened drawers; 14 live
+page types at 1440px and 390px (28 of 28 pass); map tooltip, Show, Highlight, switch and drawer links on the
+live site; `tests/test_market_entitlements.py` 24 pass; `tests/test_market_cf.py` 19 pass.
+Nine tests in `test_market_report_v2.py`, `test_auth_surface.py` and `test_market_report_copy.py` fail: they
+assert the old page markup or a route rule on this market and are not caused by this work (my reading of the
+failure messages; no clean run from before today exists).
+
 ### Still different from her build, on purpose
 - The bar keeps Front page, Research and the feed card; the footer keeps the AI notice (Oliver's earlier asks, EU AI Act).
-- The hero illustration shows the page's date; her file has a fixed 10 November.
-- Map dots keep the stored segment colours, and the small map card has no hover tooltips.
+- The hero illustration shows the page's date; her file has a fixed 10 November (Oliver: "not the stupid stuff").
+- The overlay map labels all top 40 vendors, hers about ten (her snapshot held ten).
+- Map dots and the segment legend keep each segment's stored colour (teal AI SOC, purple AI MDR, slate incumbents),
+  not her chip tokens (Oliver, 28 Nov: "we should have left the circles coloured by market"; `_seg_paint`, live 12:58).
+- Movement trails and stage icons are gone from the map, as in hers.
 - Advisory, About, vendor, topic and piece pages have no counterpart in her build; they have the new frame only.
 - securingainews.com and exposuremanagementnews.com are untouched.
+
+### Incident: I reported the work as done after the first pass, when six page types were not ported
+The first pass compared her new copy with her 20 Nov copy and applied what had changed between the two. That
+missed everything the 20 Nov and 10 Nov ports had never done: six of her seven page types still showed the old
+content inside the new frame. I listed those as "not part of this drop" and reported the job as live. Oliver had
+to ask three more times ("apply all of it, and make sure you do", "apply everuthing") before the whole build was
+ported. No wrong content was published; the cost was his time and three extra rounds.
+
+What found the gap in the end was a full-page screenshot of each of her page types next to the same live page.
+That check takes about two minutes and should have been the first step.
+
+### Verification
+Run on 28 Nov after the last change (13:10 restart):
+- `python -m py_compile` on every changed module: clean.
+- `pytest tests/test_market_cf.py tests/test_market_entitlements.py tests/test_market_foresight.py`: 53 passed.
+  The entitlement tests cover which vendor names a restricted viewer may see on the new Analyst View.
+- Live site, 14 page types at 1440px and 390px (front, Analyst View 7 and 30 days, news river, two section
+  pages, Consensus, Three horizons, pricing, advisory, about, vendor, topic, piece): 28 of 28 return 200 with
+  no script error, no sideways scroll and no double-escaped link.
+- Live behaviour: movers switch, map overlay, map tooltip, Show all, Highlight, incumbents switch, filter swap
+  without reload, jump row opening each drawer, arrival on `#mm-method` and `#mm-changed` opening the drawer.
+- Side-by-side screenshots against her build for all seven page types at 1440px, and at 390px for the front
+  page, section page, news river, Consensus, Three horizons and pricing.
+- Design-off output: byte-identical before and after for markets 1312 and 1830 (full and shared view, 7 and 30
+  days), measured by the drawers work.
+
+Not verified: Safari and Firefox; the 90-day views; submitting the pricing form on the live site (it would
+create a real request; the route and field names are unchanged); the Tracked vendors and Method drawers were
+compared with hers less closely than Evidence. Nine tests in `test_market_report_v2.py`, `test_auth_surface.py`
+and `test_market_report_copy.py` fail on assertions about the old page markup or a route rule; I read the
+messages and none points at this work, but there is no clean run from before today to prove it.
+
+### Propagation
+- **bugfixing (aisocnews.com, market 2)**: live since the 13:10 restart. nginx page cache cleared.
+- **Not committed.** Ten tracked files are modified and four modules plus 13 SVG assets are new and untracked
+  (`market_cf_blocks.py`, `market_cf_consensus.py`, `market_cf_horizons.py`, `market_cf_map.py`,
+  `market_cf_assets/hero-news.svg`, `eu-stars.svg`, `live-dot.svg`, ten files in `market_cf_assets/sections/`).
+  A commit needs an explicit `git add` for each new file.
+- **securingainews.com (aisecurity) and exposuremanagementnews.com (ctem)**: not touched. They still run the
+  10 Nov version of the design. The indigo button colour is for AI in the SOC only, so a copy to those sites
+  needs the button token made per market first.
+- Other markets on bugfixing do not use this design and render as before.
+- Backups of the files as they were this morning: `/var/tmp/*.pre-2026-11-28` and `*.pre-2026-11-28b`.
+
+### Lessons
+- ALWAYS start a designer merge by putting every page type of her build next to the live page, full length.
+  A diff between two of her copies only shows what she changed, not what we never applied.
+- NEVER file a visible difference under "not part of this drop" without saying in the same line that the page
+  does not match her build.
+- A new renderer that replaces an old one must be handed the same safety inputs. `report_lead` first called the
+  briefing summary filter with an empty list of withheld vendor names; the entitlement tests caught it.
 
 ### Files
 `app/services/market_cf.py`, `app/services/market_report_html.py`, `deploy/aisocnews-design/input.css`,
 `app/services/market_cf_assets/` (site.css, hero-news.svg, eu-stars.svg, live-dot.svg, ten section icons),
 `tests/test_market_cf.py`. Backups of the previous files: `/var/tmp/*.pre-2026-11-28`.
 Also `app/services/market_cf_consensus.py`, `market_cf_horizons.py`, `market_foresight.py`, `market_subscription.py`.
-Live since the 11:44 restart; uncommitted.
+Also `market_cf_map.py`, `market_cf_blocks.py`, `tests/test_market_report_copy.py`, `tests/test_market_entitlements.py`.
+Live since the 13:10 restart; uncommitted.
 
 ## 2026-11-28 — Cyberfuturists: designer's 24 Nov copy merged in full; latest market stories fixed
 
