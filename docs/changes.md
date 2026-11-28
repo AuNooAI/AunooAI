@@ -71,6 +71,31 @@ measure 40px, the grain layer is present and the header stays on top of it, with
 pages measure 0px of sideways overflow. Pages behind sign-in (portal, RFP list, vendor form, Admin) share the
 same parts but were not opened signed in. Not touched: old page files the app no longer routes to.
 
+### Incident: I reported the app restyle as complete twice when it was not
+After the first app commit I told Oliver the app pages carried the designer's restyle. He asked whether the
+investor network was covered; it was not (monospace font, capitals-only list headings). I fixed that and again
+implied the app was done. A style-by-style comparison of an app page with a marketing page then showed more:
+the menu (text weight 300 against 400, 28px items against 36px, a different pink on the button), the footer
+(20px links against 15px, no folding columns on phones, so 1,735px tall against 876px), the page background
+(one shade off), 2px button corners against 6px, and 300-weight body text where the marketing site has none.
+Most of this drift dates from 6 Nov, before her latest copy. One commit message (`e953003`) also says the email
+sender name was fixed when that command had failed; `968a4e6` is the commit that fixed it.
+
+Fixed in site commit `fadf035`: `tailwind.config.ts` (pink `#de63a8`, 6px control radius), `index.css` (exact page
+and text colours, 400 body weight), 81 `font-light` classes changed to `font-normal`, `Header.tsx` (item size,
+spacing, radius, hover and current-section state, CTA pair), `Footer.tsx` rewritten to mirror `Footer.astro`
+(folding columns on phones, 13px headings, 15px links, the navbar's CTA pair), `PageHero.tsx` (8px card, title
+tracking), the ownership line and browser tab title spelled "Cyber Futurists", four more Title Case buttons.
+
+Check: `cmp_app.mjs` (session scratchpad) reads computed styles of every visible menu item, the menu card,
+every footer item, the page title, the hero card and the body on `/advisory` (marketing) and on `/vendors`,
+`/investors` and `/auth` (app) at 1440, 768 and 390 wide. Before: 4 of 7 groups differed at every width. After:
+60 of 63 group comparisons are identical. The 3 that differ are the "Services" menu item at 1440, which is lit
+on `/advisory` because that page is in Services. The check does not cover the content inside each app page
+(cards, forms, tables), the open dropdown menus, or any page behind sign-in.
+
+Lesson: never report "applied" from a list of rules I thought of. Compare against a real page and report the count.
+
 ### Feature: the RFP Builder carries the restyle too
 The builder at `/rfp/builder` (and the vendor's `/rfp/respond`) is one page built by `scripts/build_rfp.py` with its
 own skin, `rfp/theme.css`. At Oliver's request we applied her rules there (site commit `38ca734`):
