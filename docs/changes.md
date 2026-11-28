@@ -61,8 +61,26 @@ because `main` had `box-content` with `w-full`. Both now use `box-border` with a
 Checked live at 1440 and 390 wide on ten app pages: no element sits above any page title, section titles
 measure 40px, the grain layer is present and the header stays on top of it, with no script errors. Profile
 pages measure 0px of sideways overflow. Pages behind sign-in (portal, RFP list, vendor form, Admin) share the
-same parts but were not opened signed in. Not touched: the standalone RFP Builder at `/rfp/builder`, which is a
-separate page built by `scripts/build_rfp.py`, and old page files the app no longer routes to.
+same parts but were not opened signed in. Not touched: old page files the app no longer routes to.
+
+### Feature: the RFP Builder carries the restyle too
+The builder at `/rfp/builder` (and the vendor's `/rfp/respond`) is one page built by `scripts/build_rfp.py` with its
+own skin, `rfp/theme.css`. At Oliver's request we applied her rules there (site commit `38ca734`):
+
+- **Film grain.** The build step adds the `.grain` layer; the navbar card sits above it.
+- **Geist only.** The page no longer loads Geist Mono. IDs, chips, table headings and figures use Geist with
+  even-width digits, and answer boxes use Geist at 15px.
+- **Sentence case.** Table headings, "Step 1" chips and the "Beta" chip are no longer capitals.
+- **Title size.** The page title is 36px on phones and 50px from 768px, as on the site's heroes.
+- **Select arrows.** Her chevron replaces the browser's arrow.
+- **Brand spelling.** "Cyber Futurists" in 12 visible strings, including the Word RFP's text. The invitation
+  emails in `api/rfp.py` still say "Cyberfuturists".
+
+We did not add her 184px gap under the navbar, because it would push the working area a third of a screen down.
+
+Checked live in a test browser with stubbed account data, on all five tabs at 1440 and 390 wide: Geist is the
+only font in use, no element is capitals-only, the grain is present, there is 0px of sideways overflow and no
+script errors. The four scripts in the rebuilt page parse. The check did not save an RFP or send an invitation.
 
 ### Fix: "Latest from the markets" showed stories from 6 November
 Site commit `a43a0b9`, **`api/content.py`** `_fetch_latest`. The market wires' feeds no longer tag items
