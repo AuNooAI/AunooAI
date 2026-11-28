@@ -74,7 +74,12 @@ own skin, `rfp/theme.css`. At Oliver's request we applied her rules there (site 
 - **Title size.** The page title is 36px on phones and 50px from 768px, as on the site's heroes.
 - **Select arrows.** Her chevron replaces the browser's arrow.
 - **Brand spelling.** "Cyber Futurists" in 12 visible strings, including the Word RFP's text. The invitation
-  emails in `api/rfp.py` still say "Cyberfuturists".
+  email followed at Oliver's next request (site commits `e953003`, `968a4e6`): two sentences in `api/rfp.py`,
+  the vendor list RFP Buddy reads in `api/rfp_assist.py`, and the sender name, `CF_MAIL_FROM` in `api/.env`
+  (not in git) with the default in `api/main.py`. The sender name applies to every email the site sends. We
+  restarted `cyberfuturists-site.service`; it is active and reads the new name. No test email was sent. The
+  body text of the other emails (account confirmation, billing, guide reviews) and the NDA still say
+  "Cyberfuturists"; the NDA is a versioned legal text, and changing it asks everyone to accept again.
 
 We did not add her 184px gap under the navbar, because it would push the working area a third of a screen down.
 
