@@ -77,6 +77,123 @@ last week's pictures, and a failed capture does not stop the rebuild. We ran the
 orochford with cron's bare PATH: all four sites captured, exit 0. The full Monday script was not
 run, because its investor step spends Bright Data money.
 
+## 2026-11-27 — Market sites: wrong LinkedIn headcounts set aside, one headcount row per vendor; LinkedIn collection down since 26 Nov evening
+
+### Goal
+On 26 Nov Alvaro Valera reported three things on securingainews.com and in a sales document: the Hiring
+section showed Cisco growing 307,500% and Palo Alto Networks 2,407,700%, the "Top 40 Movers" chart had 39
+vendors, and the Advisory/Projects PDF listed the feed at $139 a month while the site says $279. On
+27 Nov Oliver asked for the duplicate rows in the same section to be fixed and the SentinelOne jump
+checked. Nothing here is committed.
+
+### Fix: a staff count that collapses in one reading is set aside
+On 17 Nov the LinkedIn data provider (Bright Data) returned 31 staff for Cisco and 1 for Palo Alto
+Networks. The records' own size band still read "10,001+ employees". The 24 Nov reading was back at
+95,356 and 24,078, so the page reported the recovery as growth. The same happened on bugfixing's battery
+market on 13 Nov (BYD 13, LG Energy Solution 1).
+
+**`app/services/market_collect.py`** gains `implausible_headcount()`, called before a LinkedIn profile
+reading is stored. It compares the new count with the last accepted count for the same LinkedIn page
+(same `company_id`). Where that count was at least 100 and the new one is under a tenth of it, the
+reading is stored as `snapshot_type = 'profile_implausible'` with the count moved to
+`employee_count_rejected` and the reason in `employee_count_reject_reason`. No observation or event is
+built from a set-aside reading. A count that is real shows up again, so a reading within 20% of the one
+set aside just before it is accepted.
+
+We first tried comparing the count with LinkedIn's size band and dropped that after measuring: real
+pages sit far below their band (Gotion High-Tech reads 681 staff with band "10,001+").
+
+### Fix: a large company's count that moves more than 30% in one reading waits for a second reading
+SentinelOne read 2,997 on five weekly readings in a row (19 Oct to 18 Nov), then 4,612 on 24 Nov
+(Securing AI) and 5,059 on 25 Nov (AI SOC). Securing AI showed "+53.9%". Rapid7 went from 3,312 to 4,930
+and 4,772 the same week. On 14 Oct the same companies had moved the other way: Rapid7 6,683 to 3,313,
+Elastic 8,508 to 5,230, SentinelOne 3,642 to 2,997. The other large vendors moved under 3% between
+10 and 24 Nov.
+
+`implausible_headcount()` now has a second rule. Where the last accepted count was 1,000 or more, a move
+of more than 30% either way is set aside, and the next reading must agree within 10% before it is
+accepted (`HEADCOUNT_LARGE_MIN_PRIOR`, `HEADCOUNT_LARGE_MOVE`, `HEADCOUNT_LARGE_CONFIRM_WITHIN`). Run
+over the stored history of the three sites, the rule flags 6 of about 346 readings of 1,000 or more
+staff, all of them the ones named above.
+
+We store the provider's `employees_in_linkedin` field unchanged, so our code does not produce these
+numbers. Whether LinkedIn or the provider is at fault is not established: we keep no raw records, and a
+fresh fetch failed because the provider account is inactive (see below).
+
+### Fix: one headcount row per vendor in the Hiring section
+On 27 Nov the section listed Promptfoo, Oasis Security and Portkey twice and Enkrypt AI three times,
+under the heading "13 vendors" for 8. Two causes:
+
+- Headcount changes come from two places: stored events, one per weekly reading that moves 10% or more
+  (first produced on Securing AI on 17 Nov), and the movers list from `market_publish.headcount_market`.
+- Securing AI builds a verified page (`publication.build_verified_generation`), and for that build
+  `dedupe()` runs with `identical_source_only=True`, which joins two items only when they share a source
+  link. A headcount reading has no link, so two of them never join. The same 13 items through the
+  ordinary merge come out as 8.
+
+**`app/services/market_assessment.py`** gains `one_headcount_per_vendor()`, applied straight after
+`dedupe()` in `material_developments`. It keeps each vendor's latest headcount change. The stored event
+wins a tie with a mover, because rejecting a bad reading removes the event and would otherwise leave the
+mover on the page.
+
+### Ops: bad readings and their events taken off the pages
+Two scripts, each one transaction: `/var/tmp/headcount_bad_readings_20261126.sql` and
+`/var/tmp/headcount_large_moves_20261127.sql` (run with `-v ids='{...}'`). They retype the snapshot to
+`profile_implausible`, set its `employee_count` observation to `rejected`, and set the
+`bw_entity_events` and `bw_market_events` rows built on it to `rejected`.
+
+| Site | Snapshot | Vendor | Count set aside | Events rejected |
+|---|---|---|---|---|
+| aisecurity | 57334 | Cisco | 31 | entity 20011, 53157 |
+| aisecurity | 57343 | Palo Alto Networks | 1 | entity 20012, 53159 |
+| aisecurity | 59378 | SentinelOne | 4,612 | entity 53160 (market 53884) |
+| bugfixing, market 1830 | 75984, 75983 | BYD, LG Energy Solution | 13, 1 | entity 191337, 191338 |
+| bugfixing, market 2 | 88977, 88998 | SentinelOne, Rapid7 | 5,059, 4,930 | none existed yet |
+| ctem, market 2 | 46471 | Rapid7 | 4,772 | entity 169217 (market 241671) |
+
+### Ops: Advisory/Projects PDF price corrected, reply sent
+`Cyber-Futurists-Advisory-Projects.pdf` (repo root, untracked) said `($139 USD / month)` for the feed.
+The price has been $279 a month per user since 10 Nov. We replaced the text on page 2 with pypdf; the
+original is at `/var/tmp/Cyber-Futurists-Advisory-Projects.2026-11-04.pdf`. The call prices in the PDF
+($400 and $700) match the live Cyberfuturists advisory page and were left alone. Oliver's reply to Alvaro
+went out on the "Product check" thread with the corrected PDF attached. The "Top 40 Movers" title stays:
+Oliver fixed the name at 40 on 27 Oct, whatever the count.
+
+### Incident, open: LinkedIn collection has failed on all three market sites since 26 Nov evening
+Every Bright Data run on bugfixing, aisecurity and ctem on 27 Nov failed with `trigger failed: HTTP 400
+Customer is not active` (9, 6 and 14 runs), and ctem's first run on 28 Nov failed the same way. The
+Jabra entry below records the same error from 26 Nov 20:15. No vendor posts, job listings or headcounts
+are being collected. Nothing in the code can fix this: the account needs reactivating on Bright Data's
+side.
+
+### Verification
+- `pytest tests/test_market_headcount_implausible.py tests/test_market_headcount_one_per_vendor.py`:
+  15 passed (28 Nov).
+- `one_headcount_per_vendor()` run on the live Securing AI candidates: 13 items in, 8 out.
+- securingainews.com Hiring section, fetched 28 Nov: "7 vendors whose LinkedIn headcount moved 10% or
+  more", each vendor once, no Cisco, Palo Alto Networks or SentinelOne row.
+- `profile_implausible` rows per site match the table above (query run 28 Nov).
+- Not exercised: the new rules on a live LinkedIn read. No profile read has run since they were
+  deployed, because the provider account is inactive.
+
+### Propagation
+- bugfixing, aisecurity and ctem all have both changes on disk and were restarted after them
+  (services active since 27 Nov 16:47, 16:30 and 16:31). aisecurity and ctem are drifted deploy copies:
+  `market_collect.py` and `market_assessment.py` were patched there, not copied whole. Backups:
+  `/var/tmp/{aisecurity,ctem}_market_collect.py.bak_20261126` and `.bak_20261127`,
+  `/var/tmp/{aisecurity,ctem}_market_assessment.py.bak_20261127`.
+- Uncommitted on bugfixing: the two service files, plus the new
+  `tests/test_market_headcount_implausible.py` and `tests/test_market_headcount_one_per_vendor.py`, which
+  need an explicit `git add`.
+- No schema change. `profile_implausible` is a new value in an existing text column.
+
+### Lessons
+- A stored headcount event and a mover can describe the same reading. Anything that lists headcount
+  changes must go through `one_headcount_per_vendor()`.
+- The strict merge on verified pages cannot join items that have no source link. Measured items need
+  their own rule.
+- Do not use LinkedIn's size band to judge a count. It is self-reported and often far off.
+
 ## 2026-11-27 — Wiley Q4: final executive brief, five chapters checked against primary sources, 243-page package assembled; Bright Data page-fetch name fixed on bugfixing
 
 ### Goal

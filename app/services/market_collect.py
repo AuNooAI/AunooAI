@@ -447,6 +447,102 @@ def _country_name(raw: Any) -> Optional[str]:
     return _LINKEDIN_COUNTRY_NAMES.get(first.upper(), first)
 
 
+# A LinkedIn profile reading whose staff count we do not believe is stored
+# under this type instead of "profile", so nothing counts it as a headcount.
+IMPLAUSIBLE_PROFILE = "profile_implausible"
+# Below this the previous count is too small for a ratio to mean anything.
+HEADCOUNT_COLLAPSE_MIN_PRIOR = 100
+# A count under a tenth of last week's is not a staffing change.
+HEADCOUNT_COLLAPSE_RATIO = 0.10
+# Two readings in a row within this share of each other confirm one another.
+HEADCOUNT_CONFIRM_WITHIN = 0.20
+# A company this large does not gain or lose a third of its staff in a week.
+HEADCOUNT_LARGE_MIN_PRIOR = 1000
+HEADCOUNT_LARGE_MOVE = 0.30
+# Its repeat reading has to agree more closely before the move is believed.
+HEADCOUNT_LARGE_CONFIRM_WITHIN = 0.10
+
+
+def implausible_headcount(conn, *, market_id: int, brand_id: int,
+                          mapped: Dict[str, Any]) -> Optional[str]:
+    """Why this reading's staff count cannot be right, or None when it can.
+
+    On 17 Nov 2026 the provider returned 31 staff for Cisco and 1 for Palo
+    Alto Networks, on records whose own size band still read "10,001+
+    employees". A week later the counts were back at 95,356 and 24,078, and
+    the Securing AI page reported headcount growth of 307,500% and
+    2,407,700%. The same thing happened to BYD (13) and LG Energy Solution
+    (1) on 13 Nov.
+
+    The rule: a count under a tenth of the last accepted count for the same
+    LinkedIn page, where that count was at least 100, is set aside. The size
+    band cannot decide this, because it is self-reported and several real
+    pages sit far below theirs (Gotion High-Tech: 681 staff, band "10,001+").
+
+    A second rule covers large companies. On 24 and 25 Nov 2026 the provider
+    returned 4,612 and then 5,059 staff for SentinelOne, after 2,997 on every
+    reading for five weeks, and the page reported growth of 53.9%. Rapid7
+    went from 3,312 to 4,930 the same week. So where the last accepted count
+    was at least 1,000, a move of more than 30% either way is set aside.
+
+    A count that is real shows up again. So a reading that agrees with the
+    one set aside just before it is accepted, and the series carries on from
+    there: within 20% of it, or within 10% for a large company.
+    """
+    count = mapped.get("employee_count")
+    if not isinstance(count, (int, float)) or isinstance(count, bool) \
+            or count <= 0 or mapped.get("employee_count_from_band"):
+        return None
+    rows = conn.execute(text("""
+        SELECT snapshot_type, data->>'employee_count' AS n,
+               data->>'employee_count_rejected' AS rejected,
+               data->>'employee_count_from_band' AS from_band,
+               data->>'company_id' AS company_id
+          FROM bw_vendor_snapshots
+         WHERE market_id = :m AND brand_id = :b
+           AND source = 'linkedin_company_profile'
+           AND snapshot_type IN ('profile', :bad)
+         ORDER BY COALESCE(last_seen_at, observed_at) DESC, id DESC
+         LIMIT 8
+    """), {"m": market_id, "b": brand_id, "bad": IMPLAUSIBLE_PROFILE}).mappings().all()
+    if not rows:
+        return None
+
+    def number(value: Any) -> Optional[float]:
+        return float(value) if isinstance(value, str) and value.isdigit() else None
+
+    page = str(mapped.get("company_id") or "")
+    prior = None
+    for row in rows:
+        value = number(row["n"])
+        if row["snapshot_type"] != "profile" or not value or row["from_band"] == "true":
+            continue
+        if page and row["company_id"] and row["company_id"] != page:
+            return None                   # a different LinkedIn page, not a change
+        prior = value
+        break
+    large = bool(prior and prior >= HEADCOUNT_LARGE_MIN_PRIOR)
+
+    newest = rows[0]
+    if newest["snapshot_type"] == IMPLAUSIBLE_PROFILE:
+        before = number(newest["rejected"])
+        within = HEADCOUNT_LARGE_CONFIRM_WITHIN if large else HEADCOUNT_CONFIRM_WITHIN
+        if before and abs(count - before) <= within * max(count, before):
+            return None                   # the same count twice: believe it
+    if not prior:
+        return None
+    if prior >= HEADCOUNT_COLLAPSE_MIN_PRIOR and count < prior * HEADCOUNT_COLLAPSE_RATIO:
+        return (f"LinkedIn returned {int(count)} staff a reading after "
+                f"{int(prior)}; a fall of more than 90% between two "
+                f"readings is a bad reading, not a staffing change")
+    if large and abs(count - prior) > HEADCOUNT_LARGE_MOVE * prior:
+        return (f"LinkedIn returned {int(count)} staff a reading after "
+                f"{int(prior)}; a company of 1,000 or more does not move by "
+                f"more than 30% between two readings, so this waits for the "
+                f"next reading to agree")
+    return None
+
+
 def _backfill_baseline_from_profile(conn, *, market_id: int, brand_id: int,
                                     profile: Dict[str, Any]) -> None:
     """Fill in registry fields a LinkedIn profile can answer, but only the
@@ -504,7 +600,7 @@ def ingest_profiles(conn, *, run: Dict[str, Any], records: List[dict],
         map_company_profile, normalize_linkedin_key,
     )
 
-    stored = unchanged = unmatched = provider_errors = 0
+    stored = unchanged = unmatched = provider_errors = implausible = 0
     for raw in records:
         if not isinstance(raw, dict):
             continue
@@ -527,6 +623,25 @@ def ingest_profiles(conn, *, run: Dict[str, Any], records: List[dict],
         if not brand_id:
             unmatched += 1
             continue
+        reason = implausible_headcount(conn, market_id=run["market_id"],
+                                       brand_id=brand_id, mapped=mapped)
+        if reason:
+            # Kept, under its own type, so no page reads it as a headcount
+            # and the next reading can be compared with it.
+            implausible += 1
+            logger.warning("linkedin profile for brand %s set aside: %s",
+                           brand_id, reason)
+            store_snapshot(
+                conn, market_id=run["market_id"], brand_id=brand_id,
+                source="linkedin_company_profile",
+                snapshot_type=IMPLAUSIBLE_PROFILE,
+                provider_item_id=key or str(mapped.get("company_id") or brand_id),
+                data={**mapped, "employee_count": None,
+                      "employee_count_rejected": mapped.get("employee_count"),
+                      "employee_count_reject_reason": reason},
+                run_id=run["id"],
+            )
+            continue
         created = store_snapshot(
             conn, market_id=run["market_id"], brand_id=brand_id,
             source="linkedin_company_profile", snapshot_type="profile",
@@ -540,7 +655,7 @@ def ingest_profiles(conn, *, run: Dict[str, Any], records: List[dict],
         else:
             unchanged += 1
     return {"stored": stored, "unchanged": unchanged, "unmatched": unmatched,
-            "provider_errors": provider_errors}
+            "provider_errors": provider_errors, "implausible": implausible}
 
 
 def _post_social_meta(mapped: Dict[str, Any]) -> Optional[Dict[str, Any]]:

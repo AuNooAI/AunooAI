@@ -2897,6 +2897,36 @@ def _hiring_candidates(conn, market_id: int, days: int) -> List[Dict[str, Any]]:
     return out
 
 
+def one_headcount_per_vendor(devs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Keep each vendor's latest headcount change and drop its others.
+
+    Headcount changes reach the page two ways: stored entity events, one per
+    weekly LinkedIn reading, and the movers from ``headcount_market``. Neither
+    has a source link, so ``dedupe`` never joins them, and on 27 Nov 2026
+    securingainews.com listed Enkrypt AI three times and counted "13 vendors"
+    for 8. The stored event wins a tie, because rejecting a bad reading
+    removes it and would otherwise leave the mover standing.
+    """
+    def rank(d: Dict[str, Any]) -> Tuple[str, int]:
+        stored = not str(d.get("key") or "").startswith("headcount:")
+        return (str(d.get("date") or ""), 1 if stored else 0)
+
+    best: Dict[Any, Dict[str, Any]] = {}
+    for d in devs:
+        if d.get("event_type") != "headcount_change":
+            continue
+        ids = _vendor_ids(d)
+        if len(ids) != 1:
+            continue
+        vendor = next(iter(ids))
+        if vendor not in best or rank(d) > rank(best[vendor]):
+            best[vendor] = d
+    keep = {id(d) for d in best.values()}
+    return [d for d in devs
+            if d.get("event_type") != "headcount_change"
+            or len(_vendor_ids(d)) != 1 or id(d) in keep]
+
+
 def _headcount_candidates(conn, market: Dict[str, Any], days: int
                           ) -> List[Dict[str, Any]]:
     from app.services import market_publish as mp
@@ -3023,6 +3053,7 @@ def material_developments(conn, market_id: int, days: int = 30, *,
 
     merged = dedupe(stored + corpus + jobs + heads, stop=stop,
                     identical_source_only=verified_build)
+    merged = one_headcount_per_vendor(merged)
     # A vendor removed from the market (role 'excluded') still turns up in
     # the corpus, hiring and headcount candidates: LiteLLM stayed among "the
     # most active vendors" on aisecwire.com after it was taken off the list.
