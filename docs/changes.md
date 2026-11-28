@@ -1,3 +1,61 @@
+## 2026-11-28 — aisocnews.com: the designer's 24 Nov design changes applied
+
+### Goal
+Oliver supplied the designer's new AI in the SOC copy (`/home/orochford/AI-SOC-News (1).zip`, files dated
+23–24 Nov) and asked for all of it on aisocnews.com. Her copy is an Astro build used as the design
+reference; the live pages are drawn by `app/services/market_cf.py`. The drop changes 36 files against the
+20 Nov copy (`/home/orochford/AI-SOC-News.zip`); the comparison is `diff -ru` of the two `src/` trees.
+
+### Feature: hero as a title over a control strip, on every page
+- 160px top, no bottom padding; one strip under a 1px rule with the page's controls on the left and
+  "Powered by aunoo" at the right end (`hero()`).
+- Filters have no visible titles. The period tabs read "This week / This month / This quarter"
+  (`period_label`); the European option carries the EU badge. "Runs" and "Feeds" keep their titles, as in hers.
+- Front page: her illustration sits right of the title (`_hero_art`). Her file draws "10 November 2026" as
+  fixed shapes; the three shapes are replaced by text in the same place, set from the page's generated date,
+  so the tile shows today's date. The live dot and the visitor's clock are gone.
+- Analyst View: one line over the title with each date said once (`overline`), title at display size.
+
+### Feature: front page
+- Section row has one cell per card in reading order (18 cells), with her new icons
+  (`market_cf_assets/sections/`). Analysis and the added cells stay dark when current.
+- "Include incumbents (N)" is a switch (`switch()`), on the movers chart and the map. It was tabs.
+- Movers intro is a short line; the rest of the sentence opens under "How it's ranked".
+- News panels are one per row. A story is a row with a 192px photo on the right and one meta line:
+  vendor, date, sources. "1 source" and "Vendor sources only" are left out.
+- The map card has an Expand button that opens the map large in an overlay, with vendor names from tablet
+  width and the same switch. The card also lists the three signals under the segment key.
+- Get in touch: the choice is three radio cards. It was tabs. The endpoints are unchanged.
+- Primary buttons are the AI SOC indigo `#8DA4EF`. Trend lines and other pinks stay pink.
+
+### Feature: Analyst View map controls
+`report_map()` replaces the old control rows on this design only (`_horizon_section(cf=…)`): Arc / Grid is
+the only tab group, the incumbents switch sits at the right end of the same row, "Show all N / Show top 40"
+is one text button under the map, and the signal legend lines are the Highlight toggles. Both maps keep the
+same layout, Show and Highlight state. Text in the cards runs the full card width (`.cf-fill`).
+
+### How it was checked
+- Class check: 221 of the 222 CSS classes her diff adds appear in the rendered pages; the one left out
+  (`[&_.max-w-measure]:max-w-none`) is replaced by the `.cf-fill` rule.
+- 60 browser checks at 1440px and 390px on an offline render (switches, overlay, contact form and its POST
+  body, filter swap, Analyst View controls, no sideways scroll, no script errors), then the same controls
+  on the live site. `tests/test_market_cf.py`: 19 pass, 6 new.
+- Side-by-side screenshots of her build and the render for the hero, movers card, news rows, map card and
+  overlay, contact form, and the Analyst View hero and map.
+
+### Not changed
+- The Analyst View, Consensus and Three horizons pages keep their old content layout inside the new
+  chrome, as before this drop. Her redrawn internals for those pages are still not ported.
+- Her section pages have a Back button and a vendor filter; ours have Newest first / Ranked. Not part of this drop.
+- securingainews.com and exposuremanagementnews.com are untouched (the indigo button is AI SOC only).
+- The map card has no hover tooltips on this design (it had none before either).
+
+### Files
+`app/services/market_cf.py`, `app/services/market_report_html.py`, `deploy/aisocnews-design/input.css`,
+`app/services/market_cf_assets/` (site.css, hero-news.svg, eu-stars.svg, live-dot.svg, ten section icons),
+`tests/test_market_cf.py`. Backups of the previous files: `/var/tmp/*.pre-2026-11-28`.
+Live since the 11:22 restart; uncommitted.
+
 ## 2026-11-28 — Cyberfuturists: designer's 24 Nov copy merged in full; latest market stories fixed
 
 ### Goal
@@ -147,6 +205,36 @@ the Google links, the create tab and its fields, the password mismatch message, 
 failed sign-in reported under the form (`/api/auth/token` 400), `tab=register`, `next` surviving a change of
 type, the confirmed notice, and the invited address prefilled and locked. Not tested: a successful sign-in,
 creating an account, and the email confirmation screen, because each needs a real account.
+
+### Feature: the profile page and vendor form follow the designer's layouts (site commit `ce1690e`)
+Oliver asked for her account and vendor form mock-ups to be compared with the live pages. Both differed, so we
+built her layouts in, keeping the live logic.
+
+- **Profile (`/profile`).** Was: a "Your profile" header, a side menu with Profile and Sign out, bordered inputs
+  and a full-width button. Now, as in her `account.astro`: a dark band with no title and one 800px card that sits
+  half on the band, her dimmed read-only fields and a small dark button. Sign out stays in the "My account" menu.
+- **Vendor form (`/vendor-submission`).** Same parts as before, restyled to her `VendorPortal.tsx`: an 800px
+  column, cards with 48px padding, 28px section titles, her fields, the RFP contact fields three to a row with
+  the button under them, a "Fields marked * are required" line, her upload box and GDPR block. The form no longer
+  waits for a scroll before it fades in.
+- **Fields everywhere.** `ui/input.tsx`, `textarea.tsx`, `select.tsx` and `label.tsx` now carry her field style
+  (48px, 6px corners, light fill, no border), so every form in the app has it, Admin included.
+- **Signed in.** The menu shows her pink initial with "My account" and drops the pink button; the footer says
+  "My account" instead of "Sign in". `PageHero.tsx` matches her header on phones (160px drawing above the text,
+  140px under the card).
+
+Check against her built pages, 141 measurements of position, size, type and colour at 1440, 768 and 390 wide:
+- Profile: 27 of 30 identical. The other 3 are the button, 2px narrower because the live label is "Save changes"
+  and hers is "Save Changes".
+- Vendor form: 74 of 111 identical as paired by the script. Of the other 37: 12 are four fields the script keyed
+  differently on each side; paired by hand, 9 are identical and 3 are 2px wider. 6 are buttons 1 to 2px
+  narrower from sentence-case labels. 1 is the page title box, 6px wider at 1440. 18 are five text blocks built
+  from a different element on each side (the header text and the upload hint), which the check did not compare.
+
+The check used a dummy session, so the vendor form was empty and the profile showed the dummy name. Saving the
+profile, saving an RFP contact and submitting the vendor form were not exercised; their handlers are unchanged.
+After the field change, all 16 Admin tabs and seven public app pages show 0px of sideways overflow and no
+script errors at 1440 and 390 wide; Admin was seen without data.
 
 ### Feature: the RFP Builder carries the restyle too
 The builder at `/rfp/builder` (and the vendor's `/rfp/respond`) is one page built by `scripts/build_rfp.py` with its

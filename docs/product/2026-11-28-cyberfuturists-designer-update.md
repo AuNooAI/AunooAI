@@ -31,6 +31,7 @@ _28 November 2026 · cyberfuturists.com marketing pages and the market map_
 None. This is a design update with no new claim or offer.
 
 ## Limits and what's next
+- The profile page and the vendor form have the designer's layouts, and every form field in the app now has her field style. Saving and submitting work as before, but nobody has yet tried them on the new pages with a real account.
 - The sign-in page has the designer's layout: one card, three account types with their drawings, and a two-column form. Signing in and creating an account work as before.
 - The app pages (vendor directory, investors, RFP list, sign-in, data feeds, portal) now follow the same look: no small label above titles, smaller section titles, film grain and sentence-case form labels. The RFP Builder itself now matches too: film grain, one typeface, no capitals-only labels and the site's title size.
 - The wire previews are pictures, not live charts. The site retakes them every Monday morning, so
