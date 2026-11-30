@@ -31,7 +31,10 @@ from app.services.topic_report_errors import MissingPinnedRun
 
 logger = logging.getLogger(__name__)
 # Report downloads are private: a period_label is a cache key, not a credential.
-router = APIRouter(dependencies=[Depends(verify_session_api)])
+from app.services.topic_report_switch import generation_switch
+
+# generation_switch: with TOPIC_REPORT_GENERATION_ENABLED=0 every request that is not a read gets a 403.
+router = APIRouter(dependencies=[Depends(verify_session_api), Depends(generation_switch)])
 
 
 class _StartTopicReportRequest(BaseModel):

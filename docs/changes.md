@@ -1,3 +1,43 @@
+## 2026-11-30 — Wiley: an off switch for report generation in the app (written and tested; not yet on the Wiley site)
+
+### Goal
+The root cause analysis of the Q4 report lists the app's report button as the first open item: the writer behind
+it gives the model each article's title and summary and never the article. Oliver's outside reviewer said to
+switch it off for Wiley.
+
+### What the button does on the Wiley site today
+I traced it before changing anything, because the Wiley copy of `app/routes/topic_report_routes.py` is 833 lines
+against 300 in the repository. The analysis had said that pressing the button reproduces the fault. That holds for
+the repository's code and not for the Wiley site:
+
+- The page in the new design (`anticipate-BSuQ3362.js`) never calls `/api/topic-reports/start`. It calls the
+  monitoring routes, which have refused every change since the freeze (`TOPIC_REPORT_MONITORING_WORKER_ENABLED=0`).
+- The start route there answers a request for a fresh analysis with a 409 before doing any work.
+- Still open: the old page (`templates/trend_convergence_react.html`) can assemble a deck from the stored
+  9 November runs without a model call, and the October pipeline's writer routes
+  (`/updates/{id}/generate`, `/field-revisions/{id}/generate`, `/updates/{id}/reprocess-saved`) answer a direct
+  request, though nothing in the live page calls them.
+
+### The switch
+**`app/services/topic_report_switch.py`** (new) is a dependency on the whole topic report router. With
+`TOPIC_REPORT_GENERATION_ENABLED=0` in a site's `.env`, every request that is not a read gets a 403 with a plain
+message. Listing, opening and downloading stored reports still work. The default is on, so no other site changes.
+**`app/routes/topic_report_routes.py`** adds it to the router.
+
+The root cause analysis is corrected to say what the button does on the Wiley site.
+
+### Verification
+`pytest tests/test_topic_report_switch.py`: 4 passed. The tests cover the default, a refused start and a refused
+rebuild before any work, the list of stored reports still answering, and that every route that is not a read is
+behind the switch.
+
+### Propagation
+Repository only. The Wiley site (`wileytest`) does not have it: the permission check stopped the edit to that
+site's files. It needs `app/services/topic_report_switch.py` copied, the same two lines added to its own copy of
+the routes file (the file differs, so it must be patched and not copied), `TOPIC_REPORT_GENERATION_ENABLED=0`
+added to its `.env`, and a restart when the site is quiet. The bugfixing site picks the code up at its next
+restart and is unchanged by it.
+
 ## 2026-11-30 — Wiley Q4 generator: made repeatable (folders as settings, one gate rule, a release step, tests)
 
 ### Goal
