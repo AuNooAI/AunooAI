@@ -236,9 +236,15 @@ Changes made on 26 and 27 November, all in `work/q4_gen/` on wileytest:
   every quote is in its article and every figure is in the source. The chapter is written from checked
   developments only.
 - **Facts are copied by code.** The model's sentences are limited to interpretation and forecast.
-- **The reasoning check only flags.** A model points at a phrase that goes too far and at the evidence phrase that
-  shows the limit. Code confirms both quotes exist. An editor decides each flag, and the decision is recorded. The
-  earlier version let the check correct and delete, and it stripped the analysis from 8 of 10 stories.
+- **In the executive brief, the reasoning check only flags.** A model points at a phrase that goes too far and at the
+  evidence phrase that shows the limit. Code confirms both quotes exist. An editor decides each flag, and the
+  decision is recorded. The earlier version let the check correct and delete, and it stripped the analysis from 8 of
+  10 stories.
+- **In four of the five chapters, a model still corrected sentences.** The chapters were written before that rule.
+  The saved logs show 76 sentences that a model reworded after the check held them (24 in Attacks on Expertise, 21
+  in Open Science, 25 in Scientific Publishing, 6 in US Federal R&D), each checked again afterwards, and the first
+  round deleted 29 items from Scientific Publishing and 11 from US Federal R&D. Patent Cliffs had no model
+  correction. After that, what the check still disputed went to an editor in every chapter. [measured 30 Nov]
 - **The brief is rebuilt from frozen inputs.** `check_export.py` checks sections, the rebuild, every citation,
   every quoted passage, both formats and the layout. All six checks pass on the final brief: 63 sources mapped,
   112 quoted passages checked, no open flag. [measured 30 Nov]
@@ -278,7 +284,8 @@ and it was taken on one topic of five.
 - **The generator had no version control until today.** It is 23 scripts and 6,407 lines, untracked, in a
   production folder. [measured 30 Nov] A copy is now committed at `scripts/wiley_q4_gen/`. Its frozen inputs and
   saved model replies, which the brief is rebuilt from, are still only in the production folder.
-- **There is still no release step** (cause 3). The allow-list for a client folder was planned and not built.
+- **The release step is half built** (cause 3). Since 30 Nov the package build stops unless the brief and all five
+  chapters are final (`package/ready.py`). The allow-list for a client folder was planned and is still not built.
 - **The reasoning check has no test set that can measure it.** Its two passes agreed on 12 of 21 holds on the
   brief and 8 of 14 on a chapter. Nobody has labelled a set of sound and unsound analysis sentences.
 - **The chapter side of the generator is written for Wiley Q4.** It will not run for another quarter or client
@@ -292,12 +299,12 @@ and it was taken on one topic of five.
 | Action | Cause it addresses | State |
 |---|---|---|
 | Writer reads full text; quotes and figures checked by code | 1 | Done in `work/q4_gen/` |
-| Reasoning check flags; an editor decides; no model rewrites analysis in a loop | 2 | Done |
+| Reasoning check flags; an editor decides; no model rewrites analysis in a loop | 2 | Done for the brief. The chapter route (`run_topic.py`) still corrects once and deletes |
 | Client copy strips internal notes | 3 | Done for the brief |
 | Spend limits per run and per topic, with a ledger | 7 | Done in `work/q4_gen/` |
 | Put the generator in version control, in the canonical repository | all | Done 30 Nov for the code (`scripts/wiley_q4_gen/`). The frozen inputs are **not** backed up there |
 | Point the app's report button at the new generator, or switch it off for Wiley | 1 | **Not done** |
-| A release script: builds the client folder from a list of allowed files and refuses unless the review verdict is "ready" | 3 | **Not done** |
+| A release script: builds the client folder from a list of allowed files and refuses unless the review verdict is "ready" | 3 | **Half done**: the build refuses unless everything is final; no allow-list yet |
 | Write the acceptance test for a report before the cycle starts: who reads it, how long it takes, what they must find | 4 | Thresholds agreed 27 Nov (90% coverage, 45 minutes, at most three rewrites of a judgment). Not yet run on a pilot |
 | Retire the October evidence pipeline for the quarterly report | 5 | **Needs Oliver's decision** |
 | One owner per production site at a time, recorded in a file on the site; a second agent reads only | 6 | **Not done** |

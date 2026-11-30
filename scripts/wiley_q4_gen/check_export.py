@@ -115,12 +115,13 @@ def main():
         d, t = devs[ref]["dev"], devs[ref]["topic"]
         for e in d.get("evidence") or []:
             k, q = back.get((t, e.get("n"))), str(e.get("quote") or "")
-            if k is None or not q:
+            if not q:
                 continue
             ok = norm(q) in norm(source_text(t, e["n"]))
-            cmap[k]["passages"].append({"development": ref, "passage": q, "in_stored_text": ok})
-            if not ok:
-                bad.append(f"[{k}] {ref}: the quoted passage is not in the stored text: “{q[:80]}”")
+            if k is not None:
+                cmap[k]["passages"].append({"development": ref, "passage": q, "in_stored_text": ok})
+            if not ok:       # a passage from a source with no printed number is checked too (30 Nov 2026: three were skipped)
+                bad.append(f"[{k if k is not None else 'no printed number'}] {ref}: the quoted passage is not in the stored text: “{q[:80]}”")
     res["quotations"] = bad
     B.save("citation_map.json", list(cmap.values()))
 

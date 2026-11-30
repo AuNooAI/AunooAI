@@ -2,6 +2,7 @@
 # Rebuild the Wiley Horizons Q4 package PDF from the generator's current outputs. No model call.
 set -e
 G=/home/orochford/tenants/wileytest.aunoo.ai/work/q4_gen/out; P=/home/orochford/wiley-q4-rewrite/package_20261127; PY=/home/orochford/tenants/wileytest.aunoo.ai/.venv/bin/python
+$PY $P/ready.py   # stops here unless the brief and all five chapters are final
 cd $P; rm -f build/*/*.pdf build/*.pdf 2>/dev/null || true; mkdir -p build/cov build/mid build/f1 build/f2 build/body
 for t in "1 attacks_on_expertise" "2 open_science" "3 patent_cliffs" "5 scientific_publishing" "6 us_federal_rd"; do set -- $t; cp $G/t$1/render.pptx chapter_$2.pptx; cp $G/t$1/render.html chapter_$2.html; done
 cp $G/brief_rebuild_20261127b/brief.pptx executive_brief.pptx; cp $G/brief_rebuild_20261127b/brief.html executive_brief.html

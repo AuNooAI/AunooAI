@@ -22,3 +22,23 @@ def sentences(text):
     if text[start:].strip():
         out.append(text[start:].strip())
     return out
+
+
+def open_flags(out_dir):
+    """Sentences the reasoning check listed for an editor (sources_round_for_editor.json) that are still printed in the
+    chapter or its cards and have no recorded decision in editor_decisions.json. A chapter with any of these is not final."""
+    import json, os
+    P = lambda f: os.path.join(out_dir, f)
+    load = lambda f: json.load(open(P(f), encoding="utf8")) if os.path.exists(P(f)) else []
+    decs = load("editor_decisions.json")
+    decs = decs.get("decisions", []) if isinstance(decs, dict) else decs
+    decided = {str(d.get(k) or "") for d in decs for k in ("old", "new")}
+    printed = []
+
+    def walk(x):
+        if isinstance(x, str): printed.append(x)
+        elif isinstance(x, dict): [walk(v) for v in x.values()]
+        elif isinstance(x, list): [walk(v) for v in x]
+    walk(load("chapter.json")); walk(load("cards.json"))
+    return [f for f in load("sources_round_for_editor.json")
+            if f["sentence"] not in decided and any(f["sentence"] in p for p in printed)]

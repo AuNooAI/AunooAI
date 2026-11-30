@@ -58,6 +58,11 @@ if "--draft" not in sys.argv:
         raise SystemExit("not rendered: the chapter or its cards changed after the reasoning check ran")
     if final.get("changed") or final.get("below_minimum"):
         raise SystemExit(f"not rendered: items still to confirm {final.get('changed')}, below minimum {final.get('below_minimum')}")
+    import textutil as _tu
+    _open = _tu.open_flags(out_dir)      # 30 Nov 2026: a flagged sentence still in the text needs a decision in editor_decisions.json
+    if _open:
+        raise SystemExit(f"not rendered: {len(_open)} flagged sentences are still printed with no editor decision "
+                         f"({'; '.join(f['where'] for f in _open)[:300]}). Decide them with chapter_edit.py, or pass --draft to look at it.")
 raw = r["raw_output"] if isinstance(r["raw_output"], dict) else json.loads(r["raw_output"])
 
 FIELDS = ("topic_briefing", "scenarios", "strategic_recommendations", "key_insights", "next_steps",

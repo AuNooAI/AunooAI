@@ -1,3 +1,49 @@
+## 2026-11-30 — Wiley Q4 generator: four gaps an outside code review found, closed
+
+### Goal
+Oliver passed on a second AI's review of commit `03129aad` (the generator copy) and of the root cause analysis. I
+checked each claim against the code and the shipped files. Four were real gaps and one sentence of the analysis was
+wrong. Nothing in the package sent on 28 November changes.
+
+### What the review got right, and the fix
+- **A chapter could be rendered as final with flagged sentences nobody had decided.** `chapter_sources.py` lists the
+  disputed sentences for an editor and then marks the reasoning check closed. `render_one.py` now refuses unless every
+  listed sentence that is still printed has a decision in `editor_decisions.json` (`textutil.open_flags`).
+  Measured on the shipped chapters: all 63 listed sentences were either decided or no longer printed.
+- **The export check skipped a quoted passage when its source had no printed number.** `check_export.py` now tests
+  those too. Three passages had been skipped in the final brief; all three are in their sources word for word.
+- **Nothing checked readiness before the package was built.** New `package/ready.py` runs first in
+  `build_package.sh`. It stops the build if a chapter fails a code check, has an open flag, has slides older than its
+  text or marked as a draft, or if the eight opening slides are not where the build cuts them; and if the brief has a
+  failed export check or an undecided flag.
+- **The repository copy could be run by mistake, reading the working folder and writing beside itself.**
+  `chapter.py` now stops with a message when started from anywhere but the working folder.
+- **The Q3 renderer copy was not committed.** It is now, under `scripts/wiley_q4_gen/render_copy/wiley_q3/`.
+
+### The analysis was wrong on one point
+It said the reasoning check only flags and no model rewrites analysis. That holds for the executive brief. In four
+of the five chapters a model reworded 76 held sentences (each checked again), and the first round deleted 29 items
+from Scientific Publishing and 11 from US Federal R&D. `docs/WILEY_Q4_ROOT_CAUSE_ANALYSIS_2026-11-30.md` now says
+so, and `run_topic.py` still works that way.
+
+### Claims checked and left alone
+The review's line numbers do not match the files. The mail script sends to Oliver, not to Wiley, so the editor page
+in it is not a leak. The humanizer's import of `humanize_mcp` predates commit `faa9f1b2`. The spend limit defaults
+low on purpose, so a run without an approved limit stops. Still true and not fixed: the chapter route corrects and
+deletes by model, the 51 reworded chapter sentences were never rechecked, the paths are fixed to the Wiley site,
+and `str.replace` would change every copy of a sentence that appears twice in one field.
+
+### Verification
+`check_export.py --final`: six of six PASS, 63 sources, 112 passages. `test_checks.py`: 73 of 73. `test_recover.py`:
+PASSED. `ready.py` on the shipped files: ready. With the decisions file removed from a copy of the Open Science
+chapter, `open_flags` returns the one sentence still printed. Running `chapter.py` from the repository stops with
+the message. No model call, no spend.
+
+### Propagation
+The four changed scripts are in the working folder on the Wiley site and copied here. `ready.py` and the changed
+`build_package.sh` are in `/home/orochford/wiley-q4-rewrite/package_20261127/` and copied here. No site code changed
+and no service was restarted.
+
 ## 2026-11-30 — Wiley Q4 report: root cause analysis of the seven weeks (document only)
 
 ### Goal

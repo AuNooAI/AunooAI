@@ -18,6 +18,9 @@ import argparse, datetime, json, os, pickle, re, sys, time
 
 ROOT = "/home/orochford/tenants/wileytest.aunoo.ai"
 HERE = os.path.join(ROOT, "work/q4_gen")
+if os.path.dirname(os.path.abspath(__file__)) != HERE:      # 30 Nov 2026
+    raise SystemExit(f"this copy of the generator is for reading and review. Run the one in {HERE}: other scripts here "
+                     "write beside themselves while this one reads that folder, so a run from a copy would mix the two.")
 os.chdir(ROOT)
 sys.path.insert(0, ROOT)
 from dotenv import load_dotenv
