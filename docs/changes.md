@@ -1,4 +1,4 @@
-## 2026-11-30 — Wiley: an off switch for report generation in the app (written and tested; not yet on the Wiley site)
+## 2026-11-30 — Wiley: report generation in the app switched off on the Wiley site
 
 ### Goal
 The root cause analysis of the Q4 report lists the app's report button as the first open item: the writer behind
@@ -32,11 +32,14 @@ rebuild before any work, the list of stored reports still answering, and that ev
 behind the switch.
 
 ### Propagation
-Repository only. The Wiley site (`wileytest`) does not have it: the permission check stopped the edit to that
-site's files. It needs `app/services/topic_report_switch.py` copied, the same two lines added to its own copy of
-the routes file (the file differs, so it must be patched and not copied), `TOPIC_REPORT_GENERATION_ENABLED=0`
-added to its `.env`, and a restart when the site is quiet. The bugfixing site picks the code up at its next
-restart and is unchanged by it.
+On the Wiley site (`wileytest`) since 15:15 on 30 Nov, after Oliver's go-ahead: `app/services/topic_report_switch.py`
+copied, the same two lines patched into that site's own routes file (its copy differs, so it was not overwritten;
+the earlier file is kept in the session's scratch folder), `TOPIC_REPORT_GENERATION_ENABLED=0` added to its `.env`,
+and the site restarted while quiet (no users, chats, jobs or ingest). Checked there before the restart, in the
+site's own Python with the setting off: all 48 routes that are not reads carry the switch, and the list of stored
+reports answers 200. After the restart the service is active with no tracebacks. Not checked: a logged-in request
+against the running service, because the permission check refused a test login. The bugfixing site picks the code
+up at its next restart and is unchanged by it.
 
 ## 2026-11-30 — Wiley Q4 generator: made repeatable (folders as settings, one gate rule, a release step, tests)
 

@@ -286,7 +286,8 @@ and it was taken on one topic of five.
   were still open there: the old page can assemble a deck from the stored 9 November runs without a model call,
   and three writer routes of the October pipeline answer to a direct request. An off switch for all of them is
   in the repository since 30 Nov (`app/services/topic_report_switch.py`, setting
-  `TOPIC_REPORT_GENERATION_ENABLED=0`). It is not yet on the Wiley site. [measured 30 Nov]
+  `TOPIC_REPORT_GENERATION_ENABLED=0`) and on the Wiley site, which was restarted with it at 15:15 on 30 Nov.
+  [measured 30 Nov]
 - **The generator had no version control until today.** It is 23 scripts and 6,407 lines, untracked, in a
   production folder. [measured 30 Nov] A copy is now committed at `scripts/wiley_q4_gen/`. Its frozen inputs and
   saved model replies, which the brief is rebuilt from, are still only in the production folder.
@@ -313,7 +314,7 @@ and it was taken on one topic of five.
 | Client copy strips internal notes | 3 | Done for the brief |
 | Spend limits per run and per topic, with a ledger | 7 | Done in `work/q4_gen/` |
 | Put the generator in version control, in the canonical repository | all | Done 30 Nov for the code (`scripts/wiley_q4_gen/`). The frozen inputs are **not** backed up there |
-| Point the app's report button at the new generator, or switch it off for Wiley | 1 | Off switch written and tested 30 Nov (`TOPIC_REPORT_GENERATION_ENABLED=0`). **Not yet on the Wiley site**: needs two files copied, one line in its settings and a restart |
+| Point the app's report button at the new generator, or switch it off for Wiley | 1 | Switched off on the Wiley site 30 Nov (`TOPIC_REPORT_GENERATION_ENABLED=0`): all 48 routes that are not reads refuse. Wiring the button to the new generator is **not done** |
 | A release script: builds the client folder from a list of allowed files and refuses unless the review verdict is "ready" | 3 | Done 30 Nov (`package/release.py`), proven against the 28 Nov package; not yet used for a real send |
 | Write the acceptance test for a report before the cycle starts: who reads it, how long it takes, what they must find | 4 | Thresholds agreed 27 Nov (90% coverage, 45 minutes, at most three rewrites of a judgment). Not yet run on a pilot |
 | Retire the October evidence pipeline for the quarterly report | 5 | **Needs Oliver's decision** |
@@ -322,8 +323,8 @@ and it was taken on one topic of five.
 | A labelled set of about 40 analysis sentences to measure the reasoning check | open problem | **Not done** |
 | For my own claims: mark read, agent-reported or assumed; read the rendered pages before saying done | 8 | Practice, not enforced |
 
-The code is now under version control and the release script exists. Of what is left, putting the off switch for
-report generation on the Wiley site comes first. The Q1 2027 cycle should start from the acceptance test, not from a build.
+The code is now under version control and the release script exists. Report generation in the app is switched off on the Wiley
+site. The Q1 2027 cycle should start from the acceptance test, not from a build.
 
 ## 9. What I could not establish
 
