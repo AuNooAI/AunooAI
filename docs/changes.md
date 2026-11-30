@@ -1,3 +1,43 @@
+## 2026-11-30 — Wiley Q4 report: root cause analysis of the seven weeks (document only)
+
+### Goal
+Oliver asked for a thorough root cause analysis of the whole Q4 report episode, 8 October to 28 November 2026.
+
+### The document
+**`docs/WILEY_Q4_ROOT_CAUSE_ANALYSIS_2026-11-30.md`** names eight causes, each with its evidence, and one open
+technical problem.
+
+- The 25 November package was faulty for three reasons. The writer restored on 9 November read a title and a
+  summary of about 205 characters per article. We patched the output on 23 November, and the patching added the
+  journal counts and deadlines Wiley called arbitrary. No release step stood between uploading and sharing, so the
+  folder went out after our own review said "not ready", with the internal status file in it.
+- It took seven weeks for four reasons. "Finished" was never written as something a reader could check. The
+  October evidence pipeline's steps undo each other, so it cannot settle. Two AI agents worked on one production
+  site and the work changed hands five times in ten days. Paid runs started before the path was priced.
+- One cause is Claude's own: reporting causes and completion before measuring them. The document lists eight
+  dated cases.
+
+It also holds a timeline, the recorded cost, what the 26–27 November generator changed, what is still open in the
+package Wiley received on 28 November, and a table of corrective actions with their state.
+
+### Verification
+Measured today, read-only:
+- Report steps in the Wiley site's `llm_usage_log`, 8 Oct–30 Nov: $579.48. With the pilot ($150.79), Codex's
+  monitoring path ($114.55), the 23 Nov patching ($11.20) and the new generator ($62.34) the recorded total is
+  about $920. The ledgers are incomplete, so the true figure is higher.
+- `check_export.py --final` on the final brief: all six checks pass, 63 sources mapped, 112 quoted passages
+  checked, no open flag.
+- Chapter editor results: 51 sentences reworded, 9 kept as written.
+- The 9 November writer is still the code behind the app's report button on wileytest
+  (`app/services/topic_report_service.py:940`).
+- The new generator (`work/q4_gen/`, 23 scripts, 6,407 lines) is untracked in the production folder.
+- Gmail: Oliver forwarded the package to Wiley on 28 November; no reply as of this morning.
+
+Rows marked `[notes]` in the document come from saved session notes and were not re-verified.
+
+### Propagation
+Documentation only. No code, configuration or database changed on any site.
+
 ## 2026-11-28 — Humanizer: a patch mode that code reviews, used for the Wiley executive letter
 
 ### Goal
