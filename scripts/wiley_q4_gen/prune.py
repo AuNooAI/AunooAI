@@ -1,5 +1,8 @@
 """Delete from a chapter what the reasoning check held. Nothing is rewritten. Free.
 
+    prune.py <n> --flag     the rule since 30 Nov 2026, and what run_topic.py uses: nothing is rewritten or deleted. The held
+                            sentences are listed for an editor (sources_round_for_editor.json); chapter_edit.py applies
+                            the decisions. The commands below are the older route and need run_topic.py --model-repair.
     prune.py <n> --show     what would be deleted or dropped, and whether the chapter keeps its minimums; changes nothing
     prune.py <n>            apply deletion only: writes chapter.json, cards.json, dropped.json, checks.json, gate_final.json
     prune.py <n> --repair   paid: ONE correction per held sentence; code takes it only if the objected words are gone and
@@ -23,11 +26,10 @@ slide labels them as forecasts.
 """
 import collections, copy, json, os, re, shutil, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import chapter as C, gate as G  # noqa: E402
-sys.argv = _argv
+from textutil import replace_sentence, open_flags  # noqa: E402
 
 MINIMUMS = {"scenarios": 6, "per_horizon": 1, "recommendations": 2, "next_steps": 2, "key_insights": 3, "tensions": 2, "principles": 2, "cards": 3}
 
@@ -154,7 +156,7 @@ EXTRA_REJECT = None      # chapter_sources.py sets this: a correction may not pu
 
 def collect(n):
     """{item id: [(field, sentence, [objections])]}: a hard objection in either pass, or a soft one on the same sentence in both."""
-    out_dir = os.path.join(HERE, "out", f"t{n}")
+    out_dir = paths.topic_dir(n)
     now = {it["id"]: it for it in G.chapter_items(n)[0]}
     per = [collections.defaultdict(list), collections.defaultdict(list)]
     for k in (1, 2):
@@ -173,11 +175,42 @@ def collect(n):
     return held
 
 
+def flag_list(held):
+    """The held sentences as a list for an editor: where, the sentence, why, the words disputed and the evidence."""
+    return [{"where": f"{ident}.{field}", "sentence": sent, "why": "; ".join(sorted({f"{o['type']}: {o['needs']}" for o in obs}))[:400],
+             "disputed": obs[0]["item_phrase"], "evidence": obs[0].get("evidence_phrase") or ""}
+            for ident, lst in held.items() for field, sent, obs in lst if not (ident.startswith("scenario") and field == "title")]
+
+
+def close_gate(n, meaning, **more):
+    """Write gate_final.json for the text as it now stands: the fingerprint of every item, nothing waiting for a
+    confirm pass. What an editor still has to decide is in sources_round_for_editor.json, and render_one.py refuses
+    while any of those sentences is printed without a decision."""
+    P = lambda f: os.path.join(paths.topic_dir(n), f)
+    ch = json.load(open(P("chapter.json"), encoding="utf8")); cards = json.load(open(P("cards.json"), encoding="utf8")) if os.path.exists(P("cards.json")) else []
+    old = json.load(open(P("gate_final.json"), encoding="utf8")) if os.path.exists(P("gate_final.json")) else {}
+    keep = {k: old[k] for k in ("editor_revised", "rechecked", "unchecked_edits_accepted") if k in old}
+    json.dump({"final": {it["id"]: it["sha"] for it in G.chapter_items(n)[0]}, "changed": [], "below_minimum": minimums(ch, cards)[1],
+               "meaning": meaning, **keep, **more}, open(P("gate_final.json"), "w", encoding="utf8"), indent=1)
+
+
+def flag(n):
+    """The rule the brief uses, for a chapter: after two full passes nothing is rewritten or deleted by a model or by
+    code. The held sentences are listed for an editor (sources_round_for_editor.json). No model call."""
+    P = lambda f: os.path.join(paths.topic_dir(n), f)
+    todo = flag_list(collect(n))
+    json.dump(todo, open(P("sources_round_for_editor.json"), "w", encoding="utf8"), indent=1, ensure_ascii=False)
+    close_gate(n, "two full passes; nothing rewritten or deleted; the disputed sentences are in sources_round_for_editor.json")
+    print(json.dumps({"for_an_editor": len(todo), "still_open": len(open_flags(paths.topic_dir(n)))}))
+    for t in todo:
+        print("   EDITOR:", t["where"], "|", t["sentence"][:150], "|", t["why"][:160])
+
+
 def repair(n, dry_run=False, model="claude-opus-5-5"):
     """One correction per held sentence, written from the checked evidence phrase. Code takes it only if the words
     objected to are gone and the item still passes every code check. What is not taken is listed for deletion."""
     import steps as S
-    out_dir = os.path.join(HERE, "out", f"t{n}"); P = lambda f: os.path.join(out_dir, f)
+    out_dir = paths.topic_dir(n); P = lambda f: os.path.join(out_dir, f)
     ch = json.load(open(P("chapter.json"), encoding="utf8")); cards = json.load(open(P("cards.json"), encoding="utf8")) if os.path.exists(P("cards.json")) else []
     items, texts = G.chapter_items(n); by = {it["id"]: it for it in items}
     held = collect(n)
@@ -226,9 +259,10 @@ Return ONLY the JSON object."""
             if gone and EXTRA_REJECT and EXTRA_REJECT(ident, sent, new): gone = False
             t_ch, t_cards = copy.deepcopy(ch), copy.deepcopy(cards)
             box, key = slot(t_ch, t_cards, ident, field)
-            fits = gone and sent in str(box[key])
+            swapped = replace_sentence(box[key], sent, new) if gone else None
+            fits = swapped is not None
             if fits:
-                box[key] = str(box[key]).replace(sent, new)
+                box[key] = swapped
                 kind, i = kind_of(ident)
                 if kind == "card":
                     fits = S.check_cards(copy.deepcopy(t_cards), t_ch)["cards"][int(i)]["ok"] or not cards_before[int(i)]
@@ -258,7 +292,7 @@ Return ONLY the JSON object."""
 
 def finish(n, show=False):
     """After repair and the confirm pass: delete what could not be corrected and what the confirm pass still holds."""
-    out_dir = os.path.join(HERE, "out", f"t{n}"); P = lambda f: os.path.join(out_dir, f)
+    out_dir = paths.topic_dir(n); P = lambda f: os.path.join(out_dir, f)
     ch = json.load(open(P("chapter.json"), encoding="utf8")); cards = json.load(open(P("cards.json"), encoding="utf8")) if os.path.exists(P("cards.json")) else []
     rep = json.load(open(P("gate_repair.json"), encoding="utf8"))
     held = collections.defaultdict(set)
@@ -293,12 +327,15 @@ def finish(n, show=False):
 
 
 def main():
+    paths.enter_site()
     n = int(sys.argv[1]); show = "--show" in sys.argv
+    if "--flag" in sys.argv:
+        return flag(n)
     if "--repair" in sys.argv:
         return repair(n, dry_run="--dry-run" in sys.argv)
     if "--finish" in sys.argv:
         return finish(n, show)
-    out_dir = os.path.join(HERE, "out", f"t{n}")
+    out_dir = paths.topic_dir(n)
     P = lambda f: os.path.join(out_dir, f)
     ch = json.load(open(P("chapter.json"), encoding="utf8"))
     cards = json.load(open(P("cards.json"), encoding="utf8")) if os.path.exists(P("cards.json")) else []

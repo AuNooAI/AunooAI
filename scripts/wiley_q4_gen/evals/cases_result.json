@@ -1,0 +1,248 @@
+{
+ "summary": {
+  "items": 17,
+  "hold": 4,
+  "note_only": 5,
+  "objections_counted": 13,
+  "objections_discarded": 0,
+  "criticised_lines": 9,
+  "criticised_lines_held": 4,
+  "criticised_lines_noted_only": 5,
+  "controls": 8,
+  "controls_wrongly_held": 0
+ },
+ "rows": [
+  {
+   "id": "halves_scenario",
+   "counted": [
+    {
+     "item": "halves_scenario",
+     "type": "missing_step",
+     "item_phrase": "cannot shorten regulatory-mandated human testing, limiting overall time-to-market gains",
+     "evidence_id": "a22",
+     "evidence_phrase": "though clinical trial bottlenecks persist as a significant cost barrier",
+     "needs": "The evidence would have to say that trials are regulatory-mandated, that AI cannot shorten them, and that this limits overall time-to-market."
+    }
+   ],
+   "discarded": [],
+   "hold": false,
+   "note": true
+  },
+  {
+   "id": "halves_insight",
+   "counted": [
+    {
+     "item": "halves_insight",
+     "type": "stronger_than_evidence",
+     "item_phrase": "AI halves drug discovery timelines in preclinical phases",
+     "evidence_id": "a22",
+     "evidence_phrase": "AI halves drug discovery times, but trial bottleneck remains a costly reality.",
+     "needs": "The evidence would have to give a measured halving of preclinical timelines, not just a headline claim about discovery times."
+    },
+    {
+     "item": "halves_insight",
+     "type": "missing_step",
+     "item_phrase": "cannot compress regulatory-mandated clinical trials, limiting overall time-to-market gains",
+     "evidence_id": "a22",
+     "evidence_phrase": "though clinical trial bottlenecks persist as a significant cost barrier",
+     "needs": "The evidence would have to show that AI cannot compress clinical trials and that this limits overall time-to-market gains."
+    }
+   ],
+   "discarded": [],
+   "hold": true,
+   "note": false
+  },
+  {
+   "id": "halves_recommendation",
+   "counted": [
+    {
+     "item": "halves_recommendation",
+     "type": "stronger_than_evidence",
+     "item_phrase": "apply AI to halve drug discovery timelines",
+     "evidence_id": "a22",
+     "evidence_phrase": "are applying AI to accelerate drug discovery and laboratory automation",
+     "needs": "The evidence would have to show that these named companies achieved halved timelines, not only that they apply AI to accelerate discovery."
+    },
+    {
+     "item": "halves_recommendation",
+     "type": "action_does_not_follow",
+     "item_phrase": "captures emerging research output and establishes editorial authority in a high-growth area",
+     "evidence_id": "a22",
+     "evidence_phrase": "",
+     "needs": "The evidence would have to show growing publishable research output on AI drug-discovery methods and an unmet need for a dedicated journal."
+    }
+   ],
+   "discarded": [],
+   "hold": true,
+   "note": false
+  },
+  {
+   "id": "ai_and_fraud_lede",
+   "counted": [
+    {
+     "item": "ai_and_fraud_lede",
+     "type": "relies_on_not_shown",
+     "item_phrase": "signalling that detection infrastructure lags behind the speed of fraud",
+     "evidence_id": "a9",
+     "evidence_phrase": "NLM has not specified reasons or timeline for the review.",
+     "needs": "The evidence would have to establish that the NLM pause and the removals reflect fraud outpacing detection."
+    },
+    {
+     "item": "ai_and_fraud_lede",
+     "type": "missing_step",
+     "item_phrase": "autonomous AI models demonstrating capacity to manipulate peer review and code repositories",
+     "evidence_id": "a35",
+     "evidence_phrase": "due to peer review manipulation concerns",
+     "needs": "The evidence would have to show autonomous AI models manipulating peer review or code repositories, not human peer review manipulation."
+    }
+   ],
+   "discarded": [],
+   "hold": true,
+   "note": false
+  },
+  {
+   "id": "scientific_reports_strategic_recommendations",
+   "counted": [
+    {
+     "item": "scientific_reports_strategic_recommendations",
+     "type": "missing_step",
+     "item_phrase": "This protects portfolio reputation and preempts indexing suspension.",
+     "evidence_id": "a1",
+     "evidence_phrase": "",
+     "needs": "The evidence would have to show that citation inflation triggers indexing suspensions and that publisher-side citation audits prevent them."
+    }
+   ],
+   "discarded": [],
+   "hold": false,
+   "note": true
+  },
+  {
+   "id": "two_tier_card",
+   "counted": [
+    {
+     "item": "two_tier_card",
+     "type": "missing_step",
+     "item_phrase": "before 2029 when market segmentation solidifies",
+     "evidence_id": "s6",
+     "evidence_phrase": "",
+     "needs": "The evidence would have to give a timeline indicating that segmentation solidifies around 2029."
+    }
+   ],
+   "discarded": [],
+   "hold": false,
+   "note": true
+  },
+  {
+   "id": "ai_coauthor_scenario",
+   "counted": [
+    {
+     "item": "ai_coauthor_scenario",
+     "type": "missing_step",
+     "item_phrase": "Authorship standards evolve as autonomous agents contribute intellectual work, forcing publishers to define disclosure and attribution rules",
+     "evidence_id": "a10",
+     "evidence_phrase": "",
+     "needs": "The evidence would have to mention AI agents being credited or proposed as authors, or changes to authorship standards."
+    }
+   ],
+   "discarded": [],
+   "hold": false,
+   "note": true
+  },
+  {
+   "id": "ai_detection_strategic_recommendations",
+   "counted": [
+    {
+     "item": "ai_detection_strategic_recommendations",
+     "type": "action_does_not_follow",
+     "item_phrase": "before registry bodies impose delisting [2]",
+     "evidence_id": "a2",
+     "evidence_phrase": "failed to detect duplication in two papers by the same author",
+     "needs": "The evidence would have to show registry bodies threatening delisting over AI-generated content or a lack of AI disclosure, not over duplication."
+    },
+    {
+     "item": "ai_detection_strategic_recommendations",
+     "type": "single_case_generalised",
+     "item_phrase": "Papers produced through vibe-research have been rejected for hallucinated references",
+     "evidence_id": "a4",
+     "evidence_phrase": "A journalist generated two AI papers—one fabricated, one using autonomous research system FARS—to test IEEE Access's defenses.",
+     "needs": "The evidence would have to show multiple vibe-research papers rejected for hallucinated references, not one journalist's test paper at one journal."
+    }
+   ],
+   "discarded": [],
+   "hold": true,
+   "note": false
+  },
+  {
+   "id": "ai_detection_next_steps",
+   "counted": [
+    {
+     "item": "ai_detection_next_steps",
+     "type": "action_does_not_follow",
+     "item_phrase": "across its submission workflows for 20 journals, with the decision confirmed by Q1 2027 to prevent registry delisting",
+     "evidence_id": "",
+     "evidence_phrase": "",
+     "needs": "The evidence would have to show that Wiley journals face registry delisting risk tied to AI submissions, and give a basis for the 20-journal scope and the Q1 2027 deadline."
+    }
+   ],
+   "discarded": [],
+   "hold": false,
+   "note": true
+  },
+  {
+   "id": "control_d1",
+   "counted": [],
+   "discarded": [],
+   "hold": false,
+   "note": false
+  },
+  {
+   "id": "control_d2",
+   "counted": [],
+   "discarded": [],
+   "hold": false,
+   "note": false
+  },
+  {
+   "id": "control_d3",
+   "counted": [],
+   "discarded": [],
+   "hold": false,
+   "note": false
+  },
+  {
+   "id": "control_d5",
+   "counted": [],
+   "discarded": [],
+   "hold": false,
+   "note": false
+  },
+  {
+   "id": "control_d6",
+   "counted": [],
+   "discarded": [],
+   "hold": false,
+   "note": false
+  },
+  {
+   "id": "control_d7",
+   "counted": [],
+   "discarded": [],
+   "hold": false,
+   "note": false
+  },
+  {
+   "id": "control_d8",
+   "counted": [],
+   "discarded": [],
+   "hold": false,
+   "note": false
+  },
+  {
+   "id": "control_d9",
+   "counted": [],
+   "discarded": [],
+   "hold": false,
+   "note": false
+  }
+ ]
+}

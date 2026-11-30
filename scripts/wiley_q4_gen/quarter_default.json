@@ -1,0 +1,85 @@
+{
+ "_about": "What differs between quarters for the topic chapters: the report's label, its date windows, last quarter's report date, and for each topic its name, source files and site collections. topics.py reads <data folder>/quarter.json when there is one, otherwise this file (the Wiley Q4 2026 values). File paths are relative to the site folder unless they start with /.",
+ "period": "Q4 2026",
+ "new_window": [
+  "2026-10-18",
+  "2026-11-09"
+ ],
+ "quarter": [
+  "2026-08-04",
+  "2026-11-09"
+ ],
+ "earlier": [
+  "2025-11-10",
+  "2026-08-03"
+ ],
+ "previous_report_date": "2026-08-03",
+ "topics": {
+  "1": {
+   "name": "Attacks on Expertise & Peer Review",
+   "slug": "attacks_on_expertise",
+   "october": "work/q4_topics/attacks_on_expertise/inputs/input_review.json",
+   "context": "work/q4_topics/attacks_on_expertise/inputs/context.json",
+   "collections": [
+    "Attacks on Expertise & Peer Review"
+   ],
+   "scope": "political, legal or public attacks on scientists, expert bodies, peer review or scientific advice; government interference in journals, agencies or advisory panels; court cases, laws and funding conditions aimed at research or researchers; and how publishers, societies and universities respond"
+  },
+  "2": {
+   "name": "Open Science Transition",
+   "slug": "open_science",
+   "october": "work/open_science_q4_section_20261027/inputs/sources.json",
+   "context": null,
+   "q3_run": "68fd69b3-1b7d-4912-b5ea-b1dcda2ea715",
+   "collections": [
+    "Open Science Transition Uncertainty"
+   ],
+   "scope": "open access mandates and agreements, funder and government open science policy, preprints, open data and open peer review, article charges and who pays them, open or closed AI models and data in research, and publishers' or libraries' moves in response"
+  },
+  "3": {
+   "name": "Patent Cliffs",
+   "slug": "patent_cliffs",
+   "october": "work/q4_topics/patent_cliffs/inputs/input_review.json",
+   "context": "work/q4_topics/patent_cliffs/inputs/context.json",
+   "collections": [
+    "Patent Cliffs"
+   ],
+   "scope": "loss of exclusivity on major drugs, generic and biosimilar entry, patent litigation and extensions, pharma deals, licensing and R&D or pricing decisions made because of expiring patents, and what these mean for research spending and for publishers serving pharma and life sciences"
+  },
+  "4": {
+   "name": "Quantum Advantage",
+   "slug": "quantum",
+   "october": "work/q4_topics/quantum/inputs/input_review.json",
+   "context": "work/q4_topics/quantum/inputs/context.json",
+   "collections": [
+    "Quantum Computing"
+   ],
+   "scope": "quantum computing hardware and error-correction results, claims of quantum advantage and their replication or rebuttal, funding, national programmes, company deals and roadmaps, post-quantum cryptography, and quantum uses in chemistry, materials or drug research"
+  },
+  "5": {
+   "name": "Scientific Publishing",
+   "slug": "scientific_publishing",
+   "october": "work/q4_topics/scientific_publishing/inputs/input_review.json",
+   "context": "work/q4_topics/scientific_publishing/inputs/context.json",
+   "collections": [
+    "Scientific Publishers - General Monitoring",
+    "Publishing & Integrity Organizations Watch List",
+    "Brand Monitoring Wiley",
+    "Brand Monitoring Elsevier",
+    "Brand Monitoring SAGE Publishing"
+   ],
+   "scope": "a publisher's deal, product, licence, acquisition, results or policy; AI tools and AI companies using, licensing or replacing scholarly content; retractions, paper mills, indexing or delisting decisions, peer review and research integrity cases; open access agreements and library contracts; funder or government rules that bear on publishing"
+  },
+  "6": {
+   "name": "U.S. Federal R&D Pullback",
+   "slug": "us_federal_rd",
+   "october": "work/q4_topics/us_federal_rd/inputs/input_review.json",
+   "context": "work/q4_topics/us_federal_rd/inputs/context.json",
+   "collections": [
+    "U.S. Federal R&D Pullback",
+    "University Grants & Science Infrastructure Impact"
+   ],
+   "scope": "US federal research budgets, grant cancellations, freezes and terminations, agency staffing and reorganisation, indirect-cost rules, court rulings on research funding, effects on universities, labs and researchers, and moves by states, philanthropies or other countries to fill the gap"
+  }
+ }
+}

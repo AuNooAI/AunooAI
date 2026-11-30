@@ -2,27 +2,39 @@
 what they contradict. The chapter was written from news reports; a filing, a company's results or a signed law may say
 something different, or show that a "would" has already happened.
 
-    chapter_sources.py <n> [--dry-run]
+    chapter_sources.py <n> [--dry-run] [--full] [--round <name>] [--only <source id>] [--model-repair]
 
 Steps, all on out/t<n>: the items that name a source's subject get that source as extra evidence; two check passes on
-those items only (gate_src{ROUND}_pass1, gate_src{ROUND}_pass2); one correction per held sentence, taken only if the objected words
-are gone and the code checks still pass (prune.py's rule); a confirm pass; what still fails is deleted; the chapter is
-rendered again. The files as they were are kept in out/t<n>/before_sources_round/.
+those items only (gate_src{ROUND}_pass1, gate_src{ROUND}_pass2). What the passes hold is listed for an editor in
+sources_round_for_editor.json, and the chapter is rendered only when every listed sentence has a decision
+(chapter_edit.py). Nothing is rewritten or deleted.
+
+With --model-repair (the route used on 27 Nov 2026): one model correction per held sentence, taken only if the objected
+words are gone and the code checks still pass; a confirm pass; what the confirm pass still objects to goes to the
+editor. The files as they were are kept in out/t<n>/before_sources_round/.
 """
 import collections, json, os, re, shutil, subprocess, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-n, DRY = int(sys.argv[1]), "--dry-run" in sys.argv
-ROUND = sys.argv[sys.argv.index("--round") + 1] if "--round" in sys.argv else ""          # a later round after a source is added
-FULL = "--full" in sys.argv          # every item of the chapter, for a chapter that never had the reasoning check
-if FULL: ROUND = "full"
-ONLY = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""            # that round checks only the items the new source bears on
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import brief as B, gate as G, prune as P  # noqa: E402
-sys.argv = _argv
-OUT = os.path.join(HERE, "out", f"t{n}")
+n = OUT = None                      # set by setup(), which main() calls
+DRY = FULL = REPAIR = False
+ROUND = ONLY = ""
 MODEL = "claude-opus-5-5"
+
+
+def setup(argv):
+    global n, OUT, DRY, ROUND, FULL, ONLY, REPAIR
+    n, DRY = int(argv[1]), "--dry-run" in argv
+    ROUND = argv[argv.index("--round") + 1] if "--round" in argv else ""          # a later round after a source is added
+    FULL = "--full" in argv          # every item of the chapter, for a chapter that never had the reasoning check
+    if FULL: ROUND = "full"
+    ONLY = argv[argv.index("--only") + 1] if "--only" in argv else ""            # that round checks only the items the new source bears on
+    REPAIR = "--model-repair" in argv    # off unless asked: the check lists what it disputes and an editor decides
+    OUT = paths.topic_dir(n)
+
+
 _plain = G.chapter_items
 
 
@@ -63,7 +75,9 @@ def collect(n_):
     return held
 
 
-def main():
+def main(argv=None):
+    setup(sys.argv if argv is None else argv)
+    paths.enter_site()
     items, texts = affected()
     print(json.dumps({"items_given_a_primary_source": [it["id"] for it in items]}))
     if not items:
@@ -84,7 +98,7 @@ def main():
     print(json.dumps({"sentences_held": sum(len(v) for v in held.values())}))
     if not held:
         return
-    if "--no-repair" in sys.argv:        # the check stands as a list for the editor; nothing is rewritten (no model call)
+    if not REPAIR:        # the rule since 30 Nov 2026: the check stands as a list for the editor; nothing is rewritten (no model call)
         import copy
         import steps as S
         todo = [{"where": f"{ident}.{field}", "sentence": sent, "why": "; ".join(sorted({f"{o['type']}: {o['needs']}" for o in obs}))[:400],
@@ -93,11 +107,9 @@ def main():
         ch = json.load(open(os.path.join(OUT, "chapter.json"), encoding="utf8")); cards = json.load(open(os.path.join(OUT, "cards.json"), encoding="utf8"))
         _, _, arts = B.C.load_inputs(n)
         json.dump(B.C.check(ch, arts, pruned=True), open(os.path.join(OUT, "checks.json"), "w", encoding="utf8"), indent=1, ensure_ascii=False)
-        json.dump({"final": {it["id"]: it["sha"] for it in G.chapter_items(n)[0]}, "changed": [], "below_minimum": P.minimums(ch, cards)[1],
-                   "meaning": "two full passes; nothing rewritten; the disputed sentences are in sources_round_for_editor.json"}, open(os.path.join(OUT, "gate_final.json"), "w", encoding="utf8"), indent=1)
+        P.close_gate(n, "two full passes; nothing rewritten; the disputed sentences are in sources_round_for_editor.json")
         print(json.dumps({"corrected": 0, "for_an_editor": len(todo)}))
-        p = subprocess.run([sys.executable, os.path.join(HERE, "render_one.py"), str(n)], capture_output=True, text=True, cwd="/home/orochford/tenants/wileytest.aunoo.ai")
-        print("rendered" if p.returncode == 0 else "RENDER FAILED: " + (p.stdout + p.stderr)[-400:]); return
+        return render()
     keep = os.path.join(OUT, "before_sources_round" + ROUND); os.makedirs(keep, exist_ok=True)
     for f in ("chapter.json", "cards.json", "checks.json", "cards_checks.json", "dropped.json", "render.pptx", "render.html"):
         if os.path.exists(os.path.join(OUT, f)) and not os.path.exists(os.path.join(keep, f)):
@@ -161,13 +173,20 @@ def main():
     res, cres = B.C.check(ch, arts, pruned=True), check_cards(copy.deepcopy(cards), ch)
     json.dump(res, open(P_("checks.json"), "w", encoding="utf8"), indent=1, ensure_ascii=False)
     json.dump(cres, open(P_("cards_checks.json"), "w", encoding="utf8"), indent=1, ensure_ascii=False)
-    json.dump({"final": {it["id"]: it["sha"] for it in with_sources(n)[0]}, "changed": [], "below_minimum": P.minimums(ch, cards)[1],
-               "meaning": "as it stood after the first round, with the corrections of the primary-source round; sentences still disputed are in sources_round_for_editor.json"},
-              open(P_("gate_final.json"), "w", encoding="utf8"), indent=1)
+    P.close_gate(n, "as it stood after the first round, with the corrections of the primary-source round; sentences still disputed are in sources_round_for_editor.json")
     print(json.dumps({"corrected": sum(1 for x in rep["log"] if x["what"] == "corrected"), "for_an_editor": len(todo), "code_checks_failed": res["summary"]["items_failed"], "cards_failed": cres["summary"]["failed"], "cards": len(cards)}))
     for t in todo:
         print("   EDITOR:", t["where"], "|", t["sentence"][:150], "|", t["why"][:160])
-    p = subprocess.run([sys.executable, os.path.join(HERE, "render_one.py"), str(n)], capture_output=True, text=True, cwd="/home/orochford/tenants/wileytest.aunoo.ai")
+    render()
+
+
+def render():
+    """Render the chapter if nothing is open. render_one.py refuses while a listed sentence has no editor's decision."""
+    import textutil
+    still = textutil.open_flags(OUT)
+    if still:
+        print(f"not rendered: {len(still)} sentences wait for an editor. Write {os.path.join(OUT, 'editor_decisions.json')} and run chapter_edit.py {n}."); return
+    p = subprocess.run([sys.executable, os.path.join(HERE, "render_one.py"), str(n)], capture_output=True, text=True, cwd=paths.ROOT, env=paths.child_env())
     print("rendered" if p.returncode == 0 else "RENDER FAILED: " + (p.stdout + p.stderr)[-400:])
 
 

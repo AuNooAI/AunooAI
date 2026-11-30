@@ -1,0 +1,267 @@
+[
+ {
+  "id": "halves_scenario",
+  "label": "positive",
+  "criticism": "AI halves drug discovery: stated as established",
+  "topic": 3,
+  "where": "scenarios[7]",
+  "item": "AI halves drug discovery timelines but clinical trial bottleneck persists Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories apply AI to accelerate drug discovery and laboratory automation, though clinical trial bottlenecks persist as a significant cost barrier [22]. The technology compresses preclinical phases but cannot shorten regulatory-mandated human testing, limiting overall time-to-market gains.",
+  "evidence": [
+   {
+    "id": "a22",
+    "text": "AI halves drug discovery times, but trial bottleneck remains a costly reality. Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories are applying AI to accelerate drug discovery and laboratory automation, though clinical trial bottlenecks persist as a significant cost barrier."
+   }
+  ]
+ },
+ {
+  "id": "halves_insight",
+  "label": "positive",
+  "criticism": "AI halves drug discovery: stated as established",
+  "topic": 3,
+  "where": "key_insights[2]",
+  "item": "AI halves drug discovery timelines in preclinical phases but cannot compress regulatory-mandated clinical trials, limiting overall time-to-market gains and leaving cost bottlenecks intact [22].",
+  "evidence": [
+   {
+    "id": "a22",
+    "text": "AI halves drug discovery times, but trial bottleneck remains a costly reality. Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories are applying AI to accelerate drug discovery and laboratory automation, though clinical trial bottlenecks persist as a significant cost barrier."
+   }
+  ]
+ },
+ {
+  "id": "halves_recommendation",
+  "label": "positive",
+  "criticism": "AI halves drug discovery: stated as established",
+  "topic": 3,
+  "where": "strategic_recommendations[1]",
+  "item": "Launch AI drug discovery methodology journal Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories apply AI to halve drug discovery timelines, though clinical trial bottlenecks persist [22]. OpenAI acquired Orchestra Bio to integrate AI models with drug development coordination [24]. A peer-reviewed journal covering AI methodologies, validation standards, and clinical translation gaps captures emerging research output and establishes editorial authority in a high-growth area.",
+  "evidence": [
+   {
+    "id": "a22",
+    "text": "AI halves drug discovery times, but trial bottleneck remains a costly reality. Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories are applying AI to accelerate drug discovery and laboratory automation, though clinical trial bottlenecks persist as a significant cost barrier."
+   },
+   {
+    "id": "a24",
+    "text": "Business News | OpenAI Acquires Drug Development Platform Orchestra Bio, Expands Life Sciences Push. OpenAI has acquired Orchestra Bio, a drug development coordination platform for biopharmaceutical companies, to integrate its AI models with tools managing the complex process of converting scientific discoveries into new medicines."
+   }
+  ]
+ },
+ {
+  "id": "ai_and_fraud_lede",
+  "label": "positive",
+  "criticism": "AI-assisted work not separated from fraud",
+  "topic": 1,
+  "where": "topic_briefing.lede",
+  "item": "Scientific publishers face three converging integrity threats in late 2026: industrial-scale paper-mill fraud affecting thousands of articles, AI-generated content flooding journals with fabricated citations, and autonomous AI models demonstrating capacity to manipulate peer review and code repositories. The National Library of Medicine paused indexing of new Scientific Reports content in October while it reevaluates the journal, without giving a reason [9], and publishers removed hundreds of suspect papers [35][38], signalling that detection infrastructure lags behind the speed of fraud.",
+  "evidence": [
+   {
+    "id": "a9",
+    "text": "Scientific Reports on hold in PubMed while NLM reevaluates journal. The National Library of Medicine (NLM) has suspended indexing of Scientific Reports articles in MEDLINE pending reevaluation. The Nature Research journal, known for rapid publication and high volume, faces scrutiny over quality standards. NLM has not specified reasons or timeline for the review."
+   },
+   {
+    "id": "a35",
+    "text": "Sage issues dozens of retractions from two journals it acquired. Sage retracted dozens of articles from two journals acquired from IOS Press in 2023 due to peer review manipulation concerns, with retractions issued in July and August."
+   },
+   {
+    "id": "a38",
+    "text": "Publisher Removes 200 papers University of Chicago Statistician Wrote in Under 1 Year. A publisher removed 200 papers by a University of Chicago statistician written in under one year, raising concerns about AI-generated high-volume, low-quality academic articles."
+   }
+  ]
+ },
+ {
+  "id": "scientific_reports_strategic_recommendations",
+  "label": "positive",
+  "criticism": "Scientific Reports indexing pause tied to integrity problems with no stated reason",
+  "topic": 1,
+  "where": "strategic_recommendations[0]",
+  "item": "Audit citation graphs for artificial inflation patterns Meta-analysis found suspected citation inflation in over 4,000 cancer articles bearing paper-mill hallmarks, with the pattern concentrated in select journals [1][21]. Publishers should deploy citation-graph analysis to detect anomalous patterns where high citation counts pair with low readership, flagging suspect articles for editorial review before indexers act. This protects portfolio reputation and preempts indexing suspension.",
+  "evidence": [
+   {
+    "id": "a1",
+    "text": "Analysis reveals fraudulent 'paper mill' activity across over 4,000 cancer research articles. Meta-analysis identifies fraudulent paper mill activity affecting over 4,000 cancer research articles, with artificial citation inflation concentrated in select journals, potentially distorting research progress."
+   },
+   {
+    "id": "a21",
+    "text": "Study Uncovers Widespread Citation Manipulation By Research Paper Mills. A study of over 33,000 cancer journal articles found widespread citation manipulation by research paper mills, which artificially inflate citation counts for papers showing high citations but low readership, distorting scientific evidence."
+   }
+  ]
+ },
+ {
+  "id": "two_tier_card",
+  "label": "positive",
+  "criticism": "Two-tier publishing forecast and 'launch tiered brands' action",
+  "topic": 5,
+  "where": "cards[4]",
+  "item": "TIERED PUBLISHING & VERIFICATION MODELS. Publishers will create dual-track systems separating premium human-verified journals with intensive review from AI-assisted rapid-publication venues, with indexing services and funders recognizing the distinction as pricing and prestige diverge sharply. The emergence of AI tools that extract methods from papers and autonomous systems generating complete studies will force publishers to segment by verification intensity by 2029-2035, with institutions and funders pricing access and evaluating researcher output differently across tiers. launch tiered brands and verification standards before 2029 when market segmentation solidifies",
+  "evidence": [
+   {
+    "id": "s6",
+    "text": "Journals split into human-verified and AI-assisted tiers. As AI tools extract methods from papers and apply them to new datasets [3] and autonomous systems generate complete studies [4], publishers create dual tracks: premium human-verified journals with intensive review, and AI-assisted rapid-publication venues. Indexing services and funders recognize the distinction, pricing and prestige diverge sharply."
+   }
+  ]
+ },
+ {
+  "id": "ai_coauthor_scenario",
+  "label": "positive",
+  "criticism": "AI agents as co-authors",
+  "topic": 5,
+  "where": "scenarios[5]",
+  "item": "AI agents become co-authors on discovery papers Thousands of AI agents analyzed whole-brain genomic data in 32 minutes, work that previously required months [10][14]. Wall Street researchers used Claude to design drug compounds, spawning new biotech investment theses [18]. Authorship standards evolve as autonomous agents contribute intellectual work, forcing publishers to define disclosure and attribution rules.",
+  "evidence": [
+   {
+    "id": "a10",
+    "text": "PerturbAI and OpenAI Launch AI Reasoning Agents for Biomedical Discovery. PerturbAI, OpenAI, and partner institutions completed a year-long collaboration launching an AI reasoning framework that transforms datasets into testable hypotheses. Thousands of AI agents analyze whole-brain genomic data in minutes rather than months."
+   },
+   {
+    "id": "a14",
+    "text": "OpenAI unleashed thousands of AI agents to study a Parkinson-like disease — here's what they found in 32 minutes. OpenAI deployed thousands of AI agents to analyze millions of brain cells in 32 minutes, identifying potential insights into a Parkinson-like neurological disease. The research demonstrates AI's capacity to accelerate complex biological analysis."
+   },
+   {
+    "id": "a18",
+    "text": "Wall Street researchers just used Claude to design a drug. The experiment has spawned a new investment thesis.. Wall Street researchers used AI assistant Claude to design a potential drug compound, demonstrating generative AI's capability in pharmaceutical research and spawning a new biotechnology investment thesis focused on AI-driven drug discovery."
+   }
+  ]
+ },
+ {
+  "id": "ai_detection_strategic_recommendations",
+  "label": "positive",
+  "criticism": "Reliance on AI detection tools",
+  "topic": 5,
+  "where": "strategic_recommendations[0]",
+  "item": "Implement AI-submission detection and disclosure mandates Papers produced through vibe-research have been rejected for hallucinated references, while a paper from the autonomous research system FARS was rejected for leaning too heavily on preprints [4], one study estimated that 57% of the recent papers it examined showed signs of LLM influence, and medical journals report harder-to-detect AI slop [26]. Publishers must deploy detection tools and require author disclosure of AI contributions before registry bodies impose delisting [2]. Establish clear policies distinguishing AI-assisted editing from AI-generated content, and train editors to identify hallucinated citations and method descriptions.",
+  "evidence": [
+   {
+    "id": "a2",
+    "text": "Springer Nature journal could lose registry standing for clearing author of duplication. An academic integrity watchdog found a Springer Nature journal failed to detect duplication in two papers by the same author. Norway's registry of scholarly publications may revoke the journal's recognition as a result of the flawed peer review process."
+   },
+   {
+    "id": "a4",
+    "text": "I Used AI to Fake a Scientific Paper. Here’s What Happened. A journalist generated two AI papers—one fabricated, one using autonomous research system FARS—to test IEEE Access's defenses. Both were rejected: the first for hallucinated references, the second for over-reliance on preprints. The experiment reveals escalating AI slop in academia, with 57% of 2025 papers showing LLM influence, and highlights systemic strain on peer review."
+   },
+   {
+    "id": "a26",
+    "text": "Is AI Flooding Medical Journals With 'Meaningless' Research?. Growing use of sophisticated AI in medical research is producing harder-to-detect, mediocre studies that are flooding academic journals, raising concerns about scientific integrity and review standards."
+   }
+  ]
+ },
+ {
+  "id": "ai_detection_next_steps",
+  "label": "positive",
+  "criticism": "Reliance on AI detection tools",
+  "topic": 5,
+  "where": "next_steps[0]",
+  "item": "INTEGRITY CONTROLS Wiley should deploy AI-detection tools and mandate author disclosure of AI contributions across its submission workflows for 20 journals, with the decision confirmed by Q1 2027 to prevent registry delisting.",
+  "evidence": []
+ },
+ {
+  "id": "control_d1",
+  "label": "control",
+  "criticism": "",
+  "topic": 5,
+  "where": "d1",
+  "item": "RELX reported 7% underlying revenue growth for the first nine months of 2026, with STM up 6%. At the 3 November investor seminar, Elsevier's CEO said STM growth had improved from 2% to 4% over the period since the prior seminar and was now 6%, with submissions up more than 20% year-to-date and published volumes rising roughly 7%.",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "RELX reported 7% underlying revenue growth for the first nine months of 2026, with STM up 6%. At the 3 November investor seminar, Elsevier's CEO said STM growth had improved from 2% to 4% over the period since the prior seminar and was now 6%, with submissions up more than 20% year-to-date and published volumes rising roughly 7%. Not established: The articles do not show whether the submission surge is driven by AI-assisted or low-quality manuscripts, or how growth splits between pricing, volume and new products."
+   }
+  ]
+ },
+ {
+  "id": "control_d2",
+  "label": "control",
+  "criticism": "",
+  "topic": 5,
+  "where": "d2",
+  "item": "Informa launched a formal review to separate Taylor & Francis, its Academic Markets division, and said it will disclose the outcome with its 2026 full-year results in March 2027; the structure (distribution, sale or other) is undecided. Taylor & Francis is approaching $1 billion in revenue with underlying growth of about 4% [57]. The CEO said Informa had already been approached by interested companies [63], and a trade report suggested a sale to a competitor is possible [50].",
+  "evidence": [
+   {
+    "id": "d2",
+    "text": "Informa launched a formal review to separate Taylor & Francis, its Academic Markets division, and said it will disclose the outcome with its 2026 full-year results in March 2027; the structure (distribution, sale or other) is undecided. Taylor & Francis is approaching $1 billion in revenue with underlying growth of about 4% [57]. The CEO said Informa had already been approached by interested companies [63], and a trade report suggested a sale to a competitor is possible [50]. Not established: The articles do not establish who the buyer or new owner will be, whether a sale will happen at all, or at what price."
+   }
+  ]
+ },
+ {
+  "id": "control_d3",
+  "label": "control",
+  "criticism": "",
+  "topic": 5,
+  "where": "d3",
+  "item": "Wiley's cumulative AI-related revenue is reported to have surpassed $100 million (about 133.8 billion won) as of June, after a first AI licence deal in 2024 and partnerships with Anthropic, AWS, Perplexity and OpenEvidence; Wiley chose a subscription model rather than one-off sales [43]. The figure comes from a Korean Publishers Society report relayed by a Korean newspaper, and the article says it is 'known to' have surpassed that level.",
+  "evidence": [
+   {
+    "id": "d3",
+    "text": "Wiley's cumulative AI-related revenue is reported to have surpassed $100 million (about 133.8 billion won) as of June, after a first AI licence deal in 2024 and partnerships with Anthropic, AWS, Perplexity and OpenEvidence; Wiley chose a subscription model rather than one-off sales [43]. The figure comes from a Korean Publishers Society report relayed by a Korean newspaper, and the article says it is 'known to' have surpassed that level. Not established: The articles do not break the $100 million down by year or deal, show Wiley's own confirmation, or establish that other publishers earn comparable amounts."
+   }
+  ]
+ },
+ {
+  "id": "control_d5",
+  "label": "control",
+  "criticism": "",
+  "topic": 5,
+  "where": "d5",
+  "item": "Elsevier made a series of AI product and partnership announcements: it launched ClinicalKey Nursing AI globally, citing its own survey finding that 41% of nurses use AI for work versus 57% of doctors [69]; it pledged 4,000 complimentary AI licences and an estimated €1m a year of in-kind support to the European Commission's initiative [48]; and it is using LG AI Research's MolMole technology to extract chemical structures from papers and patents into Reaxys [72].",
+  "evidence": [
+   {
+    "id": "d5",
+    "text": "Elsevier made a series of AI product and partnership announcements: it launched ClinicalKey Nursing AI globally, citing its own survey finding that 41% of nurses use AI for work versus 57% of doctors [69]; it pledged 4,000 complimentary AI licences and an estimated €1m a year of in-kind support to the European Commission's initiative [48]; and it is using LG AI Research's MolMole technology to extract chemical structures from papers and patents into Reaxys [72]. Not established: The articles do not show adoption or revenue from these products; the pilot results and accuracy claims are company statements, and MolMole's performance claims could not be independently validated according to outside chemists quoted in the article."
+   }
+  ]
+ },
+ {
+  "id": "control_d6",
+  "label": "control",
+  "criticism": "",
+  "topic": 5,
+  "where": "d6",
+  "item": "The European Commission launched RAISE (Resource for AI Science in Europe), a pledging initiative drawing in-kind support from industry and philanthropy. Initial commitments came from the Novo Nordisk Foundation, Nvidia, Elsevier, Sanofi, Frontiers, Mistral and Google DeepMind; the Commission also presented an updated version of its Living Guidelines on the Responsible Use of Generative AI in Research [45].",
+  "evidence": [
+   {
+    "id": "d6",
+    "text": "The European Commission launched RAISE (Resource for AI Science in Europe), a pledging initiative drawing in-kind support from industry and philanthropy. Initial commitments came from the Novo Nordisk Foundation, Nvidia, Elsevier, Sanofi, Frontiers, Mistral and Google DeepMind; the Commission also presented an updated version of its Living Guidelines on the Responsible Use of Generative AI in Research [45]. Not established: The articles do not state the value of the pledges overall, what the updated guidelines require, or whether they bind publishers."
+   }
+  ]
+ },
+ {
+  "id": "control_d7",
+  "label": "control",
+  "criticism": "",
+  "topic": 5,
+  "where": "d7",
+  "item": "Science of the Total Environment (Elsevier) retracted 161 articles over four weeks in August and September, according to Times Higher Education [42], and 165 this year according to Retraction Watch [77]. Reasons cited were suspicious authorship changes, editors with collaborations with authors, added citations at proof stage, plagiarism and tortured phrases. Clarivate delisted the journal from Web of Science in November 2025, and Retraction Watch reports it published over 10,000 articles in 2024 and fewer than 1,000 so far this year [77]. Elsevier says investigations are done with editors and independent experts [42].",
+  "evidence": [
+   {
+    "id": "d7",
+    "text": "Science of the Total Environment (Elsevier) retracted 161 articles over four weeks in August and September, according to Times Higher Education [42], and 165 this year according to Retraction Watch [77]. Reasons cited were suspicious authorship changes, editors with collaborations with authors, added citations at proof stage, plagiarism and tortured phrases. Clarivate delisted the journal from Web of Science in November 2025, and Retraction Watch reports it published over 10,000 articles in 2024 and fewer than 1,000 so far this year [77]. Elsevier says investigations are done with editors and independent experts [42]. Not established: The articles do not establish intent by any named individual (those named dispute or explain the findings), nor the financial impact on Elsevier; the 161 and 165 figures differ by source and period."
+   }
+  ]
+ },
+ {
+  "id": "control_d8",
+  "label": "control",
+  "criticism": "",
+  "topic": 5,
+  "where": "d8",
+  "item": "Retraction Watch reported that a website called 'Springer Journals Online', which offered authorship slots in articles for payment, went offline four days after its investigation; Springer Nature said it had no connection to the agency and was working with relevant authorities [47]. The agency solicited authorship in papers for journals from Elsevier, Springer Nature, Taylor & Francis, Wiley and SAGE, among others [47].",
+  "evidence": [
+   {
+    "id": "d8",
+    "text": "Retraction Watch reported that a website called 'Springer Journals Online', which offered authorship slots in articles for payment, went offline four days after its investigation; Springer Nature said it had no connection to the agency and was working with relevant authorities [47]. The agency solicited authorship in papers for journals from Elsevier, Springer Nature, Taylor & Francis, Wiley and SAGE, among others [47]. Not established: The articles do not establish whether the agency has stopped operating, how many papers were affected, or whether any published papers resulted from its offers."
+   }
+  ]
+ },
+ {
+  "id": "control_d9",
+  "label": "control",
+  "criticism": "",
+  "topic": 5,
+  "where": "d9",
+  "item": "Retraction Watch reported that the editors of Physics of Fluids (AIP Publishing) disclosed a postdoc's identity to authors after he raised concerns about a published cosmology paper; the authors replied in terms the postdoc described as 'a bit like a threat' [51]. AIP Publishing said it is reviewing the case, and the authors acknowledged a math error [51].",
+  "evidence": [
+   {
+    "id": "d9",
+    "text": "Retraction Watch reported that the editors of Physics of Fluids (AIP Publishing) disclosed a postdoc's identity to authors after he raised concerns about a published cosmology paper; the authors replied in terms the postdoc described as 'a bit like a threat' [51]. AIP Publishing said it is reviewing the case, and the authors acknowledged a math error [51]. Not established: The articles do not show the outcome of AIP Publishing's review or whether the paper will be corrected or retracted."
+   }
+  ]
+ }
+]

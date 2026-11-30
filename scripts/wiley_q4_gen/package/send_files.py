@@ -1,34 +1,56 @@
-"""Email the clean-build brief, the editor's flag page and the corrected chapter through Resend.
-The recipient comes from the MAIL_TO environment variable; nothing is sent without it.
+"""Email released files through Resend. Sends only what a release manifest lists, and only if each file still has
+the SHA-256 the manifest recorded.
 
-    MAIL_TO=you@example.com /home/orochford/tenants/wileytest.aunoo.ai/.venv/bin/python /home/orochford/wiley-q4-rewrite/send_files.py
+    MAIL_TO=<address> send_files.py --manifest <client folder>_manifest.json [--subject "..."] [--text note.txt] [--only <name> ...]
+
+The recipient comes from the MAIL_TO environment variable; nothing is sent without it. Files that are not in the
+manifest (an editor's list, a source check record, a log) cannot be attached. --only limits the mail to some of the
+manifest's files.
 """
-import base64, json, os, urllib.request
+import argparse, base64, hashlib, json, os, sys, urllib.request
 
-to = os.environ.get("MAIL_TO")
-if not to:
-    raise SystemExit("set MAIL_TO to the address to send to")
-key = None
-for line in open("/home/orochford/tenants/wileytest.aunoo.ai/.env"):
-    if line.startswith("RESEND_API_KEY="):
-        key = line.split("=", 1)[1].strip().strip("\"'")
-D = "/home/orochford/wiley-q4-rewrite/"
-files = [D + "package_20261127/Wiley_Horizons_Q4_2026_package.pdf",
-         D + "brief_rebuild_20261127b/Q4_executive_brief_FINAL.pdf",
-         D + "brief_rebuild_20261127b/Q4_executive_brief_FINAL.pptx",
-         D + "package_20261127/chapter_sentences_for_the_editor.html",
-         D + "package_20261127/sources_confirmed_20261127.txt"]
-text = """Attached is the Wiley Horizons Q4 package as one PDF of 243 pages: the opening slides, contents, coverage, the final executive brief and the five chapters. The executive brief is also attached on its own as PDF and PowerPoint.
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import paths  # noqa: E402
 
-All five chapters have been through the reasoning check. The fourth attachment shows the chapter sentences the check disputed and what was decided for each: most were reworded to say no more than their evidence, and a few were kept as written with the reason. Claude made those decisions on your instruction; skim the page before the package goes out.
 
-Four of the five sources that could not be downloaded have been read again and their quoted passages match word for word: Wiley's 10-K, Wiley's first-quarter presentation and the funding law. The fifth, Wiley's page on the eleven medical societies, still refuses the server, so please open it once in your browser. The last attachment is the record of that check.
+def attachments(manifest_path, only=None):
+    """[(name, path)] for the manifest's files, after checking each still matches its recorded hash."""
+    m = json.load(open(manifest_path, encoding="utf8"))
+    names = {f["name"]: f for f in m["files"]}
+    unknown = sorted(set(only or []) - set(names))
+    if unknown:
+        raise SystemExit(f"not in the manifest, so not sent: {unknown}")
+    out = []
+    for name, f in names.items():
+        if only and name not in only:
+            continue
+        p = os.path.join(m["client_folder"], name)
+        if not os.path.exists(p) or hashlib.sha256(open(p, "rb").read()).hexdigest() != f["sha256"]:
+            raise SystemExit(f"{name} is missing or has changed since the release; nothing was sent. Run release.py again.")
+        out.append((name, p))
+    return m, out
 
-Nothing has gone to Wiley.
-"""
-body = {"from": "Aunoo <noreply@aunoo.ai>", "to": [to], "subject": "Wiley Horizons Q4: assembled package and final executive brief", "text": text,
-        "attachments": [{"filename": os.path.basename(f), "content": base64.b64encode(open(f, "rb").read()).decode()} for f in files]}
-req = urllib.request.Request("https://api.resend.com/emails", data=json.dumps(body).encode(),
-                             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "aunoo-mailer/1.0"})
-r = urllib.request.urlopen(req)
-print(r.status, r.read().decode())
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--manifest", required=True); ap.add_argument("--subject"); ap.add_argument("--text"); ap.add_argument("--only", nargs="*")
+    a = ap.parse_args(argv)
+    to = os.environ.get("MAIL_TO")
+    if not to:
+        raise SystemExit("set MAIL_TO to the address to send to")
+    m, files = attachments(a.manifest, a.only)
+    key = next((l.split("=", 1)[1].strip().strip("\"'") for l in open(os.path.join(paths.ROOT, ".env")) if l.startswith("RESEND_API_KEY=")), None)
+    if not key:
+        raise SystemExit("no RESEND_API_KEY in the site's .env")
+    text = open(a.text, encoding="utf8").read() if a.text else f"Attached: {len(files)} released files for {m['client']}, {m['period']}."
+    body = {"from": "Aunoo <noreply@aunoo.ai>", "to": [to], "subject": a.subject or f"{m['client']} Horizons {m['period']}: released files", "text": text,
+            "attachments": [{"filename": name, "content": base64.b64encode(open(p, "rb").read()).decode()} for name, p in files]}
+    req = urllib.request.Request("https://api.resend.com/emails", data=json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "aunoo-mailer/1.0"})
+    r = urllib.request.urlopen(req)
+    print(r.status, r.read().decode())
+
+
+if __name__ == "__main__":
+    main()

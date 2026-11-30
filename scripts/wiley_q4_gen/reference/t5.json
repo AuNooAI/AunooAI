@@ -1,0 +1,30 @@
+{
+ "topic": 5,
+ "corpus_sha256": "1c02478bef26bcb4",
+ "sources": 118,
+ "developments": 57,
+ "articles_quoted": 69,
+ "share_of_sources_quoted": 0.58,
+ "scenarios": 12,
+ "chapter_items": 31,
+ "chapter_items_failed": 0,
+ "structure_problems": 0,
+ "share_of_extracted_developments_kept": 0.63,
+ "cards": 6,
+ "cards_failed": 0,
+ "speculative": 4,
+ "speculative_failed": 1,
+ "lookback": {
+  "supports": 5,
+  "challenges": 0,
+  "both": 3,
+  "related": 9,
+  "untested": 3,
+  "not_stated": 0
+ },
+ "lookback_rows_not_stated": 0,
+ "sources_not_read": null,
+ "reasoning_items_held": null,
+ "replay_findings_per_1000_words": null,
+ "cost_usd": 6.57
+}

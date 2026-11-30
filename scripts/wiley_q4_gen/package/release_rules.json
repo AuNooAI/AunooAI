@@ -1,0 +1,7 @@
+{
+ "_about": "What the release step needs that is not in the client or quarter settings. banned_phrases must not appear anywhere in a file that goes to the client. titles are the chapter names as the contents page prints them, where they differ from the topic name. lead_topic is the chapter whose opening slides become the package's cover and introduction.",
+ "package_name": "{client}_Horizons_{period}_package.pdf",
+ "lead_topic": 5,
+ "titles": {"1": "Attacks on Expertise and Peer Review", "6": "US Federal R&D Pullback"},
+ "banned_phrases": ["not for delivery", "could not be downloaded", "Bright Data", "brightdata", "sources_round_for_editor", "reasoning check has run or will run on this draft"]
+}

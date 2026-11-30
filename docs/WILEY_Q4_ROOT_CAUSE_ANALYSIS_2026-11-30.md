@@ -284,12 +284,16 @@ and it was taken on one topic of five.
 - **The generator had no version control until today.** It is 23 scripts and 6,407 lines, untracked, in a
   production folder. [measured 30 Nov] A copy is now committed at `scripts/wiley_q4_gen/`. Its frozen inputs and
   saved model replies, which the brief is rebuilt from, are still only in the production folder.
-- **The release step is half built** (cause 3). Since 30 Nov the package build stops unless the brief and all five
-  chapters are final (`package/ready.py`). The allow-list for a client folder was planned and is still not built.
+- **The release step exists since 30 Nov** (cause 3): `package/release.py` refuses unless the brief and every
+  chapter are final, copies only an allowed list of files into a new client folder, searches them for words that
+  must not reach a client, and writes a manifest that the mail script requires. Run on the files of 28 Nov it
+  rebuilds the same 243 pages, word for word. It has not yet been used for a real send. [measured 30 Nov]
 - **The reasoning check has no test set that can measure it.** Its two passes agreed on 12 of 21 holds on the
   brief and 8 of 14 on a chapter. Nobody has labelled a set of sound and unsound analysis sentences.
-- **The chapter side of the generator is written for Wiley Q4.** It will not run for another quarter or client
-  without work.
+- **The chapter side of the generator has not been run for another quarter or client.** Since 30 Nov its folders,
+  dates and topic list are settings and not code, and the chapter route flags for an editor as the brief does. Two
+  things still tie it to this quarter: the slide layout is filled from a frame file saved on 23 Nov, and the source
+  lists start from the October files. A new quarter needs a paid trial run before anyone relies on it.
 - **The October evidence pipeline** is still installed, with its data out of date (cause 5).
 - **Bright Data page fetch.** The renamed tool is fixed on bugfixing only, untested live, and not on the other
   sites.
@@ -299,12 +303,12 @@ and it was taken on one topic of five.
 | Action | Cause it addresses | State |
 |---|---|---|
 | Writer reads full text; quotes and figures checked by code | 1 | Done in `work/q4_gen/` |
-| Reasoning check flags; an editor decides; no model rewrites analysis in a loop | 2 | Done for the brief. The chapter route (`run_topic.py`) still corrects once and deletes |
+| Reasoning check flags; an editor decides; no model rewrites analysis in a loop | 2 | Done for the brief. For chapters it is the default since 30 Nov, tested with code only; the four chapters already sent were made the old way |
 | Client copy strips internal notes | 3 | Done for the brief |
 | Spend limits per run and per topic, with a ledger | 7 | Done in `work/q4_gen/` |
 | Put the generator in version control, in the canonical repository | all | Done 30 Nov for the code (`scripts/wiley_q4_gen/`). The frozen inputs are **not** backed up there |
 | Point the app's report button at the new generator, or switch it off for Wiley | 1 | **Not done** |
-| A release script: builds the client folder from a list of allowed files and refuses unless the review verdict is "ready" | 3 | **Half done**: the build refuses unless everything is final; no allow-list yet |
+| A release script: builds the client folder from a list of allowed files and refuses unless the review verdict is "ready" | 3 | Done 30 Nov (`package/release.py`), proven against the 28 Nov package; not yet used for a real send |
 | Write the acceptance test for a report before the cycle starts: who reads it, how long it takes, what they must find | 4 | Thresholds agreed 27 Nov (90% coverage, 45 minutes, at most three rewrites of a judgment). Not yet run on a pilot |
 | Retire the October evidence pipeline for the quarterly report | 5 | **Needs Oliver's decision** |
 | One owner per production site at a time, recorded in a file on the site; a second agent reads only | 6 | **Not done** |
@@ -312,8 +316,8 @@ and it was taken on one topic of five.
 | A labelled set of about 40 analysis sentences to measure the reasoning check | open problem | **Not done** |
 | For my own claims: mark read, agent-reported or assumed; read the rendered pages before saying done | 8 | Practice, not enforced |
 
-The code is now under version control. Of what is left, the release script comes first, since cause 3 can repeat
-on the next send. The app's report button comes second. The Q1 2027 cycle should start from the acceptance test, not from a build.
+The code is now under version control and the release script exists. Of what is left, the app's report button
+comes first, since pressing it still reproduces cause 1. The Q1 2027 cycle should start from the acceptance test, not from a build.
 
 ## 9. What I could not establish
 

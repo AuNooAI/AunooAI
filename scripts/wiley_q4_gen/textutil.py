@@ -24,6 +24,26 @@ def sentences(text):
     return out
 
 
+def replace_sentence(text, old, new):
+    """`text` with the one sentence `old` replaced by `new`. Returns None when `old` is not there exactly once as a
+    whole sentence, a run of whole sentences, or the whole text: a few words from inside a sentence, a sentence inside
+    a quotation, or a sentence that occurs twice is not replaced by guesswork."""
+    text, old = str(text), str(old)
+    if not old or text.count(old) != 1:
+        return None
+    i = text.index(old); j = i + len(old)
+    if text.strip() != old.strip():
+        starts, ends, at = set(), set(), 0
+        for s_ in sentences(text):
+            k = text.find(s_, at)
+            if k < 0:
+                return None
+            starts.add(k); ends.add(k + len(s_)); at = k + len(s_)
+        if i not in starts or j not in ends:
+            return None
+    return text[:i] + new + text[j:]
+
+
 def open_flags(out_dir):
     """Sentences the reasoning check listed for an editor (sources_round_for_editor.json) that are still printed in the
     chapter or its cards and have no recorded decision in editor_decisions.json. A chapter with any of these is not final."""

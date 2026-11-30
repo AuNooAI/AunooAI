@@ -11,8 +11,9 @@ files except corpus.json, run run_topic.py 5, then `metrics.py diff 5`.
 """
 import hashlib, json, os, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "out")
+import paths  # noqa: E402
+HERE = paths.HERE
+OUT = paths.DATA
 REF = os.path.join(HERE, "reference")
 # (metric, direction that is worse, how much change is allowed before diff fails)
 LIMITS = {"share_of_extracted_developments_kept": ("down", 0.10), "share_of_sources_quoted": ("down", 0.10),
@@ -54,6 +55,7 @@ def snapshot(n):
 
 
 def main():
+    paths.enter_site()
     cmd = sys.argv[1]
     if cmd == "table":
         rows = [snapshot(n) for n in range(1, 7) if os.path.exists(os.path.join(OUT, f"t{n}", "checks.json"))]

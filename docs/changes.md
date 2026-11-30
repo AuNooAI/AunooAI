@@ -1,3 +1,73 @@
+## 2026-11-30 — Wiley Q4 generator: made repeatable (folders as settings, one gate rule, a release step, tests)
+
+### Goal
+Oliver passed on a second set of instructions from an outside review: turn `scripts/wiley_q4_gen/` from a one-off
+into a pipeline that can be run again. All of it had to cost nothing, and nothing about the package sent on
+28 November may change.
+
+### Folders and settings
+- **`paths.py`** is now the only place a folder is named. `AUNOO_ROOT` (the site), `Q4GEN_DATA` (the outputs) and
+  `Q4GEN_FRAMES` (the slide frames) are settings with defaults, so the code runs from the repository or from the
+  Wiley folder without edits. The fixed `/home/orochford/tenants/wileytest.aunoo.ai` paths are gone from every script.
+- **`quarter_default.json`** holds what `topics.py` had in code: the period label, the date windows, last
+  quarter's report date and each topic's name, source files and collections. A `quarter.json` in the data folder
+  replaces it. Topic names no longer come from a pickle file.
+- **Importing a script does nothing.** The five scripts that ran at import (`render_one.py`, `render_brief.py`,
+  `chapter_edit.py`, `chapter_sources.py`, `chapter_lookback.py`) now have a `main()`. The lines that blanked
+  `sys.argv` around imports are removed; I tested that no module needs them.
+
+### One rule for chapters and the brief
+- **`run_topic.py` only flags by default.** After the two passes, `prune.py <n> --flag` lists what the check holds
+  for an editor and changes no text. The run stops before rendering if anything is open. The 27 November route (a
+  model corrects once, code deletes the rest) needs `--model-repair`. `chapter_sources.py` works the same way.
+- **An editor's rewording must be rechecked.** `chapter_edit.py` marks reworded items as waiting; the chapter is
+  not rendered as final until `gate.py run <n> --confirm` and `chapter_edit.py <n> --close`, or an explicit
+  `--accept-unchecked`, which is recorded.
+- **Replacing a sentence** (`textutil.replace_sentence`) now requires the sentence to be there exactly once as a
+  whole sentence. `prune.py`, `chapter_edit.py` and `brief.py` use it. My first version accepted a fragment of a
+  sentence; a test caught that.
+- **Spend limits.** Topic 5 is no longer exempt from the per-topic limit, and a paid call stops unless
+  `Q4GEN_TOTAL_CAP` is set. The default of $5.90 is gone.
+- **`run_brief.py`** prints a failed step's full output, the traceback included.
+
+### Release step
+`package/release.py` replaces `build_package.sh`, `front.py` and `ready.py`. It takes the brief folder, the data
+folder and a new client folder. It refuses unless every gate passes, finds each chapter's first slide by reading
+the deck, copies only the allowed file names, searches every file for phrases that must not reach a client, and
+writes a manifest with SHA-256 hashes beside the client folder. `package/send_files.py` now mails only files a
+manifest lists, and only if they still match it.
+
+### Verification
+All run today, no model call, ledger unchanged (last entry 27 Nov, $62.34).
+- **The shipped package is reproduced.** From the repository copy against the Wiley data: export check six of six
+  PASS (63 sources, 112 passages); each of the five chapters' code checks and item fingerprints identical to the
+  saved ones; each chapter re-rendered to a scratch folder gives the same web page byte for byte and the same slide
+  text; the brief re-rendered in a scratch copy likewise. The same run from the Wiley folder with default settings
+  gives the same results.
+- **The release script** refuses the shipped files without `--accept-unchecked-edits`, naming 33 reworded items
+  across the five chapters that were never rechecked. With it, it builds 19 files; the package PDF has 243 pages and
+  its text is identical to the PDF sent on 28 November (50,714 words), contents page numbers included.
+- **Tests:** `pytest scripts/wiley_q4_gen` from an empty folder outside the Wiley site, with the bugfixing
+  environment: 36 passed. `test_checks.py` 73 of 73, `test_recover.py` PASSED.
+- **Estimates:** `run_topic.py 6 --estimate` ($7.67) and `run_brief.py --estimate` both run from the repository
+  copy and write nothing.
+
+### Not done
+- **The app's report button** (`app/services/topic_report_service.py`) still runs the 9 November writer. Changing
+  it changes what Wiley's users see, so it waits for Oliver's decision.
+- **The slide frames.** `render_one.py` still fills a frame saved on 23 November. The folder is a setting now, but
+  a new quarter needs new frames or a renderer that builds its own.
+- **No paid run** of the flag-only chapter route, and no run for another quarter. `sources.py` is tested with a
+  stand-in for the web and has never fetched a live page.
+- **Left as they were:** the brief prints at most two source numbers beside a fact (changing it would change the
+  brief that was sent; every passage is checked either way), the model names in the scripts, and the way
+  `chapter_sources.py` swaps functions in other modules while it runs.
+
+### Propagation
+The same 36 files are in `/home/orochford/tenants/wileytest.aunoo.ai/work/q4_gen/` (compared byte for byte). No site
+code changed, no database write, no restart. The old build folder
+`/home/orochford/wiley-q4-rewrite/package_20261127/` is left as it was.
+
 ## 2026-11-30 — Wiley Q4 generator: four gaps an outside code review found, closed
 
 ### Goal

@@ -17,12 +17,10 @@ Writes out/t<n>/corpus.json: [{n, title, uri, source, date, text, part}]. Reads 
 """
 import argparse, json, os, re, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import steps as S  # noqa: E402
 import chapter as C  # noqa: E402
-sys.argv = _argv
 
 import topics as T  # noqa: E402
 
@@ -70,6 +68,7 @@ def spread(pool, k):      # evenly across the window, so the list is not just th
 
 
 def main():
+    paths.enter_site()
     ap = argparse.ArgumentParser()
     ap.add_argument("n", type=int)
     ap.add_argument("--read", type=int, default=240, help="how many sources the chapter reads in full")
@@ -78,7 +77,7 @@ def main():
     a = ap.parse_args()
     cfg = T.cfg(a.n)
     TOPICS = cfg["collections"]
-    out_dir = os.path.join(HERE, "out", f"t{a.n}")
+    out_dir = paths.topic_dir(a.n)
     os.makedirs(out_dir, exist_ok=True)
     if os.path.exists(os.path.join(out_dir, "corpus.json")) and not (a.force or a.dry_run):
         raise SystemExit("corpus.json exists; developments and the chapter cite its numbering. Use --force to rebuild.")

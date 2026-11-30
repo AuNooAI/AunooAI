@@ -17,11 +17,9 @@ are listed under "blocked" so an editor knows what was looked for and not read.
 import asyncio, json, os, re, sys
 from urllib.parse import urlparse
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import brief as B  # noqa: E402
-sys.argv = _argv
 S, C = B.S, B.C
 MAX_DEVS, PAGES_EACH, WEB_CALLS = 14, 2, 45
 PUBLIC = re.compile(r"(^|\.)(gov|gc\.ca|gov\.uk|europa\.eu|int)$")
@@ -91,6 +89,25 @@ ITEMS
 Return ONLY the JSON object."""
 
 
+def blocked_why(pg):
+    """Why a fetched page cannot be used (the fetch failed, it is too short, or the site sent a refusal page), or None."""
+    text = str((pg or {}).get("text") or "")
+    if (pg or {}).get("error") or len(text) < 400 or REFUSED.search(text[:300]):
+        return (pg or {}).get("error") or "the site refused the page"
+    return None
+
+
+def verified(x, page_text, cut):
+    """What code keeps of one model answer about a page: the passages that are on the page word for word (five words
+    or more) and the date, when the words that give the date are on the page too and the date is not after the
+    quarter's cut-off. None when nothing can be kept. `page_text` is the page after C.norm."""
+    quotes = [q for q in x.get("passages") or [] if len(C.norm(q).split()) >= 5 and C.norm(q) in page_text]
+    date = str(x.get("date") or "")
+    if not quotes or not re.fullmatch(r"20\d\d-\d\d-\d\d", date) or not x.get("date_words") or C.norm(x["date_words"]) not in page_text or date > cut:
+        return None
+    return quotes, date
+
+
 async def web(tasks):
     from app.services import brightdata_web as W
     out = {"searches": {}, "pages": {}}
@@ -107,6 +124,7 @@ async def web(tasks):
 
 
 def main():
+    paths.enter_site()
     dry = "--dry-run" in sys.argv
     model = "claude-opus-5-5"
     devs = B.all_devs()
@@ -135,8 +153,8 @@ def main():
         for u in got["searches"].get(t["development"], {}).get("hits", [])[:PAGES_EACH]:
             pg = got["pages"].get(u) or {}
             text = str(pg.get("text") or "")
-            if pg.get("error") or len(text) < 400 or REFUSED.search(text[:300]):
-                blocked.append({"development": t["development"], "url": u, "why": pg.get("error") or "the site refused the page"}); continue
+            if blocked_why(pg):
+                blocked.append({"development": t["development"], "url": u, "why": blocked_why(pg)}); continue
             if not (len(B.org_names(text) & names) >= 2 or any(f in text for f in figs)):
                 continue
             k += 1
@@ -155,13 +173,13 @@ def main():
             if not p or not x.get("states_the_fact"):
                 continue
             text = C.norm(open(B.path(f"found/p{p['k']}.txt"), encoding="utf8").read())
-            quotes = [q for q in x.get("passages") or [] if len(C.norm(q).split()) >= 5 and C.norm(q) in text]
-            date = str(x.get("date") or "")
-            if not quotes or not re.fullmatch(r"20\d\d-\d\d-\d\d", date) or not x.get("date_words") or C.norm(x["date_words"]) not in text or date > cut:
+            ok = verified(x, text, cut)
+            if not ok:
                 continue
+            quotes, date = ok
             org = next((t["organisation"] for t in tasks if t["development"] == p["development"]), "")
             title = str(x.get("title") or "").strip()
-            kept.append({"id": f"f{len(kept) + 1}", "org": org, "label": f"{org}, its own page", "date": date, "in_quarter": date >= B.CFG.get("quarter_start", "2026-08-04"),
+            kept.append({"id": f"f{len(kept) + 1}", "org": org, "label": f"{org}, its own page", "date": date, "in_quarter": date >= C.T.QUARTER[0],
                          "title": title if title and C.norm(title) in text else f"{org} page", "source": urlparse(p["url"]).netloc, "uri": p["url"], "file": f"p{p['k']}.txt",
                          "for": p["development"], "attach": re.escape(devs[p["development"]]["dev"]["what"][:60]), "quotes": quotes, "not_shown": str(x.get("not_shown") or "").strip()})
     B.save("found_sources.json", {"sources": kept, "blocked": blocked, "site_not_accepted": refused_site,

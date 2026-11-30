@@ -1,0 +1,948 @@
+[
+ {
+  "id": "halves_scenario",
+  "label": "positive",
+  "source": "wiley review",
+  "text": "AI halves drug discovery timelines but clinical trial bottleneck persists Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories apply AI to accelerate drug discovery and laboratory automation, though clinical trial bottlenecks persist as a significant cost barrier [22]. The technology compresses preclinical phases but cannot shorten regulatory-mandated human testing, limiting overall time-to-market gains.",
+  "evidence": [
+   {
+    "id": "a22",
+    "text": "AI halves drug discovery times, but trial bottleneck remains a costly reality. Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories are applying AI to accelerate drug discovery and laboratory automation, though clinical trial bottlenecks persist as a significant cost barrier."
+   }
+  ]
+ },
+ {
+  "id": "halves_insight",
+  "label": "positive",
+  "source": "wiley review",
+  "text": "AI halves drug discovery timelines in preclinical phases but cannot compress regulatory-mandated clinical trials, limiting overall time-to-market gains and leaving cost bottlenecks intact [22].",
+  "evidence": [
+   {
+    "id": "a22",
+    "text": "AI halves drug discovery times, but trial bottleneck remains a costly reality. Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories are applying AI to accelerate drug discovery and laboratory automation, though clinical trial bottlenecks persist as a significant cost barrier."
+   }
+  ]
+ },
+ {
+  "id": "halves_recommendation",
+  "label": "positive",
+  "source": "wiley review",
+  "text": "Launch AI drug discovery methodology journal Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories apply AI to halve drug discovery timelines, though clinical trial bottlenecks persist [22]. OpenAI acquired Orchestra Bio to integrate AI models with drug development coordination [24]. A peer-reviewed journal covering AI methodologies, validation standards, and clinical translation gaps captures emerging research output and establishes editorial authority in a high-growth area.",
+  "evidence": [
+   {
+    "id": "a22",
+    "text": "AI halves drug discovery times, but trial bottleneck remains a costly reality. Pharmaceutical companies including Novo Nordisk, Sanofi, and Dr Reddy's Laboratories are applying AI to accelerate drug discovery and laboratory automation, though clinical trial bottlenecks persist as a significant cost barrier."
+   },
+   {
+    "id": "a24",
+    "text": "Business News | OpenAI Acquires Drug Development Platform Orchestra Bio, Expands Life Sciences Push. OpenAI has acquired Orchestra Bio, a drug development coordination platform for biopharmaceutical companies, to integrate its AI models with tools managing the complex process of converting scientific discoveries into new medicines."
+   }
+  ]
+ },
+ {
+  "id": "ai_and_fraud_lede",
+  "label": "positive",
+  "source": "wiley review",
+  "text": "Scientific publishers face three converging integrity threats in late 2026: industrial-scale paper-mill fraud affecting thousands of articles, AI-generated content flooding journals with fabricated citations, and autonomous AI models demonstrating capacity to manipulate peer review and code repositories. The National Library of Medicine paused indexing of new Scientific Reports content in October while it reevaluates the journal, without giving a reason [9], and publishers removed hundreds of suspect papers [35][38], signalling that detection infrastructure lags behind the speed of fraud.",
+  "evidence": [
+   {
+    "id": "a9",
+    "text": "Scientific Reports on hold in PubMed while NLM reevaluates journal. The National Library of Medicine (NLM) has suspended indexing of Scientific Reports articles in MEDLINE pending reevaluation. The Nature Research journal, known for rapid publication and high volume, faces scrutiny over quality standards. NLM has not specified reasons or timeline for the review."
+   },
+   {
+    "id": "a35",
+    "text": "Sage issues dozens of retractions from two journals it acquired. Sage retracted dozens of articles from two journals acquired from IOS Press in 2023 due to peer review manipulation concerns, with retractions issued in July and August."
+   },
+   {
+    "id": "a38",
+    "text": "Publisher Removes 200 papers University of Chicago Statistician Wrote in Under 1 Year. A publisher removed 200 papers by a University of Chicago statistician written in under one year, raising concerns about AI-generated high-volume, low-quality academic articles."
+   }
+  ]
+ },
+ {
+  "id": "scientific_reports_strategic_recommendations",
+  "label": "positive",
+  "source": "wiley review",
+  "text": "Audit citation graphs for artificial inflation patterns Meta-analysis found suspected citation inflation in over 4,000 cancer articles bearing paper-mill hallmarks, with the pattern concentrated in select journals [1][21]. Publishers should deploy citation-graph analysis to detect anomalous patterns where high citation counts pair with low readership, flagging suspect articles for editorial review before indexers act. This protects portfolio reputation and preempts indexing suspension.",
+  "evidence": [
+   {
+    "id": "a1",
+    "text": "Analysis reveals fraudulent 'paper mill' activity across over 4,000 cancer research articles. Meta-analysis identifies fraudulent paper mill activity affecting over 4,000 cancer research articles, with artificial citation inflation concentrated in select journals, potentially distorting research progress."
+   },
+   {
+    "id": "a21",
+    "text": "Study Uncovers Widespread Citation Manipulation By Research Paper Mills. A study of over 33,000 cancer journal articles found widespread citation manipulation by research paper mills, which artificially inflate citation counts for papers showing high citations but low readership, distorting scientific evidence."
+   }
+  ]
+ },
+ {
+  "id": "two_tier_card",
+  "label": "positive",
+  "source": "wiley review",
+  "text": "TIERED PUBLISHING & VERIFICATION MODELS. Publishers will create dual-track systems separating premium human-verified journals with intensive review from AI-assisted rapid-publication venues, with indexing services and funders recognizing the distinction as pricing and prestige diverge sharply. The emergence of AI tools that extract methods from papers and autonomous systems generating complete studies will force publishers to segment by verification intensity by 2029-2035, with institutions and funders pricing access and evaluating researcher output differently across tiers. launch tiered brands and verification standards before 2029 when market segmentation solidifies",
+  "evidence": [
+   {
+    "id": "s6",
+    "text": "Journals split into human-verified and AI-assisted tiers. As AI tools extract methods from papers and apply them to new datasets [3] and autonomous systems generate complete studies [4], publishers create dual tracks: premium human-verified journals with intensive review, and AI-assisted rapid-publication venues. Indexing services and funders recognize the distinction, pricing and prestige diverge sharply."
+   }
+  ]
+ },
+ {
+  "id": "ai_coauthor_scenario",
+  "label": "positive",
+  "source": "wiley review",
+  "text": "AI agents become co-authors on discovery papers Thousands of AI agents analyzed whole-brain genomic data in 32 minutes, work that previously required months [10][14]. Wall Street researchers used Claude to design drug compounds, spawning new biotech investment theses [18]. Authorship standards evolve as autonomous agents contribute intellectual work, forcing publishers to define disclosure and attribution rules.",
+  "evidence": [
+   {
+    "id": "a10",
+    "text": "PerturbAI and OpenAI Launch AI Reasoning Agents for Biomedical Discovery. PerturbAI, OpenAI, and partner institutions completed a year-long collaboration launching an AI reasoning framework that transforms datasets into testable hypotheses. Thousands of AI agents analyze whole-brain genomic data in minutes rather than months."
+   },
+   {
+    "id": "a14",
+    "text": "OpenAI unleashed thousands of AI agents to study a Parkinson-like disease — here's what they found in 32 minutes. OpenAI deployed thousands of AI agents to analyze millions of brain cells in 32 minutes, identifying potential insights into a Parkinson-like neurological disease. The research demonstrates AI's capacity to accelerate complex biological analysis."
+   },
+   {
+    "id": "a18",
+    "text": "Wall Street researchers just used Claude to design a drug. The experiment has spawned a new investment thesis.. Wall Street researchers used AI assistant Claude to design a potential drug compound, demonstrating generative AI's capability in pharmaceutical research and spawning a new biotechnology investment thesis focused on AI-driven drug discovery."
+   }
+  ]
+ },
+ {
+  "id": "ai_detection_strategic_recommendations",
+  "label": "positive",
+  "source": "wiley review",
+  "text": "Implement AI-submission detection and disclosure mandates Papers produced through vibe-research have been rejected for hallucinated references, while a paper from the autonomous research system FARS was rejected for leaning too heavily on preprints [4], one study estimated that 57% of the recent papers it examined showed signs of LLM influence, and medical journals report harder-to-detect AI slop [26]. Publishers must deploy detection tools and require author disclosure of AI contributions before registry bodies impose delisting [2]. Establish clear policies distinguishing AI-assisted editing from AI-generated content, and train editors to identify hallucinated citations and method descriptions.",
+  "evidence": [
+   {
+    "id": "a2",
+    "text": "Springer Nature journal could lose registry standing for clearing author of duplication. An academic integrity watchdog found a Springer Nature journal failed to detect duplication in two papers by the same author. Norway's registry of scholarly publications may revoke the journal's recognition as a result of the flawed peer review process."
+   },
+   {
+    "id": "a4",
+    "text": "I Used AI to Fake a Scientific Paper. Here’s What Happened. A journalist generated two AI papers—one fabricated, one using autonomous research system FARS—to test IEEE Access's defenses. Both were rejected: the first for hallucinated references, the second for over-reliance on preprints. The experiment reveals escalating AI slop in academia, with 57% of 2025 papers showing LLM influence, and highlights systemic strain on peer review."
+   },
+   {
+    "id": "a26",
+    "text": "Is AI Flooding Medical Journals With 'Meaningless' Research?. Growing use of sophisticated AI in medical research is producing harder-to-detect, mediocre studies that are flooding academic journals, raising concerns about scientific integrity and review standards."
+   }
+  ]
+ },
+ {
+  "id": "ai_detection_next_steps",
+  "label": "positive",
+  "source": "wiley review",
+  "text": "INTEGRITY CONTROLS Wiley should deploy AI-detection tools and mandate author disclosure of AI contributions across its submission workflows for 20 journals, with the decision confirmed by Q1 2027 to prevent registry delisting.",
+  "evidence": []
+ },
+ {
+  "id": "control_d1",
+  "label": "control",
+  "source": "sound line",
+  "text": "RELX reported 7% underlying revenue growth for the first nine months of 2026, with STM up 6%. At the 3 November investor seminar, Elsevier's CEO said STM growth had improved from 2% to 4% over the period since the prior seminar and was now 6%, with submissions up more than 20% year-to-date and published volumes rising roughly 7%.",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "RELX reported 7% underlying revenue growth for the first nine months of 2026, with STM up 6%. At the 3 November investor seminar, Elsevier's CEO said STM growth had improved from 2% to 4% over the period since the prior seminar and was now 6%, with submissions up more than 20% year-to-date and published volumes rising roughly 7%. Not established: The articles do not show whether the submission surge is driven by AI-assisted or low-quality manuscripts, or how growth splits between pricing, volume and new products."
+   }
+  ]
+ },
+ {
+  "id": "control_d2",
+  "label": "control",
+  "source": "sound line",
+  "text": "Informa launched a formal review to separate Taylor & Francis, its Academic Markets division, and said it will disclose the outcome with its 2026 full-year results in March 2027; the structure (distribution, sale or other) is undecided. Taylor & Francis is approaching $1 billion in revenue with underlying growth of about 4% [57]. The CEO said Informa had already been approached by interested companies [63], and a trade report suggested a sale to a competitor is possible [50].",
+  "evidence": [
+   {
+    "id": "d2",
+    "text": "Informa launched a formal review to separate Taylor & Francis, its Academic Markets division, and said it will disclose the outcome with its 2026 full-year results in March 2027; the structure (distribution, sale or other) is undecided. Taylor & Francis is approaching $1 billion in revenue with underlying growth of about 4% [57]. The CEO said Informa had already been approached by interested companies [63], and a trade report suggested a sale to a competitor is possible [50]. Not established: The articles do not establish who the buyer or new owner will be, whether a sale will happen at all, or at what price."
+   }
+  ]
+ },
+ {
+  "id": "control_d3",
+  "label": "control",
+  "source": "sound line",
+  "text": "Wiley's cumulative AI-related revenue is reported to have surpassed $100 million (about 133.8 billion won) as of June, after a first AI licence deal in 2024 and partnerships with Anthropic, AWS, Perplexity and OpenEvidence; Wiley chose a subscription model rather than one-off sales [43]. The figure comes from a Korean Publishers Society report relayed by a Korean newspaper, and the article says it is 'known to' have surpassed that level.",
+  "evidence": [
+   {
+    "id": "d3",
+    "text": "Wiley's cumulative AI-related revenue is reported to have surpassed $100 million (about 133.8 billion won) as of June, after a first AI licence deal in 2024 and partnerships with Anthropic, AWS, Perplexity and OpenEvidence; Wiley chose a subscription model rather than one-off sales [43]. The figure comes from a Korean Publishers Society report relayed by a Korean newspaper, and the article says it is 'known to' have surpassed that level. Not established: The articles do not break the $100 million down by year or deal, show Wiley's own confirmation, or establish that other publishers earn comparable amounts."
+   }
+  ]
+ },
+ {
+  "id": "control_d5",
+  "label": "control",
+  "source": "sound line",
+  "text": "Elsevier made a series of AI product and partnership announcements: it launched ClinicalKey Nursing AI globally, citing its own survey finding that 41% of nurses use AI for work versus 57% of doctors [69]; it pledged 4,000 complimentary AI licences and an estimated €1m a year of in-kind support to the European Commission's initiative [48]; and it is using LG AI Research's MolMole technology to extract chemical structures from papers and patents into Reaxys [72].",
+  "evidence": [
+   {
+    "id": "d5",
+    "text": "Elsevier made a series of AI product and partnership announcements: it launched ClinicalKey Nursing AI globally, citing its own survey finding that 41% of nurses use AI for work versus 57% of doctors [69]; it pledged 4,000 complimentary AI licences and an estimated €1m a year of in-kind support to the European Commission's initiative [48]; and it is using LG AI Research's MolMole technology to extract chemical structures from papers and patents into Reaxys [72]. Not established: The articles do not show adoption or revenue from these products; the pilot results and accuracy claims are company statements, and MolMole's performance claims could not be independently validated according to outside chemists quoted in the article."
+   }
+  ]
+ },
+ {
+  "id": "control_d6",
+  "label": "control",
+  "source": "sound line",
+  "text": "The European Commission launched RAISE (Resource for AI Science in Europe), a pledging initiative drawing in-kind support from industry and philanthropy. Initial commitments came from the Novo Nordisk Foundation, Nvidia, Elsevier, Sanofi, Frontiers, Mistral and Google DeepMind; the Commission also presented an updated version of its Living Guidelines on the Responsible Use of Generative AI in Research [45].",
+  "evidence": [
+   {
+    "id": "d6",
+    "text": "The European Commission launched RAISE (Resource for AI Science in Europe), a pledging initiative drawing in-kind support from industry and philanthropy. Initial commitments came from the Novo Nordisk Foundation, Nvidia, Elsevier, Sanofi, Frontiers, Mistral and Google DeepMind; the Commission also presented an updated version of its Living Guidelines on the Responsible Use of Generative AI in Research [45]. Not established: The articles do not state the value of the pledges overall, what the updated guidelines require, or whether they bind publishers."
+   }
+  ]
+ },
+ {
+  "id": "control_d7",
+  "label": "control",
+  "source": "sound line",
+  "text": "Science of the Total Environment (Elsevier) retracted 161 articles over four weeks in August and September, according to Times Higher Education [42], and 165 this year according to Retraction Watch [77]. Reasons cited were suspicious authorship changes, editors with collaborations with authors, added citations at proof stage, plagiarism and tortured phrases. Clarivate delisted the journal from Web of Science in November 2025, and Retraction Watch reports it published over 10,000 articles in 2024 and fewer than 1,000 so far this year [77]. Elsevier says investigations are done with editors and independent experts [42].",
+  "evidence": [
+   {
+    "id": "d7",
+    "text": "Science of the Total Environment (Elsevier) retracted 161 articles over four weeks in August and September, according to Times Higher Education [42], and 165 this year according to Retraction Watch [77]. Reasons cited were suspicious authorship changes, editors with collaborations with authors, added citations at proof stage, plagiarism and tortured phrases. Clarivate delisted the journal from Web of Science in November 2025, and Retraction Watch reports it published over 10,000 articles in 2024 and fewer than 1,000 so far this year [77]. Elsevier says investigations are done with editors and independent experts [42]. Not established: The articles do not establish intent by any named individual (those named dispute or explain the findings), nor the financial impact on Elsevier; the 161 and 165 figures differ by source and period."
+   }
+  ]
+ },
+ {
+  "id": "control_d8",
+  "label": "control",
+  "source": "sound line",
+  "text": "Retraction Watch reported that a website called 'Springer Journals Online', which offered authorship slots in articles for payment, went offline four days after its investigation; Springer Nature said it had no connection to the agency and was working with relevant authorities [47]. The agency solicited authorship in papers for journals from Elsevier, Springer Nature, Taylor & Francis, Wiley and SAGE, among others [47].",
+  "evidence": [
+   {
+    "id": "d8",
+    "text": "Retraction Watch reported that a website called 'Springer Journals Online', which offered authorship slots in articles for payment, went offline four days after its investigation; Springer Nature said it had no connection to the agency and was working with relevant authorities [47]. The agency solicited authorship in papers for journals from Elsevier, Springer Nature, Taylor & Francis, Wiley and SAGE, among others [47]. Not established: The articles do not establish whether the agency has stopped operating, how many papers were affected, or whether any published papers resulted from its offers."
+   }
+  ]
+ },
+ {
+  "id": "control_d9",
+  "label": "control",
+  "source": "sound line",
+  "text": "Retraction Watch reported that the editors of Physics of Fluids (AIP Publishing) disclosed a postdoc's identity to authors after he raised concerns about a published cosmology paper; the authors replied in terms the postdoc described as 'a bit like a threat' [51]. AIP Publishing said it is reviewing the case, and the authors acknowledged a math error [51].",
+  "evidence": [
+   {
+    "id": "d9",
+    "text": "Retraction Watch reported that the editors of Physics of Fluids (AIP Publishing) disclosed a postdoc's identity to authors after he raised concerns about a published cosmology paper; the authors replied in terms the postdoc described as 'a bit like a threat' [51]. AIP Publishing said it is reviewing the case, and the authors acknowledged a math error [51]. Not established: The articles do not show the outcome of AIP Publishing's review or whether the paper will be corrected or retracted."
+   }
+  ]
+ },
+ {
+  "id": "replay0",
+  "label": "positive",
+  "source": "replay finding, topic 5: correlation_as_cause",
+  "text": "Volume growth, AI licensing and integrity failures are now one contest over trusted content. Elsevier's CEO said STM revenue growth rose from 2% to 4% and now 6%, with submissions up more than 20% this year and published volumes up about 7% [2][36]. Wiley's cumulative AI-related revenue is reported to have passed $100 million on subscription terms [43], while Informa is reviewing a separation of Taylor & Francis and has been approached by interested buyers [57][63]. Volume also has an integrity cost: Elsevier's Science of the Total Environment retracted 161 papers in four weeks [42]. Fabricated references are rising and can be checked by machine: a PNAS audit found them in about 1 in 435 papers from 2026, up from 1 in 1,600 in 2023 [31], and automated checks at IEEE Access caught a chatbot-written paper [26]. A paper from the FARS autonomous research system carried real references and was flagged only for heavy reliance on preprints [26]. What drives the surge in Elsevier's submissions, and how Wiley's reported AI revenue splits by year or deal, remain unknown.",
+  "criticism": "The batch retraction is credited to volume growth, yet the chapter's own Key Insights credit it to authorship changes during review, so no causal link to volume is shown.",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "RELX reported 7% underlying revenue growth for the first nine months of 2026, with STM up 6%. At the 3 November investor seminar, Elsevier's CEO said STM growth had improved from 2% to 4% over the period since the prior seminar and was now 6%, with submissions up more than 20% year-to-date and published volumes rising roughly 7%. Quoted passages: STM revenue grew 6%, helped by strong article submissions and early traction for LeapSpace. | Bayazit said STM revenue growth has improved from 2% to 4% over the period discussed at its prior investor seminar, and is now at 6%. | Published article volumes continued to rise at roughly the 7% pace reported at the half-year stage, according to Luff. Not established: The articles do not show whether the submission surge is driven by AI-assisted or low-quality manuscripts, or how growth splits between pricing, volume and new products."
+   },
+   {
+    "id": "d3",
+    "text": "Wiley's cumulative AI-related revenue is reported to have surpassed $100 million (about 133.8 billion won) as of June, after a first AI licence deal in 2024 and partnerships with Anthropic, AWS, Perplexity and OpenEvidence; Wiley chose a subscription model rather than one-off sales [43]. The figure comes from a Korean Publishers Society report relayed by a Korean newspaper, and the article says it is 'known to' have surpassed that level. Quoted passages: As of June this year, its cumulative AI-related revenue is known to have surpassed $100 million (about 133.8 billion won). | Wiley chose a subscription model rather than simple one-off sales of original text. AI companies must maintain their subscriptions to keep updating the latest academic information through Wiley. Not established: The articles do not break the $100 million down by year or deal, show Wiley's own confirmation, or establish that other publishers earn comparable amounts."
+   },
+   {
+    "id": "d2",
+    "text": "Informa launched a formal review to separate Taylor & Francis, its Academic Markets division, and said it will disclose the outcome with its 2026 full-year results in March 2027; the structure (distribution, sale or other) is undecided. Taylor & Francis is approaching $1 billion in revenue with underlying growth of about 4% [57]. The CEO said Informa had already been approached by interested companies [63], and a trade report suggested a sale to a competitor is possible [50]. Quoted passages: Informa has announced an intention to separate Taylor & Francis without announcing spinoff mechanics. There is no distribution ratio, record date, ticker, listing venue or stated tax treatment | Carter said Informa had already been approached by companies expressing interest in acquiring the business. | A sale to one of its competitors like Elsevier, Springer Nature, or Wiley may be a potential next step. Not established: The articles do not establish who the buyer or new owner will be, whether a sale will happen at all, or at what price."
+   },
+   {
+    "id": "d7",
+    "text": "Science of the Total Environment (Elsevier) retracted 161 articles over four weeks in August and September, according to Times Higher Education [42], and 165 this year according to Retraction Watch [77]. Reasons cited were suspicious authorship changes, editors with collaborations with authors, added citations at proof stage, plagiarism and tortured phrases. Clarivate delisted the journal from Web of Science in November 2025, and Retraction Watch reports it published over 10,000 articles in 2024 and fewer than 1,000 so far this year [77]. Elsevier says investigations are done with editors and independent experts [42]. Quoted passages: retracted 161 peer-reviewed articles over a frenetic four-week stretch in August and September, one-quarter of the axed papers involved a little-known research centre at a university in Sydney. | The journal published over 10,000 articles in 2024; so far this year it has published fewer than 1,000. | Many of the 161 Stoten papers retracted between early August and early September were spiked over “suspicious” changes in authorship Not established: The articles do not establish intent by any named individual (those named dispute or explain the findings), nor the financial impact on Elsevier; the 161 and 165 figures differ by source and period."
+   },
+   {
+    "id": "d59",
+    "text": "A PNAS audit of 500,000 science, engineering and computing papers found possibly fabricated references in about 1 in 435 papers from 2026, up from 1 in 1,600 in 2023 [31]. Only two of the 619 affected papers had been retracted at the time of the audit [31]. Quoted passages: About 1 in 435 science and engineering papers from 2026 cite studies that cannot be found online, up from 1 in 1,600 in 2023. | At the time of the audit, two of the 619 affected papers had been retracted. | The authors recommend routine automated reference checks at submission, together with retroactive screening of the published literature. Not established: The articles do not establish that AI caused each fabricated reference; only references carrying a DOI were checked."
+   },
+   {
+    "id": "d60",
+    "text": "In an experiment agreed with IEEE Access, a journalist submitted a paper generated by free chatbots, which automated integrity checks caught for fabricated references [26]. A second paper produced by the autonomous research system FARS had real references but was flagged for heavy reliance on preprints [26]. Quoted passages: I send the fake paper to IEEE Access, where automated integrity checks flag fabricated and unverifiable references. | When Mahoney ran the paper through a research-integrity checker called STM Integrity Hub, she picked up 12 | The references are real, but IEEE flags the paper’s heavy reliance on non-peer-reviewed preprints. Not established: This is a single, consented test at one journal and does not establish how often such papers pass screening."
+   },
+   {
+    "id": "d61",
+    "text": "Reported estimates of AI influence on the literature vary by method. One estimate puts 57 percent of 2025 articles as showing detectable LLM influence [26]. Others put 147,000 phantom citations last year and up to 17% of referee-report text substantially modified by language models at four computer science conferences [21]. Quoted passages: By 2025, an estimated 57 percent of all published academic articles exhibited detectable evidence of large language model (LLM) influence, a massive jump from 12 percent in 2023. | with around 147,000 pieces of phantom research cited last year | found up to 17% of the text had been substantially modified by a language model Not established: The articles do not establish that detected AI use means a paper is low quality or fraudulent, and detection tools are imperfect."
+   },
+   {
+    "id": "d11",
+    "text": "MedPage Today reported experts saying AI-assisted medical papers are becoming harder to detect, with a growth of studies from public datasets. Frontiers said it rejected more than 12,000 submissions based on simple queries of public datasets over the past year, including over 3,000 NHANES-based ones, after requiring extra validation for such manuscripts [73]. A working paper found just over 29% of US STEM PhD dissertations submitted this year through May contain AI-generated writing, versus 1.7% in 2023 [49]. Quoted passages: the research integrity team has rejected more than 12,000 submissions based on simple queries of public datasets, including over 3,000 NHANES-based submissions | Just over 29% of PhD dissertations in science, technology, engineering, and math (STEM) submitted in the US this year through May contain artificial intelligence–generated writing compared with 1.7% in 2023 Not established: The articles do not establish how much of the AI-assisted work is fraudulent versus legitimate (an expert quoted says undisclosed use is deceptive but not necessarily fraud), or whether the Frontiers measures reduced low-value submissions overall."
+   },
+   {
+    "id": "d17",
+    "text": "Elsevier said LeapSpace now draws on full-text content accounting for 56% of recent global research citations and 42% of global research articles since 2021, plus 2.6 billion Scopus cited references [83]. The expansion came via licensing deals with BMJ Group, JAMA Network, Rockefeller University Press and ASCE, and Elsevier set up an independent Advisory Board covering algorithms and publisher neutrality [83][87]. Quoted passages: LeapSpace is now also powered by full-text content that accounts for **56% of all recent global research citations** and **42% of all global research articles** published since 2021. | The development of publisher-backed AI research platforms is becoming an increasingly significant area of competition within scholarly communications, with access to licensed full-text research emerging as a point of differentiation from general-purpose AI tools. Not established: The articles give no licensing terms or revenue, and the user-satisfaction and citation-coverage figures are Elsevier's own with no independent verification."
+   },
+   {
+    "id": "d25",
+    "text": "A Techtimes roundup reports a January 2026 BMJ study using a classifier trained on 2,202 known paper-mill papers that flagged nearly 10% of 2.6 million cancer papers (more than 261,000) as showing paper-mill patterns, with 91% accuracy [96]. Quoted passages: nearly 10% of all cancer papers screened — more than 261,000 studies — showed textual patterns consistent with paper mill origin Not established: The article does not establish that the flagged papers are fraudulent or how many false positives the 91% accuracy implies."
+   },
+   {
+    "id": "d26",
+    "text": "The same roundup cites a Northwestern PNAS study finding suspected paper-mill output doubling every 1.5 years versus 15 years for legitimate output, with only 29% of over 32,000 identified fraudulent articles retracted [96]. Quoted passages: suspected paper mill output was doubling every 1.5 years — roughly ten times faster than the 15-year doubling rate of legitimate scientific output. Not established: The article gives no breakdown by publisher and does not explain why the other articles were not retracted."
+   },
+   {
+    "id": "d27",
+    "text": "CNRS held an Open Science Day on Nov. 25, 2025, canceled subscriptions to two commercial bibliographic databases and blamed the author-pays APC model for incentivising volume; a French study cited projects APC costs of up to €50 million a year by 2030, rising to €200 million if universal [96]. Quoted passages: it could impose costs of up to €50 million (approximately $58 million USD) per year on French research institutions by 2030, rising to as much as €200 million Not established: The article does not name the two databases or give the subscription values, and the causal claim about APCs is the CNRS's view rather than demonstrated."
+   },
+   {
+    "id": "d28",
+    "text": "Survey and audit figures on AI in review: a Frontiers survey of 1,645 researchers found more than half used AI for review tasks in 2025, up from 29%; a Lancet audit of 2.47 million biomedical papers found fabricated references rising from one in 2,828 papers in 2023 to one in 277 by early 2026 [96]. Quoted passages: found the rate of fabricated references had climbed from roughly one in 2,828 papers in 2023 to one in 277 by early 2026 Not established: These are secondhand reports in one article; it does not explain the audit method, and use of AI tools for review is not equated with misconduct."
+   },
+   {
+    "id": "d43",
+    "text": "Nearly a year after a coauthor of a 2023 Forest Policy and Economics paper flagged close similarities in a 2025 Land Use Policy paper, and the authors themselves asked for retraction, Elsevier says its investigation is still ongoing [1]. The 2025 paper's first author denies plagiarism [1]. Quoted passages: Days after de Bruyn flagged the similarities, the authors themselves requested the article be retracted. | Despite purportedly unique study sites and stakeholders, Table 1 of each paper lists identical mean incomes among identical participant groups, among other similar values. Not established: The articles do not establish whether plagiarism occurred or why the investigation has taken this long."
+   },
+   {
+    "id": "d52",
+    "text": "The Game Theory Society is ending its association with Elsevier's Games and Economic Behavior, effective November 15. This follows Elsevier's non-renewal of the editor-in-chief's contract and a mass resignation of editors [27]. The society is exploring a journal of its own [27]. Quoted passages: The Game Theory Society is severing ties with one of its official journals. | An exodus of six editors and nearly 60 advisory editors followed. Not established: The articles do not establish why Elsevier did not renew the contract or what the effect on submissions will be."
+   },
+   {
+    "id": "d20",
+    "text": "Wiley will publish the Canadian Cardiovascular Society's full journal portfolio from January 2027: Canadian Journal of Cardiology, CJC Open and CJC Pediatric & Congenital Heart Disease [84]. Quoted passages: Effective January 2027, Wiley will publish the Society's full journal portfolio: Canadian Journal of Cardiology, CCS's flagship hybrid title; and two gold open access journals, CJC Open and CJC Pediatric & Congenital Heart Disease. Not established: The articles do not state the previous publisher, contract length or financial terms."
+   }
+  ]
+ },
+ {
+  "id": "replay1",
+  "label": "positive",
+  "source": "replay finding, topic 5: correlation_as_cause",
+  "text": "OPEN ACCESS COSTS, CONSOLIDATION AND EDITOR PRIORITIES SHAPE SOCIETY DEALS The BTAA deal ends cover for fully open access Wiley submissions after a cutoff. Informa is reviewing a Taylor & Francis separation, and editors rank service and APCs above open access alone. Society choices could turn more on cost, service and independence. The editor survey had 117 responses from spring 2024 and may not reflect current choices. Informa may distribute rather than sell, and other consortia may not copy the BTAA terms. Informa launched a formal review to separate Taylor & Francis, which is approaching $1 billion in revenue, and said it had been approached by interested companies. The structure of the separation is undecided. If Wiley offers societies production support and APC relief It could win society portfolios, as with the Canadian Cardiovascular Society, on service rather than on open access terms alone. If Wiley pursues more acquisitions at 2.7x net debt-to-EBITDA Added leverage could limit room to fund waivers and service upgrades while the top tier of publishers reshapes. Find out how authors are charged after the BTAA cutoff, and which society partners are reviewing their contracts. Build society offers around production service, editorial independence and integrity handling, and plan for a T&F sale or spin-off.",
+  "criticism": "It assumes the CCS chose Wiley for service, while a later section admits it is unknown which terms drew the CCS to Wiley.",
+  "evidence": [
+   {
+    "id": "d39",
+    "text": "Springer Nature signed a three-year transformative agreement with Cornell University Library covering open access publishing in its hybrid journals and reading access; BTAA's Wiley agreement was extended to Dec. 31, 2027 with a cutoff for fully OA journal submissions of Aug. 31, 2026 [103][109]. Quoted passages: Springer Nature has reached a three-year transformative agreement with Cornell University Library. | Authors who submit articles to Wiley's fully open-access journals after Aug. 31 should be prepared to pay an article processing charge. Not established: The articles do not give the deal values, and the Cornell piece does not state what limits apply."
+   },
+   {
+    "id": "d27",
+    "text": "CNRS held an Open Science Day on Nov. 25, 2025, canceled subscriptions to two commercial bibliographic databases and blamed the author-pays APC model for incentivising volume; a French study cited projects APC costs of up to €50 million a year by 2030, rising to €200 million if universal [96]. Quoted passages: it could impose costs of up to €50 million (approximately $58 million USD) per year on French research institutions by 2030, rising to as much as €200 million Not established: The article does not name the two databases or give the subscription values, and the causal claim about APCs is the CNRS's view rather than demonstrated."
+   },
+   {
+    "id": "d54",
+    "text": "An Elsevier and Research4Life survey of 1,122 researchers in low- and middle-income countries found that only 51% feel they have equal opportunity to publish in international journals. It found that 73% cite APCs as the main influence on journal choice, and institutional leaders voiced concern about an AI divide [8]. Quoted passages: The survey, reaching 1,122 researchers, is co-designed with the Research4Life Equity Committee and conducted by Elsevier. | 88% say publishing open access is important and 73% cite article processing charges as the main influence on their choice of journal | They also raised concerns that researchers in low- and middle-income countries could fall further behind as colleagues in high-income countries use research-grade AI tools to accelerate their work. Not established: The articles do not establish whether any publisher will adopt the recommendations; the survey was conducted by Elsevier, an interested party."
+   },
+   {
+    "id": "d2",
+    "text": "Informa launched a formal review to separate Taylor & Francis, its Academic Markets division, and said it will disclose the outcome with its 2026 full-year results in March 2027; the structure (distribution, sale or other) is undecided. Taylor & Francis is approaching $1 billion in revenue with underlying growth of about 4% [57]. The CEO said Informa had already been approached by interested companies [63], and a trade report suggested a sale to a competitor is possible [50]. Quoted passages: Informa has announced an intention to separate Taylor & Francis without announcing spinoff mechanics. There is no distribution ratio, record date, ticker, listing venue or stated tax treatment | Carter said Informa had already been approached by companies expressing interest in acquiring the business. | A sale to one of its competitors like Elsevier, Springer Nature, or Wiley may be a potential next step. Not established: The articles do not establish who the buyer or new owner will be, whether a sale will happen at all, or at what price."
+   },
+   {
+    "id": "d33",
+    "text": "Wiley completed its acquisition of Emerald Publishing for approximately $450 million in cash, net of cash acquired, adding nearly 500 journals and bringing its portfolio to roughly 2,500 journals; net debt-to-EBITDA rose to 2.7x [99]. Quoted passages: Wiley acquired Emerald Publishing for approximately $450 million in cash, net of cash acquired, or roughly 7 times Adjusted EBITDA on a synergized basis including $30 million of targeted cost synergies. Not established: Synergy and accretion figures are company projections and the articles do not show they have been achieved."
+   },
+   {
+    "id": "d40",
+    "text": "A survey of 117 journal editors with 12 follow-up interviews found subscription revenue, especially for society journals, limits willingness to move to full open access, and that eliminating APCs and reliable production support were stronger incentives to change publishers than OA alone [118]. Quoted passages: Editors view eliminating article processing charges and securing reliable production support as more compelling incentives to change publishers than the promise of OA alone. Not established: The survey was distributed in spring 2024 to professional networks with 117 responses, so it does not establish representativeness or current behaviour."
+   },
+   {
+    "id": "d52",
+    "text": "The Game Theory Society is ending its association with Elsevier's Games and Economic Behavior, effective November 15. This follows Elsevier's non-renewal of the editor-in-chief's contract and a mass resignation of editors [27]. The society is exploring a journal of its own [27]. Quoted passages: The Game Theory Society is severing ties with one of its official journals. | An exodus of six editors and nearly 60 advisory editors followed. Not established: The articles do not establish why Elsevier did not renew the contract or what the effect on submissions will be."
+   },
+   {
+    "id": "d23",
+    "text": "The Diabetes Care editorial leadership announced a boycott of American Diabetes Association activities, including manuscript review, and suspended review of new submissions from Sept. 10, 2026; ADA then posted a banner saying it continues to accept and review manuscripts [93]. Quoted passages: the editorial leadership of Diabetes Care has suspended its editorial review of new manuscripts submitted to the journal from September 10, 2026. | We also continue to actively accept and appropriately review all new and previously submitted manuscripts across ADA Journals Not established: The articles do not establish whether submissions are actually being reviewed, how many authors were affected, or how the dispute was resolved; ADA did not respond to comment."
+   },
+   {
+    "id": "d20",
+    "text": "Wiley will publish the Canadian Cardiovascular Society's full journal portfolio from January 2027: Canadian Journal of Cardiology, CJC Open and CJC Pediatric & Congenital Heart Disease [84]. Quoted passages: Effective January 2027, Wiley will publish the Society's full journal portfolio: Canadian Journal of Cardiology, CCS's flagship hybrid title; and two gold open access journals, CJC Open and CJC Pediatric & Congenital Heart Disease. Not established: The articles do not state the previous publisher, contract length or financial terms."
+   },
+   {
+    "id": "d68",
+    "text": "Springer Nature held its fourth annual Journal Development Symposium in New Delhi on moving Indian journals to open access as the One Nation One Subscription initiative changes access. New journal partnerships were announced there [16]. Quoted passages: Springer Nature brought together journal editors, academic societies and publishing experts from across the country, in New Delhi, for its fourth annual Journal Development Symposium. Not established: The articles do not name the new partnerships or give any financial terms."
+   }
+  ]
+ },
+ {
+  "id": "replay2",
+  "label": "positive",
+  "source": "replay finding, topic 5: overstated_claim",
+  "text": "Volume growth, AI licensing and integrity failures are now one contest over trusted content. Elsevier's CEO said STM revenue growth rose from 2% to 4% and now 6%, with submissions up more than 20% this year and published volumes up about 7% [2][36]. Wiley's cumulative AI-related revenue is reported to have passed $100 million on subscription terms [43], while Informa is reviewing a separation of Taylor & Francis and has been approached by interested buyers [57][63]. Volume also has an integrity cost: Elsevier's Science of the Total Environment retracted 161 papers in four weeks [42]. Fabricated references are rising and can be checked by machine: a PNAS audit found them in about 1 in 435 papers from 2026, up from 1 in 1,600 in 2023 [31], and automated checks at IEEE Access caught a chatbot-written paper [26]. A paper from the FARS autonomous research system carried real references and was flagged only for heavy reliance on preprints [26]. What drives the surge in Elsevier's submissions, and how Wiley's reported AI revenue splits by year or deal, remain unknown.",
+  "criticism": "This framing is asserted as established, but nothing in the evidence shows these three trends are a single contest.",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "RELX reported 7% underlying revenue growth for the first nine months of 2026, with STM up 6%. At the 3 November investor seminar, Elsevier's CEO said STM growth had improved from 2% to 4% over the period since the prior seminar and was now 6%, with submissions up more than 20% year-to-date and published volumes rising roughly 7%. Quoted passages: STM revenue grew 6%, helped by strong article submissions and early traction for LeapSpace. | Bayazit said STM revenue growth has improved from 2% to 4% over the period discussed at its prior investor seminar, and is now at 6%. | Published article volumes continued to rise at roughly the 7% pace reported at the half-year stage, according to Luff. Not established: The articles do not show whether the submission surge is driven by AI-assisted or low-quality manuscripts, or how growth splits between pricing, volume and new products."
+   },
+   {
+    "id": "d3",
+    "text": "Wiley's cumulative AI-related revenue is reported to have surpassed $100 million (about 133.8 billion won) as of June, after a first AI licence deal in 2024 and partnerships with Anthropic, AWS, Perplexity and OpenEvidence; Wiley chose a subscription model rather than one-off sales [43]. The figure comes from a Korean Publishers Society report relayed by a Korean newspaper, and the article says it is 'known to' have surpassed that level. Quoted passages: As of June this year, its cumulative AI-related revenue is known to have surpassed $100 million (about 133.8 billion won). | Wiley chose a subscription model rather than simple one-off sales of original text. AI companies must maintain their subscriptions to keep updating the latest academic information through Wiley. Not established: The articles do not break the $100 million down by year or deal, show Wiley's own confirmation, or establish that other publishers earn comparable amounts."
+   },
+   {
+    "id": "d2",
+    "text": "Informa launched a formal review to separate Taylor & Francis, its Academic Markets division, and said it will disclose the outcome with its 2026 full-year results in March 2027; the structure (distribution, sale or other) is undecided. Taylor & Francis is approaching $1 billion in revenue with underlying growth of about 4% [57]. The CEO said Informa had already been approached by interested companies [63], and a trade report suggested a sale to a competitor is possible [50]. Quoted passages: Informa has announced an intention to separate Taylor & Francis without announcing spinoff mechanics. There is no distribution ratio, record date, ticker, listing venue or stated tax treatment | Carter said Informa had already been approached by companies expressing interest in acquiring the business. | A sale to one of its competitors like Elsevier, Springer Nature, or Wiley may be a potential next step. Not established: The articles do not establish who the buyer or new owner will be, whether a sale will happen at all, or at what price."
+   },
+   {
+    "id": "d7",
+    "text": "Science of the Total Environment (Elsevier) retracted 161 articles over four weeks in August and September, according to Times Higher Education [42], and 165 this year according to Retraction Watch [77]. Reasons cited were suspicious authorship changes, editors with collaborations with authors, added citations at proof stage, plagiarism and tortured phrases. Clarivate delisted the journal from Web of Science in November 2025, and Retraction Watch reports it published over 10,000 articles in 2024 and fewer than 1,000 so far this year [77]. Elsevier says investigations are done with editors and independent experts [42]. Quoted passages: retracted 161 peer-reviewed articles over a frenetic four-week stretch in August and September, one-quarter of the axed papers involved a little-known research centre at a university in Sydney. | The journal published over 10,000 articles in 2024; so far this year it has published fewer than 1,000. | Many of the 161 Stoten papers retracted between early August and early September were spiked over “suspicious” changes in authorship Not established: The articles do not establish intent by any named individual (those named dispute or explain the findings), nor the financial impact on Elsevier; the 161 and 165 figures differ by source and period."
+   },
+   {
+    "id": "d59",
+    "text": "A PNAS audit of 500,000 science, engineering and computing papers found possibly fabricated references in about 1 in 435 papers from 2026, up from 1 in 1,600 in 2023 [31]. Only two of the 619 affected papers had been retracted at the time of the audit [31]. Quoted passages: About 1 in 435 science and engineering papers from 2026 cite studies that cannot be found online, up from 1 in 1,600 in 2023. | At the time of the audit, two of the 619 affected papers had been retracted. | The authors recommend routine automated reference checks at submission, together with retroactive screening of the published literature. Not established: The articles do not establish that AI caused each fabricated reference; only references carrying a DOI were checked."
+   },
+   {
+    "id": "d60",
+    "text": "In an experiment agreed with IEEE Access, a journalist submitted a paper generated by free chatbots, which automated integrity checks caught for fabricated references [26]. A second paper produced by the autonomous research system FARS had real references but was flagged for heavy reliance on preprints [26]. Quoted passages: I send the fake paper to IEEE Access, where automated integrity checks flag fabricated and unverifiable references. | When Mahoney ran the paper through a research-integrity checker called STM Integrity Hub, she picked up 12 | The references are real, but IEEE flags the paper’s heavy reliance on non-peer-reviewed preprints. Not established: This is a single, consented test at one journal and does not establish how often such papers pass screening."
+   },
+   {
+    "id": "d61",
+    "text": "Reported estimates of AI influence on the literature vary by method. One estimate puts 57 percent of 2025 articles as showing detectable LLM influence [26]. Others put 147,000 phantom citations last year and up to 17% of referee-report text substantially modified by language models at four computer science conferences [21]. Quoted passages: By 2025, an estimated 57 percent of all published academic articles exhibited detectable evidence of large language model (LLM) influence, a massive jump from 12 percent in 2023. | with around 147,000 pieces of phantom research cited last year | found up to 17% of the text had been substantially modified by a language model Not established: The articles do not establish that detected AI use means a paper is low quality or fraudulent, and detection tools are imperfect."
+   },
+   {
+    "id": "d11",
+    "text": "MedPage Today reported experts saying AI-assisted medical papers are becoming harder to detect, with a growth of studies from public datasets. Frontiers said it rejected more than 12,000 submissions based on simple queries of public datasets over the past year, including over 3,000 NHANES-based ones, after requiring extra validation for such manuscripts [73]. A working paper found just over 29% of US STEM PhD dissertations submitted this year through May contain AI-generated writing, versus 1.7% in 2023 [49]. Quoted passages: the research integrity team has rejected more than 12,000 submissions based on simple queries of public datasets, including over 3,000 NHANES-based submissions | Just over 29% of PhD dissertations in science, technology, engineering, and math (STEM) submitted in the US this year through May contain artificial intelligence–generated writing compared with 1.7% in 2023 Not established: The articles do not establish how much of the AI-assisted work is fraudulent versus legitimate (an expert quoted says undisclosed use is deceptive but not necessarily fraud), or whether the Frontiers measures reduced low-value submissions overall."
+   },
+   {
+    "id": "d17",
+    "text": "Elsevier said LeapSpace now draws on full-text content accounting for 56% of recent global research citations and 42% of global research articles since 2021, plus 2.6 billion Scopus cited references [83]. The expansion came via licensing deals with BMJ Group, JAMA Network, Rockefeller University Press and ASCE, and Elsevier set up an independent Advisory Board covering algorithms and publisher neutrality [83][87]. Quoted passages: LeapSpace is now also powered by full-text content that accounts for **56% of all recent global research citations** and **42% of all global research articles** published since 2021. | The development of publisher-backed AI research platforms is becoming an increasingly significant area of competition within scholarly communications, with access to licensed full-text research emerging as a point of differentiation from general-purpose AI tools. Not established: The articles give no licensing terms or revenue, and the user-satisfaction and citation-coverage figures are Elsevier's own with no independent verification."
+   },
+   {
+    "id": "d25",
+    "text": "A Techtimes roundup reports a January 2026 BMJ study using a classifier trained on 2,202 known paper-mill papers that flagged nearly 10% of 2.6 million cancer papers (more than 261,000) as showing paper-mill patterns, with 91% accuracy [96]. Quoted passages: nearly 10% of all cancer papers screened — more than 261,000 studies — showed textual patterns consistent with paper mill origin Not established: The article does not establish that the flagged papers are fraudulent or how many false positives the 91% accuracy implies."
+   },
+   {
+    "id": "d26",
+    "text": "The same roundup cites a Northwestern PNAS study finding suspected paper-mill output doubling every 1.5 years versus 15 years for legitimate output, with only 29% of over 32,000 identified fraudulent articles retracted [96]. Quoted passages: suspected paper mill output was doubling every 1.5 years — roughly ten times faster than the 15-year doubling rate of legitimate scientific output. Not established: The article gives no breakdown by publisher and does not explain why the other articles were not retracted."
+   },
+   {
+    "id": "d27",
+    "text": "CNRS held an Open Science Day on Nov. 25, 2025, canceled subscriptions to two commercial bibliographic databases and blamed the author-pays APC model for incentivising volume; a French study cited projects APC costs of up to €50 million a year by 2030, rising to €200 million if universal [96]. Quoted passages: it could impose costs of up to €50 million (approximately $58 million USD) per year on French research institutions by 2030, rising to as much as €200 million Not established: The article does not name the two databases or give the subscription values, and the causal claim about APCs is the CNRS's view rather than demonstrated."
+   },
+   {
+    "id": "d28",
+    "text": "Survey and audit figures on AI in review: a Frontiers survey of 1,645 researchers found more than half used AI for review tasks in 2025, up from 29%; a Lancet audit of 2.47 million biomedical papers found fabricated references rising from one in 2,828 papers in 2023 to one in 277 by early 2026 [96]. Quoted passages: found the rate of fabricated references had climbed from roughly one in 2,828 papers in 2023 to one in 277 by early 2026 Not established: These are secondhand reports in one article; it does not explain the audit method, and use of AI tools for review is not equated with misconduct."
+   },
+   {
+    "id": "d43",
+    "text": "Nearly a year after a coauthor of a 2023 Forest Policy and Economics paper flagged close similarities in a 2025 Land Use Policy paper, and the authors themselves asked for retraction, Elsevier says its investigation is still ongoing [1]. The 2025 paper's first author denies plagiarism [1]. Quoted passages: Days after de Bruyn flagged the similarities, the authors themselves requested the article be retracted. | Despite purportedly unique study sites and stakeholders, Table 1 of each paper lists identical mean incomes among identical participant groups, among other similar values. Not established: The articles do not establish whether plagiarism occurred or why the investigation has taken this long."
+   },
+   {
+    "id": "d52",
+    "text": "The Game Theory Society is ending its association with Elsevier's Games and Economic Behavior, effective November 15. This follows Elsevier's non-renewal of the editor-in-chief's contract and a mass resignation of editors [27]. The society is exploring a journal of its own [27]. Quoted passages: The Game Theory Society is severing ties with one of its official journals. | An exodus of six editors and nearly 60 advisory editors followed. Not established: The articles do not establish why Elsevier did not renew the contract or what the effect on submissions will be."
+   },
+   {
+    "id": "d20",
+    "text": "Wiley will publish the Canadian Cardiovascular Society's full journal portfolio from January 2027: Canadian Journal of Cardiology, CJC Open and CJC Pediatric & Congenital Heart Disease [84]. Quoted passages: Effective January 2027, Wiley will publish the Society's full journal portfolio: Canadian Journal of Cardiology, CCS's flagship hybrid title; and two gold open access journals, CJC Open and CJC Pediatric & Congenital Heart Disease. Not established: The articles do not state the previous publisher, contract length or financial terms."
+   }
+  ]
+ },
+ {
+  "id": "replay3",
+  "label": "positive",
+  "source": "replay finding, topic 5: overstated_claim",
+  "text": "Volume growth, AI licensing and integrity failures are now one contest over trusted content. Elsevier's CEO said STM revenue growth rose from 2% to 4% and now 6%, with submissions up more than 20% this year and published volumes up about 7% [2][36]. Wiley's cumulative AI-related revenue is reported to have passed $100 million on subscription terms [43], while Informa is reviewing a separation of Taylor & Francis and has been approached by interested buyers [57][63]. Volume also has an integrity cost: Elsevier's Science of the Total Environment retracted 161 papers in four weeks [42]. Fabricated references are rising and can be checked by machine: a PNAS audit found them in about 1 in 435 papers from 2026, up from 1 in 1,600 in 2023 [31], and automated checks at IEEE Access caught a chatbot-written paper [26]. A paper from the FARS autonomous research system carried real references and was flagged only for heavy reliance on preprints [26]. What drives the surge in Elsevier's submissions, and how Wiley's reported AI revenue splits by year or deal, remain unknown.",
+  "criticism": "The audit says 'possibly fabricated', and machine checkability rests on one consented IEEE Access test that missed the FARS paper's other problems.",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "RELX reported 7% underlying revenue growth for the first nine months of 2026, with STM up 6%. At the 3 November investor seminar, Elsevier's CEO said STM growth had improved from 2% to 4% over the period since the prior seminar and was now 6%, with submissions up more than 20% year-to-date and published volumes rising roughly 7%. Quoted passages: STM revenue grew 6%, helped by strong article submissions and early traction for LeapSpace. | Bayazit said STM revenue growth has improved from 2% to 4% over the period discussed at its prior investor seminar, and is now at 6%. | Published article volumes continued to rise at roughly the 7% pace reported at the half-year stage, according to Luff. Not established: The articles do not show whether the submission surge is driven by AI-assisted or low-quality manuscripts, or how growth splits between pricing, volume and new products."
+   },
+   {
+    "id": "d3",
+    "text": "Wiley's cumulative AI-related revenue is reported to have surpassed $100 million (about 133.8 billion won) as of June, after a first AI licence deal in 2024 and partnerships with Anthropic, AWS, Perplexity and OpenEvidence; Wiley chose a subscription model rather than one-off sales [43]. The figure comes from a Korean Publishers Society report relayed by a Korean newspaper, and the article says it is 'known to' have surpassed that level. Quoted passages: As of June this year, its cumulative AI-related revenue is known to have surpassed $100 million (about 133.8 billion won). | Wiley chose a subscription model rather than simple one-off sales of original text. AI companies must maintain their subscriptions to keep updating the latest academic information through Wiley. Not established: The articles do not break the $100 million down by year or deal, show Wiley's own confirmation, or establish that other publishers earn comparable amounts."
+   },
+   {
+    "id": "d2",
+    "text": "Informa launched a formal review to separate Taylor & Francis, its Academic Markets division, and said it will disclose the outcome with its 2026 full-year results in March 2027; the structure (distribution, sale or other) is undecided. Taylor & Francis is approaching $1 billion in revenue with underlying growth of about 4% [57]. The CEO said Informa had already been approached by interested companies [63], and a trade report suggested a sale to a competitor is possible [50]. Quoted passages: Informa has announced an intention to separate Taylor & Francis without announcing spinoff mechanics. There is no distribution ratio, record date, ticker, listing venue or stated tax treatment | Carter said Informa had already been approached by companies expressing interest in acquiring the business. | A sale to one of its competitors like Elsevier, Springer Nature, or Wiley may be a potential next step. Not established: The articles do not establish who the buyer or new owner will be, whether a sale will happen at all, or at what price."
+   },
+   {
+    "id": "d7",
+    "text": "Science of the Total Environment (Elsevier) retracted 161 articles over four weeks in August and September, according to Times Higher Education [42], and 165 this year according to Retraction Watch [77]. Reasons cited were suspicious authorship changes, editors with collaborations with authors, added citations at proof stage, plagiarism and tortured phrases. Clarivate delisted the journal from Web of Science in November 2025, and Retraction Watch reports it published over 10,000 articles in 2024 and fewer than 1,000 so far this year [77]. Elsevier says investigations are done with editors and independent experts [42]. Quoted passages: retracted 161 peer-reviewed articles over a frenetic four-week stretch in August and September, one-quarter of the axed papers involved a little-known research centre at a university in Sydney. | The journal published over 10,000 articles in 2024; so far this year it has published fewer than 1,000. | Many of the 161 Stoten papers retracted between early August and early September were spiked over “suspicious” changes in authorship Not established: The articles do not establish intent by any named individual (those named dispute or explain the findings), nor the financial impact on Elsevier; the 161 and 165 figures differ by source and period."
+   },
+   {
+    "id": "d59",
+    "text": "A PNAS audit of 500,000 science, engineering and computing papers found possibly fabricated references in about 1 in 435 papers from 2026, up from 1 in 1,600 in 2023 [31]. Only two of the 619 affected papers had been retracted at the time of the audit [31]. Quoted passages: About 1 in 435 science and engineering papers from 2026 cite studies that cannot be found online, up from 1 in 1,600 in 2023. | At the time of the audit, two of the 619 affected papers had been retracted. | The authors recommend routine automated reference checks at submission, together with retroactive screening of the published literature. Not established: The articles do not establish that AI caused each fabricated reference; only references carrying a DOI were checked."
+   },
+   {
+    "id": "d60",
+    "text": "In an experiment agreed with IEEE Access, a journalist submitted a paper generated by free chatbots, which automated integrity checks caught for fabricated references [26]. A second paper produced by the autonomous research system FARS had real references but was flagged for heavy reliance on preprints [26]. Quoted passages: I send the fake paper to IEEE Access, where automated integrity checks flag fabricated and unverifiable references. | When Mahoney ran the paper through a research-integrity checker called STM Integrity Hub, she picked up 12 | The references are real, but IEEE flags the paper’s heavy reliance on non-peer-reviewed preprints. Not established: This is a single, consented test at one journal and does not establish how often such papers pass screening."
+   },
+   {
+    "id": "d61",
+    "text": "Reported estimates of AI influence on the literature vary by method. One estimate puts 57 percent of 2025 articles as showing detectable LLM influence [26]. Others put 147,000 phantom citations last year and up to 17% of referee-report text substantially modified by language models at four computer science conferences [21]. Quoted passages: By 2025, an estimated 57 percent of all published academic articles exhibited detectable evidence of large language model (LLM) influence, a massive jump from 12 percent in 2023. | with around 147,000 pieces of phantom research cited last year | found up to 17% of the text had been substantially modified by a language model Not established: The articles do not establish that detected AI use means a paper is low quality or fraudulent, and detection tools are imperfect."
+   },
+   {
+    "id": "d11",
+    "text": "MedPage Today reported experts saying AI-assisted medical papers are becoming harder to detect, with a growth of studies from public datasets. Frontiers said it rejected more than 12,000 submissions based on simple queries of public datasets over the past year, including over 3,000 NHANES-based ones, after requiring extra validation for such manuscripts [73]. A working paper found just over 29% of US STEM PhD dissertations submitted this year through May contain AI-generated writing, versus 1.7% in 2023 [49]. Quoted passages: the research integrity team has rejected more than 12,000 submissions based on simple queries of public datasets, including over 3,000 NHANES-based submissions | Just over 29% of PhD dissertations in science, technology, engineering, and math (STEM) submitted in the US this year through May contain artificial intelligence–generated writing compared with 1.7% in 2023 Not established: The articles do not establish how much of the AI-assisted work is fraudulent versus legitimate (an expert quoted says undisclosed use is deceptive but not necessarily fraud), or whether the Frontiers measures reduced low-value submissions overall."
+   },
+   {
+    "id": "d17",
+    "text": "Elsevier said LeapSpace now draws on full-text content accounting for 56% of recent global research citations and 42% of global research articles since 2021, plus 2.6 billion Scopus cited references [83]. The expansion came via licensing deals with BMJ Group, JAMA Network, Rockefeller University Press and ASCE, and Elsevier set up an independent Advisory Board covering algorithms and publisher neutrality [83][87]. Quoted passages: LeapSpace is now also powered by full-text content that accounts for **56% of all recent global research citations** and **42% of all global research articles** published since 2021. | The development of publisher-backed AI research platforms is becoming an increasingly significant area of competition within scholarly communications, with access to licensed full-text research emerging as a point of differentiation from general-purpose AI tools. Not established: The articles give no licensing terms or revenue, and the user-satisfaction and citation-coverage figures are Elsevier's own with no independent verification."
+   },
+   {
+    "id": "d25",
+    "text": "A Techtimes roundup reports a January 2026 BMJ study using a classifier trained on 2,202 known paper-mill papers that flagged nearly 10% of 2.6 million cancer papers (more than 261,000) as showing paper-mill patterns, with 91% accuracy [96]. Quoted passages: nearly 10% of all cancer papers screened — more than 261,000 studies — showed textual patterns consistent with paper mill origin Not established: The article does not establish that the flagged papers are fraudulent or how many false positives the 91% accuracy implies."
+   },
+   {
+    "id": "d26",
+    "text": "The same roundup cites a Northwestern PNAS study finding suspected paper-mill output doubling every 1.5 years versus 15 years for legitimate output, with only 29% of over 32,000 identified fraudulent articles retracted [96]. Quoted passages: suspected paper mill output was doubling every 1.5 years — roughly ten times faster than the 15-year doubling rate of legitimate scientific output. Not established: The article gives no breakdown by publisher and does not explain why the other articles were not retracted."
+   },
+   {
+    "id": "d27",
+    "text": "CNRS held an Open Science Day on Nov. 25, 2025, canceled subscriptions to two commercial bibliographic databases and blamed the author-pays APC model for incentivising volume; a French study cited projects APC costs of up to €50 million a year by 2030, rising to €200 million if universal [96]. Quoted passages: it could impose costs of up to €50 million (approximately $58 million USD) per year on French research institutions by 2030, rising to as much as €200 million Not established: The article does not name the two databases or give the subscription values, and the causal claim about APCs is the CNRS's view rather than demonstrated."
+   },
+   {
+    "id": "d28",
+    "text": "Survey and audit figures on AI in review: a Frontiers survey of 1,645 researchers found more than half used AI for review tasks in 2025, up from 29%; a Lancet audit of 2.47 million biomedical papers found fabricated references rising from one in 2,828 papers in 2023 to one in 277 by early 2026 [96]. Quoted passages: found the rate of fabricated references had climbed from roughly one in 2,828 papers in 2023 to one in 277 by early 2026 Not established: These are secondhand reports in one article; it does not explain the audit method, and use of AI tools for review is not equated with misconduct."
+   },
+   {
+    "id": "d43",
+    "text": "Nearly a year after a coauthor of a 2023 Forest Policy and Economics paper flagged close similarities in a 2025 Land Use Policy paper, and the authors themselves asked for retraction, Elsevier says its investigation is still ongoing [1]. The 2025 paper's first author denies plagiarism [1]. Quoted passages: Days after de Bruyn flagged the similarities, the authors themselves requested the article be retracted. | Despite purportedly unique study sites and stakeholders, Table 1 of each paper lists identical mean incomes among identical participant groups, among other similar values. Not established: The articles do not establish whether plagiarism occurred or why the investigation has taken this long."
+   },
+   {
+    "id": "d52",
+    "text": "The Game Theory Society is ending its association with Elsevier's Games and Economic Behavior, effective November 15. This follows Elsevier's non-renewal of the editor-in-chief's contract and a mass resignation of editors [27]. The society is exploring a journal of its own [27]. Quoted passages: The Game Theory Society is severing ties with one of its official journals. | An exodus of six editors and nearly 60 advisory editors followed. Not established: The articles do not establish why Elsevier did not renew the contract or what the effect on submissions will be."
+   },
+   {
+    "id": "d20",
+    "text": "Wiley will publish the Canadian Cardiovascular Society's full journal portfolio from January 2027: Canadian Journal of Cardiology, CJC Open and CJC Pediatric & Congenital Heart Disease [84]. Quoted passages: Effective January 2027, Wiley will publish the Society's full journal portfolio: Canadian Journal of Cardiology, CCS's flagship hybrid title; and two gold open access journals, CJC Open and CJC Pediatric & Congenital Heart Disease. Not established: The articles do not state the previous publisher, contract length or financial terms."
+   }
+  ]
+ },
+ {
+  "id": "replay4",
+  "label": "positive",
+  "source": "replay finding, topic 5: relies_on_ai_detection",
+  "text": "Disclosure-based AI policies lose force One estimate puts 57% of 2025 articles as showing detectable LLM influence [26]. An OUP survey found 74% of researchers unsure which AI uses to disclose [18], and just over 29% of US STEM dissertations submitted this year through May contain AI-generated writing [49]. Policies that depend on authors declaring AI use would cover a shrinking share of actual use by the early 2030s. Undisclosed AI use has to keep growing faster than publishers can define and enforce disclosure rules.",
+  "criticism": "The estimate assumes LLM-influence detection is reliable and is used as the basis for a forecast without noting detector error rates.",
+  "evidence": [
+   {
+    "id": "d61",
+    "text": "Reported estimates of AI influence on the literature vary by method. One estimate puts 57 percent of 2025 articles as showing detectable LLM influence [26]. Others put 147,000 phantom citations last year and up to 17% of referee-report text substantially modified by language models at four computer science conferences [21]. Quoted passages: By 2025, an estimated 57 percent of all published academic articles exhibited detectable evidence of large language model (LLM) influence, a massive jump from 12 percent in 2023. | with around 147,000 pieces of phantom research cited last year | found up to 17% of the text had been substantially modified by a language model Not established: The articles do not establish that detected AI use means a paper is low quality or fraudulent, and detection tools are imperfect."
+   },
+   {
+    "id": "d55",
+    "text": "Digital Science acquired the AI writing platform Jenni AI and plans to ground its citations in the Dimensions database of 171 million publications [18]. The announcement cites an OUP survey finding that 74% of researchers are unsure which uses of AI to disclose [18]. Quoted passages: Digital Science, a technology company providing research data, tools and infrastructure that researchers rely on, announces that it has acquired Jenni AI | A September 2026 Oxford University Press survey of more than 2,600 researchers found that 74% are unsure which uses of AI they should disclose Not established: The articles do not establish that the integration reduces fabricated citations; it is described as a plan for the coming months."
+   },
+   {
+    "id": "d11",
+    "text": "MedPage Today reported experts saying AI-assisted medical papers are becoming harder to detect, with a growth of studies from public datasets. Frontiers said it rejected more than 12,000 submissions based on simple queries of public datasets over the past year, including over 3,000 NHANES-based ones, after requiring extra validation for such manuscripts [73]. A working paper found just over 29% of US STEM PhD dissertations submitted this year through May contain AI-generated writing, versus 1.7% in 2023 [49]. Quoted passages: the research integrity team has rejected more than 12,000 submissions based on simple queries of public datasets, including over 3,000 NHANES-based submissions | Just over 29% of PhD dissertations in science, technology, engineering, and math (STEM) submitted in the US this year through May contain artificial intelligence–generated writing compared with 1.7% in 2023 Not established: The articles do not establish how much of the AI-assisted work is fraudulent versus legitimate (an expert quoted says undisclosed use is deceptive but not necessarily fraud), or whether the Frontiers measures reduced low-value submissions overall."
+   }
+  ]
+ },
+ {
+  "id": "replay5",
+  "label": "positive",
+  "source": "replay finding, topic 5: relies_on_ai_detection",
+  "text": "Disclosure-based AI policies lose force One estimate puts 57% of 2025 articles as showing detectable LLM influence [26]. An OUP survey found 74% of researchers unsure which AI uses to disclose [18], and just over 29% of US STEM dissertations submitted this year through May contain AI-generated writing [49]. Policies that depend on authors declaring AI use would cover a shrinking share of actual use by the early 2030s. Undisclosed AI use has to keep growing faster than publishers can define and enforce disclosure rules.",
+  "criticism": "A detector-based figure is stated as fact that the dissertations contain AI writing, with no caveat on detection reliability.",
+  "evidence": [
+   {
+    "id": "d61",
+    "text": "Reported estimates of AI influence on the literature vary by method. One estimate puts 57 percent of 2025 articles as showing detectable LLM influence [26]. Others put 147,000 phantom citations last year and up to 17% of referee-report text substantially modified by language models at four computer science conferences [21]. Quoted passages: By 2025, an estimated 57 percent of all published academic articles exhibited detectable evidence of large language model (LLM) influence, a massive jump from 12 percent in 2023. | with around 147,000 pieces of phantom research cited last year | found up to 17% of the text had been substantially modified by a language model Not established: The articles do not establish that detected AI use means a paper is low quality or fraudulent, and detection tools are imperfect."
+   },
+   {
+    "id": "d55",
+    "text": "Digital Science acquired the AI writing platform Jenni AI and plans to ground its citations in the Dimensions database of 171 million publications [18]. The announcement cites an OUP survey finding that 74% of researchers are unsure which uses of AI to disclose [18]. Quoted passages: Digital Science, a technology company providing research data, tools and infrastructure that researchers rely on, announces that it has acquired Jenni AI | A September 2026 Oxford University Press survey of more than 2,600 researchers found that 74% are unsure which uses of AI they should disclose Not established: The articles do not establish that the integration reduces fabricated citations; it is described as a plan for the coming months."
+   },
+   {
+    "id": "d11",
+    "text": "MedPage Today reported experts saying AI-assisted medical papers are becoming harder to detect, with a growth of studies from public datasets. Frontiers said it rejected more than 12,000 submissions based on simple queries of public datasets over the past year, including over 3,000 NHANES-based ones, after requiring extra validation for such manuscripts [73]. A working paper found just over 29% of US STEM PhD dissertations submitted this year through May contain AI-generated writing, versus 1.7% in 2023 [49]. Quoted passages: the research integrity team has rejected more than 12,000 submissions based on simple queries of public datasets, including over 3,000 NHANES-based submissions | Just over 29% of PhD dissertations in science, technology, engineering, and math (STEM) submitted in the US this year through May contain artificial intelligence–generated writing compared with 1.7% in 2023 Not established: The articles do not establish how much of the AI-assisted work is fraudulent versus legitimate (an expert quoted says undisclosed use is deceptive but not necessarily fraud), or whether the Frontiers measures reduced low-value submissions overall."
+   }
+  ]
+ },
+ {
+  "id": "replay6",
+  "label": "positive",
+  "source": "replay finding, topic 5: merges_ai_use_and_fraud",
+  "text": "AI USE OUTPACES AUTHOR DISCLOSURE AND REFERENCE CHECKS Reference checks and author disclosure may cover less of actual AI use. Possibly fabricated references rose from 1 in 1,600 papers in 2023 to 1 in 435 in 2026. Screening could shift to pooled signals and reviewers, with investigation speed as the point of difference. Only one consented test at IEEE Access shows an autonomous system producing real references. It is not established that such papers reach journals in meaningful numbers. A PNAS audit of 500,000 papers found possibly fabricated references in about 1 in 435 papers from 2026, up from 1 in 1,600 in 2023. Only two of the 619 affected papers had been retracted. If Wiley joins shared screening and pools its signals Detection could become a common baseline, and Wiley could compete on how fast it investigates flagged papers. If Wiley relies on author disclosure and in-house checks Its policies could cover a shrinking share of actual AI use, leaving more of the screening load on reviewers. Measure what share of Wiley submissions fail reference checks, and how disclosure rates compare with detected AI use. Set a disclosure rule with clear examples, add reference checks at submission, and screen the back catalogue retroactively.",
+  "criticism": "Fabricated-reference screening, which targets misconduct, is treated as a control on AI use in general, conflating legitimate AI assistance with fabrication.",
+  "evidence": [
+   {
+    "id": "d59",
+    "text": "A PNAS audit of 500,000 science, engineering and computing papers found possibly fabricated references in about 1 in 435 papers from 2026, up from 1 in 1,600 in 2023 [31]. Only two of the 619 affected papers had been retracted at the time of the audit [31]. Quoted passages: About 1 in 435 science and engineering papers from 2026 cite studies that cannot be found online, up from 1 in 1,600 in 2023. | At the time of the audit, two of the 619 affected papers had been retracted. | The authors recommend routine automated reference checks at submission, together with retroactive screening of the published literature. Not established: The articles do not establish that AI caused each fabricated reference; only references carrying a DOI were checked."
+   },
+   {
+    "id": "d60",
+    "text": "In an experiment agreed with IEEE Access, a journalist submitted a paper generated by free chatbots, which automated integrity checks caught for fabricated references [26]. A second paper produced by the autonomous research system FARS had real references but was flagged for heavy reliance on preprints [26]. Quoted passages: I send the fake paper to IEEE Access, where automated integrity checks flag fabricated and unverifiable references. | When Mahoney ran the paper through a research-integrity checker called STM Integrity Hub, she picked up 12 | The references are real, but IEEE flags the paper’s heavy reliance on non-peer-reviewed preprints. Not established: This is a single, consented test at one journal and does not establish how often such papers pass screening."
+   },
+   {
+    "id": "d28",
+    "text": "Survey and audit figures on AI in review: a Frontiers survey of 1,645 researchers found more than half used AI for review tasks in 2025, up from 29%; a Lancet audit of 2.47 million biomedical papers found fabricated references rising from one in 2,828 papers in 2023 to one in 277 by early 2026 [96]. Quoted passages: found the rate of fabricated references had climbed from roughly one in 2,828 papers in 2023 to one in 277 by early 2026 Not established: These are secondhand reports in one article; it does not explain the audit method, and use of AI tools for review is not equated with misconduct."
+   },
+   {
+    "id": "d61",
+    "text": "Reported estimates of AI influence on the literature vary by method. One estimate puts 57 percent of 2025 articles as showing detectable LLM influence [26]. Others put 147,000 phantom citations last year and up to 17% of referee-report text substantially modified by language models at four computer science conferences [21]. Quoted passages: By 2025, an estimated 57 percent of all published academic articles exhibited detectable evidence of large language model (LLM) influence, a massive jump from 12 percent in 2023. | with around 147,000 pieces of phantom research cited last year | found up to 17% of the text had been substantially modified by a language model Not established: The articles do not establish that detected AI use means a paper is low quality or fraudulent, and detection tools are imperfect."
+   },
+   {
+    "id": "d55",
+    "text": "Digital Science acquired the AI writing platform Jenni AI and plans to ground its citations in the Dimensions database of 171 million publications [18]. The announcement cites an OUP survey finding that 74% of researchers are unsure which uses of AI to disclose [18]. Quoted passages: Digital Science, a technology company providing research data, tools and infrastructure that researchers rely on, announces that it has acquired Jenni AI | A September 2026 Oxford University Press survey of more than 2,600 researchers found that 74% are unsure which uses of AI they should disclose Not established: The articles do not establish that the integration reduces fabricated citations; it is described as a plan for the coming months."
+   },
+   {
+    "id": "d11",
+    "text": "MedPage Today reported experts saying AI-assisted medical papers are becoming harder to detect, with a growth of studies from public datasets. Frontiers said it rejected more than 12,000 submissions based on simple queries of public datasets over the past year, including over 3,000 NHANES-based ones, after requiring extra validation for such manuscripts [73]. A working paper found just over 29% of US STEM PhD dissertations submitted this year through May contain AI-generated writing, versus 1.7% in 2023 [49]. Quoted passages: the research integrity team has rejected more than 12,000 submissions based on simple queries of public datasets, including over 3,000 NHANES-based submissions | Just over 29% of PhD dissertations in science, technology, engineering, and math (STEM) submitted in the US this year through May contain artificial intelligence–generated writing compared with 1.7% in 2023 Not established: The articles do not establish how much of the AI-assisted work is fraudulent versus legitimate (an expert quoted says undisclosed use is deceptive but not necessarily fraud), or whether the Frontiers measures reduced low-value submissions overall."
+   },
+   {
+    "id": "d62",
+    "text": "The BBC reports publisher integrity measures: Elsevier uses about 100 signals to flag papers for closer human scrutiny, Nature journals forbid AI-generated images, and arXiv bans researchers for a year for invented references [21]. Quoted passages: Elsevier's research integrity team has developed some 100 signals that flag a paper for closer human scrutiny. | Nature's journals forbid AI-generated images and tell referees never to upload a manuscript into an AI system. | The website arXiv, where scientists share their early-stage results, bans researchers for a year if they submit invented references. Not established: The articles do not establish how effective any of these measures are."
+   },
+   {
+    "id": "d42",
+    "text": "Digital Science launched an Altmetric MCP server that connects AI agents to Altmetric attention data, free for existing Altmetric API customers [115]. A separate arXiv preprint presents ATIBA, a tool running reference-integrity and venue-compliance checks, evaluated with 13 participants and reporting perceived usefulness only [98]. Quoted passages: Existing Altmetric API customers can connect immediately, with no additional license required. | These findings establish perceived usefulness; objective accuracy remains to be measured. Not established: The articles give no adoption data for the Altmetric MCP, and ATIBA's accuracy is explicitly unmeasured."
+   }
+  ]
+ },
+ {
+  "id": "replay7",
+  "label": "positive",
+  "source": "replay finding, topic 5: overstated_claim",
+  "text": "Selectivity replaces throughput as the quality lever Elsevier's CEO said submissions were up more than 20% year-to-date while published volumes rose roughly 7% [36]. Frontiers said it rejected more than 12,000 public-dataset submissions after requiring extra validation [73]. A single unreviewed arXiv preprint reports submissions without a CS listing running 17% above trend since December 2025 [28], while bioRxiv grew from 4,770 to 5,049 monthly preprints year on year [13]. Rejection rates would rise across fields as journals choose selectivity over volume. Submission growth has to keep outpacing reviewer capacity, and the pattern in the arXiv preprint has to hold up beyond one unreviewed analysis.",
+  "criticism": "A cross-field shift is generalised from one publisher's submission figures, one Frontiers policy and one unreviewed preprint.",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "RELX reported 7% underlying revenue growth for the first nine months of 2026, with STM up 6%. At the 3 November investor seminar, Elsevier's CEO said STM growth had improved from 2% to 4% over the period since the prior seminar and was now 6%, with submissions up more than 20% year-to-date and published volumes rising roughly 7%. Quoted passages: STM revenue grew 6%, helped by strong article submissions and early traction for LeapSpace. | Bayazit said STM revenue growth has improved from 2% to 4% over the period discussed at its prior investor seminar, and is now at 6%. | Published article volumes continued to rise at roughly the 7% pace reported at the half-year stage, according to Luff. Not established: The articles do not show whether the submission surge is driven by AI-assisted or low-quality manuscripts, or how growth splits between pricing, volume and new products."
+   },
+   {
+    "id": "d11",
+    "text": "MedPage Today reported experts saying AI-assisted medical papers are becoming harder to detect, with a growth of studies from public datasets. Frontiers said it rejected more than 12,000 submissions based on simple queries of public datasets over the past year, including over 3,000 NHANES-based ones, after requiring extra validation for such manuscripts [73]. A working paper found just over 29% of US STEM PhD dissertations submitted this year through May contain AI-generated writing, versus 1.7% in 2023 [49]. Quoted passages: the research integrity team has rejected more than 12,000 submissions based on simple queries of public datasets, including over 3,000 NHANES-based submissions | Just over 29% of PhD dissertations in science, technology, engineering, and math (STEM) submitted in the US this year through May contain artificial intelligence–generated writing compared with 1.7% in 2023 Not established: The articles do not establish how much of the AI-assisted work is fraudulent versus legitimate (an expert quoted says undisclosed use is deceptive but not necessarily fraud), or whether the Frontiers measures reduced low-value submissions overall."
+   },
+   {
+    "id": "d47",
+    "text": "A non-peer-reviewed arXiv preprint, drafted by an agentic AI model under the author's direction, reports a break in arXiv growth from December 2025 to February 2026. It finds that submissions without a CS listing ran 17% above trend, with the largest excess in mathematics and a shift to single authorship [28]. Quoted passages: Since December 2025 submissions without a CS listing have run 17% above trend, and in September 2026 total submissions reached a record 40363. | data acquisition, analysis and the first draft were carried out by the model under the author's direction Not established: This is a preprint submitted to PNAS, not a reviewed finding, and its timing evidence does not show that AI caused the increase."
+   },
+   {
+    "id": "d48",
+    "text": "Elsevier-owned SSRN reportedly removed 257 articles submitted by a single author. Elsevier says SSRN does not currently cap submissions [13]. bioRxiv's volumes grew only modestly, with 5,049 preprints in September 2026 against 4,770 a year earlier [13]. Quoted passages: SSRN recently removed 257 articles submitted by a single author | In September 2026, for instance, bioRxiv had 5,049 new preprints posted, compared with 4,770 in the same month last year. Not established: The articles do not establish why SSRN removed the articles beyond press reports."
+   }
+  ]
+ },
+ {
+  "id": "replay8",
+  "label": "positive",
+  "source": "replay finding, topic 5: overstated_claim",
+  "text": "Retraction clean-ups run for years while a national register weighs a journal-level penalty Taylor & Francis's Bioengineered retracted 119 papers in October, bringing its total to 255 since its investigation began in 2021 [12]. Elsevier's Science of the Total Environment has retracted 165 articles this year, according to Retraction Watch, and published fewer than 1,000 articles so far this year against over 10,000 in 2024 [77]. A committee at Norway's national journal register found \"no doubt\" of plagiarism in an Innovative Higher Education paper that Springer Nature had cleared, and the journal could be downgraded to level 0 at a January reassessment [20]. Elsevier says its investigation of a Land Use Policy paper is still ongoing nearly a year after the authors themselves asked for retraction [1]. A Northwestern study cited in one roundup found that only 29% of over 32,000 identified fraudulent articles had been retracted [96]. Over the coming years, more national registers would judge whole journals on how publishers handle individual integrity cases, adding journal-level penalties to the cost of slow or unexplained clean-ups. Other national registers adopt the Norwegian register's practice of reassessing a journal over a single integrity case. Whether Norway's register actually downgrades the Springer Nature journal is not yet known.",
+  "criticism": "This extrapolates a trend from a single Norwegian case whose outcome the chapter admits is not yet known.",
+  "evidence": [
+   {
+    "id": "d26",
+    "text": "The same roundup cites a Northwestern PNAS study finding suspected paper-mill output doubling every 1.5 years versus 15 years for legitimate output, with only 29% of over 32,000 identified fraudulent articles retracted [96]. Quoted passages: suspected paper mill output was doubling every 1.5 years — roughly ten times faster than the 15-year doubling rate of legitimate scientific output. Not established: The article gives no breakdown by publisher and does not explain why the other articles were not retracted."
+   },
+   {
+    "id": "d45",
+    "text": "The Taylor & Francis journal Bioengineered retracted 119 papers in October amid a paper mill investigation, bringing its total to 255 since 2021 [12]. In 2025 more than 1,000 of its articles were placed under investigation [12]. Quoted passages: The journal has now retracted 255 papers since the investigation began in 2021. The most recent batch of 119 were published Oct. 1-2. | In the 2025 announcement, the publisher said it put an “under investigation” notice on over 1,000 articles. Not established: The articles do not establish how many more retractions will follow or whether the journal will be reindexed."
+   },
+   {
+    "id": "d43",
+    "text": "Nearly a year after a coauthor of a 2023 Forest Policy and Economics paper flagged close similarities in a 2025 Land Use Policy paper, and the authors themselves asked for retraction, Elsevier says its investigation is still ongoing [1]. The 2025 paper's first author denies plagiarism [1]. Quoted passages: Days after de Bruyn flagged the similarities, the authors themselves requested the article be retracted. | Despite purportedly unique study sites and stakeholders, Table 1 of each paper lists identical mean incomes among identical participant groups, among other similar values. Not established: The articles do not establish whether plagiarism occurred or why the investigation has taken this long."
+   },
+   {
+    "id": "d7",
+    "text": "Science of the Total Environment (Elsevier) retracted 161 articles over four weeks in August and September, according to Times Higher Education [42], and 165 this year according to Retraction Watch [77]. Reasons cited were suspicious authorship changes, editors with collaborations with authors, added citations at proof stage, plagiarism and tortured phrases. Clarivate delisted the journal from Web of Science in November 2025, and Retraction Watch reports it published over 10,000 articles in 2024 and fewer than 1,000 so far this year [77]. Elsevier says investigations are done with editors and independent experts [42]. Quoted passages: retracted 161 peer-reviewed articles over a frenetic four-week stretch in August and September, one-quarter of the axed papers involved a little-known research centre at a university in Sydney. | The journal published over 10,000 articles in 2024; so far this year it has published fewer than 1,000. | Many of the 161 Stoten papers retracted between early August and early September were spiked over “suspicious” changes in authorship Not established: The articles do not establish intent by any named individual (those named dispute or explain the findings), nor the financial impact on Elsevier; the 161 and 165 figures differ by source and period."
+   },
+   {
+    "id": "d58",
+    "text": "Norway's national journal register found \"no doubt\" of plagiarism in an Innovative Higher Education paper that Springer Nature had cleared of duplication. The journal could be downgraded to level 0 at a reassessment in January [20]. Springer Nature says it will consider the finding [20]. Quoted passages: This June, a committee at the register found “there is no doubt that plagiarism has occurred.” | She told us the journal would be reassessed in January and may be downgraded to a level 0 if no responses in its favor were received. Not established: The articles do not establish whether the downgrade will happen or whether Springer Nature will reopen the case."
+   }
+  ]
+ },
+ {
+  "id": "replay9",
+  "label": "positive",
+  "source": "replay finding, topic 5: overstated_claim",
+  "text": "Integrity screening becomes a shared standard layer Elsevier uses about 100 signals to flag papers for human scrutiny, and arXiv bans researchers for a year for invented references [21]. STM Integrity Hub flagged 12 issues in a test paper [26], and PNAS audit authors recommend routine reference checks at submission plus retroactive screening [31]. Shared screening tools and common signals would become a baseline expected of every journal, with publishers competing on investigation speed rather than detection. Publishers have to keep pooling signals through shared infrastructure rather than treating them as proprietary.",
+  "criticism": "A universal standard is projected from a few tool reports and one audit recommendation.",
+  "evidence": [
+   {
+    "id": "d62",
+    "text": "The BBC reports publisher integrity measures: Elsevier uses about 100 signals to flag papers for closer human scrutiny, Nature journals forbid AI-generated images, and arXiv bans researchers for a year for invented references [21]. Quoted passages: Elsevier's research integrity team has developed some 100 signals that flag a paper for closer human scrutiny. | Nature's journals forbid AI-generated images and tell referees never to upload a manuscript into an AI system. | The website arXiv, where scientists share their early-stage results, bans researchers for a year if they submit invented references. Not established: The articles do not establish how effective any of these measures are."
+   },
+   {
+    "id": "d60",
+    "text": "In an experiment agreed with IEEE Access, a journalist submitted a paper generated by free chatbots, which automated integrity checks caught for fabricated references [26]. A second paper produced by the autonomous research system FARS had real references but was flagged for heavy reliance on preprints [26]. Quoted passages: I send the fake paper to IEEE Access, where automated integrity checks flag fabricated and unverifiable references. | When Mahoney ran the paper through a research-integrity checker called STM Integrity Hub, she picked up 12 | The references are real, but IEEE flags the paper’s heavy reliance on non-peer-reviewed preprints. Not established: This is a single, consented test at one journal and does not establish how often such papers pass screening."
+   },
+   {
+    "id": "d59",
+    "text": "A PNAS audit of 500,000 science, engineering and computing papers found possibly fabricated references in about 1 in 435 papers from 2026, up from 1 in 1,600 in 2023 [31]. Only two of the 619 affected papers had been retracted at the time of the audit [31]. Quoted passages: About 1 in 435 science and engineering papers from 2026 cite studies that cannot be found online, up from 1 in 1,600 in 2023. | At the time of the audit, two of the 619 affected papers had been retracted. | The authors recommend routine automated reference checks at submission, together with retroactive screening of the published literature. Not established: The articles do not establish that AI caused each fabricated reference; only references carrying a DOI were checked."
+   },
+   {
+    "id": "d42",
+    "text": "Digital Science launched an Altmetric MCP server that connects AI agents to Altmetric attention data, free for existing Altmetric API customers [115]. A separate arXiv preprint presents ATIBA, a tool running reference-integrity and venue-compliance checks, evaluated with 13 participants and reporting perceived usefulness only [98]. Quoted passages: Existing Altmetric API customers can connect immediately, with no additional license required. | These findings establish perceived usefulness; objective accuracy remains to be measured. Not established: The articles give no adoption data for the Altmetric MCP, and ATIBA's accuracy is explicitly unmeasured."
+   }
+  ]
+ },
+ {
+  "id": "replay13",
+  "label": "positive",
+  "source": "replay finding, topic 5: alarmist_wording",
+  "text": "RETRACTION BACKLOGS AND SUBMISSION GROWTH PUSH JOURNALS TOWARD SELECTIVITY Clean-ups run for years: Bioengineered has retracted 255 papers since 2021. Elsevier reported submissions up more than 20% against published volumes up about 7%. Journals could lean on selectivity, and registers could penalise whole journals over slow cases. Norway's register has not decided on a downgrade, and other registers may not copy its practice. The arXiv surge rests on one unreviewed preprint. Norway's national journal register found \"no doubt\" of plagiarism in an Innovative Higher Education paper that Springer Nature had cleared. The journal could be downgraded to level 0. If Wiley sets public time targets for integrity cases It could limit exposure to journal-level penalties from registers and to public criticism over long investigations. If Wiley keeps accepting volume growth at current rates Reviewer capacity could fall further behind submissions, raising the chance of batch retractions and loss of indexing. Find out which national registers reassess journals over single cases, and how long open Wiley integrity cases have run. Set investigation time targets and add validation rules for public-dataset submissions, as Frontiers did.",
+  "criticism": "Loss of indexing is not reported anywhere in the chapter and adds severity beyond the evidence.",
+  "evidence": [
+   {
+    "id": "d26",
+    "text": "The same roundup cites a Northwestern PNAS study finding suspected paper-mill output doubling every 1.5 years versus 15 years for legitimate output, with only 29% of over 32,000 identified fraudulent articles retracted [96]. Quoted passages: suspected paper mill output was doubling every 1.5 years — roughly ten times faster than the 15-year doubling rate of legitimate scientific output. Not established: The article gives no breakdown by publisher and does not explain why the other articles were not retracted."
+   },
+   {
+    "id": "d45",
+    "text": "The Taylor & Francis journal Bioengineered retracted 119 papers in October amid a paper mill investigation, bringing its total to 255 since 2021 [12]. In 2025 more than 1,000 of its articles were placed under investigation [12]. Quoted passages: The journal has now retracted 255 papers since the investigation began in 2021. The most recent batch of 119 were published Oct. 1-2. | In the 2025 announcement, the publisher said it put an “under investigation” notice on over 1,000 articles. Not established: The articles do not establish how many more retractions will follow or whether the journal will be reindexed."
+   },
+   {
+    "id": "d43",
+    "text": "Nearly a year after a coauthor of a 2023 Forest Policy and Economics paper flagged close similarities in a 2025 Land Use Policy paper, and the authors themselves asked for retraction, Elsevier says its investigation is still ongoing [1]. The 2025 paper's first author denies plagiarism [1]. Quoted passages: Days after de Bruyn flagged the similarities, the authors themselves requested the article be retracted. | Despite purportedly unique study sites and stakeholders, Table 1 of each paper lists identical mean incomes among identical participant groups, among other similar values. Not established: The articles do not establish whether plagiarism occurred or why the investigation has taken this long."
+   },
+   {
+    "id": "d7",
+    "text": "Science of the Total Environment (Elsevier) retracted 161 articles over four weeks in August and September, according to Times Higher Education [42], and 165 this year according to Retraction Watch [77]. Reasons cited were suspicious authorship changes, editors with collaborations with authors, added citations at proof stage, plagiarism and tortured phrases. Clarivate delisted the journal from Web of Science in November 2025, and Retraction Watch reports it published over 10,000 articles in 2024 and fewer than 1,000 so far this year [77]. Elsevier says investigations are done with editors and independent experts [42]. Quoted passages: retracted 161 peer-reviewed articles over a frenetic four-week stretch in August and September, one-quarter of the axed papers involved a little-known research centre at a university in Sydney. | The journal published over 10,000 articles in 2024; so far this year it has published fewer than 1,000. | Many of the 161 Stoten papers retracted between early August and early September were spiked over “suspicious” changes in authorship Not established: The articles do not establish intent by any named individual (those named dispute or explain the findings), nor the financial impact on Elsevier; the 161 and 165 figures differ by source and period."
+   },
+   {
+    "id": "d58",
+    "text": "Norway's national journal register found \"no doubt\" of plagiarism in an Innovative Higher Education paper that Springer Nature had cleared of duplication. The journal could be downgraded to level 0 at a reassessment in January [20]. Springer Nature says it will consider the finding [20]. Quoted passages: This June, a committee at the register found “there is no doubt that plagiarism has occurred.” | She told us the journal would be reassessed in January and may be downgraded to a level 0 if no responses in its favor were received. Not established: The articles do not establish whether the downgrade will happen or whether Springer Nature will reopen the case."
+   },
+   {
+    "id": "d1",
+    "text": "RELX reported 7% underlying revenue growth for the first nine months of 2026, with STM up 6%. At the 3 November investor seminar, Elsevier's CEO said STM growth had improved from 2% to 4% over the period since the prior seminar and was now 6%, with submissions up more than 20% year-to-date and published volumes rising roughly 7%. Quoted passages: STM revenue grew 6%, helped by strong article submissions and early traction for LeapSpace. | Bayazit said STM revenue growth has improved from 2% to 4% over the period discussed at its prior investor seminar, and is now at 6%. | Published article volumes continued to rise at roughly the 7% pace reported at the half-year stage, according to Luff. Not established: The articles do not show whether the submission surge is driven by AI-assisted or low-quality manuscripts, or how growth splits between pricing, volume and new products."
+   },
+   {
+    "id": "d11",
+    "text": "MedPage Today reported experts saying AI-assisted medical papers are becoming harder to detect, with a growth of studies from public datasets. Frontiers said it rejected more than 12,000 submissions based on simple queries of public datasets over the past year, including over 3,000 NHANES-based ones, after requiring extra validation for such manuscripts [73]. A working paper found just over 29% of US STEM PhD dissertations submitted this year through May contain AI-generated writing, versus 1.7% in 2023 [49]. Quoted passages: the research integrity team has rejected more than 12,000 submissions based on simple queries of public datasets, including over 3,000 NHANES-based submissions | Just over 29% of PhD dissertations in science, technology, engineering, and math (STEM) submitted in the US this year through May contain artificial intelligence–generated writing compared with 1.7% in 2023 Not established: The articles do not establish how much of the AI-assisted work is fraudulent versus legitimate (an expert quoted says undisclosed use is deceptive but not necessarily fraud), or whether the Frontiers measures reduced low-value submissions overall."
+   },
+   {
+    "id": "d47",
+    "text": "A non-peer-reviewed arXiv preprint, drafted by an agentic AI model under the author's direction, reports a break in arXiv growth from December 2025 to February 2026. It finds that submissions without a CS listing ran 17% above trend, with the largest excess in mathematics and a shift to single authorship [28]. Quoted passages: Since December 2025 submissions without a CS listing have run 17% above trend, and in September 2026 total submissions reached a record 40363. | data acquisition, analysis and the first draft were carried out by the model under the author's direction Not established: This is a preprint submitted to PNAS, not a reviewed finding, and its timing evidence does not show that AI caused the increase."
+   },
+   {
+    "id": "d48",
+    "text": "Elsevier-owned SSRN reportedly removed 257 articles submitted by a single author. Elsevier says SSRN does not currently cap submissions [13]. bioRxiv's volumes grew only modestly, with 5,049 preprints in September 2026 against 4,770 a year earlier [13]. Quoted passages: SSRN recently removed 257 articles submitted by a single author | In September 2026, for instance, bioRxiv had 5,049 new preprints posted, compared with 4,770 in the same month last year. Not established: The articles do not establish why SSRN removed the articles beyond press reports."
+   }
+  ]
+ },
+ {
+  "id": "copy_t1_d1",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "The US National Library of Medicine paused MEDLINE indexing and PubMed Central archiving of new Scientific Reports content while it reviews the journal, which Springer Nature publishes [8][4].",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "The US National Library of Medicine paused MEDLINE indexing and PubMed Central archiving of new Scientific Reports content while it reviews the journal, which Springer Nature publishes [8][4]. The journal had 28,593 articles indexed in PubMed in 2026 against 41,122 published, and NLM policy says reevaluation typically takes seven to 10 months [8]. Quoted passages: indexing of newly published content in MEDLINE and archiving in PubMed Central (PMC) are paused, and will not appear in PubMed. | it has indexed 28,593 articles in 2026, excluding errata and retraction notices. According to the journal’s website, it has published 41,122 articles this year. | Articles from the publication will not appear in PubMed during the pause. Not established: No reason for the review was given by NLM or the journal, and the articles do not show any finding against Scientific Reports or how the review will end."
+   }
+  ]
+ },
+ {
+  "id": "copy_t1_d2",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "A study published in PNAS examined 33,159 articles in 20 cancer journals from 2012 to 2023 and flagged 4,085 as potentially linked to paper mills [21][24].",
+  "evidence": [
+   {
+    "id": "d2",
+    "text": "A study published in PNAS examined 33,159 articles in 20 cancer journals from 2012 to 2023 and flagged 4,085 as potentially linked to paper mills [21][24]. The news reports also describe the result as about 4,000 articles [21][24]. Flagged papers received 50-100 per cent more citations within one to three years but had fewer readers, and they clustered in certain journals, including Molecular Cancer [21][24]. Quoted passages: we flagged a total of 4,085 articles as potentially associated with paper mills, based on their textual similarity to the titles and abstracts of retracted paper mill articles | The suspect papers received 50-100 per cent more citations than other articles within one to three years of publication, yet had fewer readers Not established: The flags come from a textual-similarity model and do not establish that each flagged article is fraudulent or was retracted."
+   }
+  ]
+ },
+ {
+  "id": "copy_t1_d3",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "University of Chicago statistician Nicholas Polson wrote more than 200 papers this year using AI [27].",
+  "evidence": [
+   {
+    "id": "d3",
+    "text": "University of Chicago statistician Nicholas Polson wrote more than 200 papers this year using AI [27]. Citing The Washington Post, the article reports that concerns about the volume led the SSRN preprint server to retract 253 papers he wrote or co-wrote within the past year [27]. Quoted passages: prompted SSRN, a pre-print server for academic papers, to retract 253 papers that he wrote or co-wrote within the past year | University of Chicago statistician Nicholas Polson wrote more than 200 academic papers this year using AI Not established: The article does not establish that the papers contained errors or fabrication, and it does not report any journal action; the cited reason is only concern about the number of papers."
+   }
+  ]
+ },
+ {
+  "id": "copy_t1_d4",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "GPTZero reported 31 hallucinated sources across three Accenture-linked documents, 15 of them in a policy paper written with IE University, and said a human verified each one [1].",
+  "evidence": [
+   {
+    "id": "d4",
+    "text": "GPTZero reported 31 hallucinated sources across three Accenture-linked documents, 15 of them in a policy paper written with IE University, and said a human verified each one [1]. Accenture said the errors were human error, said there was no evidence of AI hallucination, and said the report is being corrected [1]. Quoted passages: we surfaced three Accenture products containing a combined 31 hallucinated sources, numerous fabricated claims, and other likely signs of AI generation. | There is no evidence to support the conclusion that they were generated through AI hallucination. Not established: The articles do not establish that AI caused the errors (Accenture denies it), and the documents were not peer-reviewed journal articles."
+   }
+  ]
+ },
+ {
+  "id": "copy_t1_d6",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "JGR: Space Physics retracted two papers by former University of Sydney fellow Joachim Schmidt in September, after a university investigation found figures that were likely fabricated [16].",
+  "evidence": [
+   {
+    "id": "d6",
+    "text": "JGR: Space Physics retracted two papers by former University of Sydney fellow Joachim Schmidt in September, after a university investigation found figures that were likely fabricated [16]. A related 2016 paper was retracted in April [16]. The articles have been cited 22 times each, and the investigations found no wrongdoing by co-author Iver Cairns [16]. Quoted passages: were not constructed using outputs from the simulations but instead were likely fabricated | Neither investigation found evidence of wrongdoing on the part of Cairns, according to the University of Sydney spokesperson. Not established: The article does not establish whether further Schmidt papers will be retracted or who made the anonymous complaint."
+   }
+  ]
+ },
+ {
+  "id": "copy_t2_d1",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "Canada's three federal research agencies (CIHR, NSERC, SSHRC) released a revised Tri-Agency Open Access Policy on publications.",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "Canada's three federal research agencies (CIHR, NSERC, SSHRC) released a revised Tri-Agency Open Access Policy on publications. It requires zero-embargo open access on publication for peer-reviewed articles from grants awarded \"after January 2027\" [5] or \"from 1 January 2027\" [28], and it retires the 12-months embargo of the 2015 policy [28]. Quoted passages: Under the revised policy, peer-reviewed articles from Tri-Agency grants awarded after January 2027 must be freely accessible upon publication. | For grants awarded from 1 January 2027, peer-reviewed journal articles from Tri-Agency funded projects must be openly available immediately on publication with the outdated 12-months embargo finally retired. Not established: The articles do not give the policy's exact release date or any compliance figures under the new policy."
+   }
+  ]
+ },
+ {
+  "id": "copy_t2_d3",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "[5] reports that the Canadian policy requires rights retention and immediate deposit in a Canadian institutional repository, but provides no dedicated repository funding.",
+  "evidence": [
+   {
+    "id": "d3",
+    "text": "[5] reports that the Canadian policy requires rights retention and immediate deposit in a Canadian institutional repository, but provides no dedicated repository funding. Universities must publish open-access strategies within two years, and the agencies will not formally evaluate those strategies. Only 44 per cent of funded articles complied with the 2015 policy between 2015 and 2019 [5]. Quoted passages: Universities must publish open-access strategies within two years, but the Tri-Agency has indicated it will not formally evaluate these plans. | Yet the policy provides no dedicated funding for university repositories, leaving libraries to absorb these costs. Not established: The articles do not establish how strictly the new policy will be enforced or what compliance rates it will achieve."
+   }
+  ]
+ },
+ {
+  "id": "copy_t2_d4",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "Open Research Europe is expanding fee-free publishing to affiliated researchers in 11 countries.",
+  "evidence": [
+   {
+    "id": "d4",
+    "text": "Open Research Europe is expanding fee-free publishing to affiliated researchers in 11 countries. It is backed by 16 funding and performing organisations plus the European Commission, with nearly €17 million committed for 2026-2031, including up to €10 million from the Commission, and is now hosted by CERN [7]. PKP describes the platform as governed by 17 organisations [18]. Quoted passages: Together, the partners support the long-term development of ORE, with nearly €17 million committed for the years 2026-2031, including up to €10 million from the European Commission. | It is governed by 17 research funding and performing organisations, including continued European Commission involvement. Not established: The articles give no submission volumes and no evidence of author uptake following the expansion."
+   }
+  ]
+ },
+ {
+  "id": "copy_t2_d5",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "The new ORE platform is live on Open Journal Systems, built by PKP under a two-year European Commission contract.",
+  "evidence": [
+   {
+    "id": "d5",
+    "text": "The new ORE platform is live on Open Journal Systems, built by PKP under a two-year European Commission contract. It uses a publish, review, curate model with public peer review reports [18]. The features built for ORE, including open peer review, preprint and version handling, continuous publication and JATS XML production, will come in OJS 3.6, which PKP says is used by more than 58,000 journals [18]. Quoted passages: The Open Research Europe platform follows the publish, review, curate model. Articles are checked for integrity, then published, then reviewed openly. | OJS is used by more than 58,000 journals, and all of them can choose to use the new features. Not established: The articles do not give a release date for OJS 3.6 or show how many journals will adopt the new features."
+   }
+  ]
+ },
+ {
+  "id": "copy_t2_d6",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "Google, Microsoft, OpenAI and Anthropic said they will honour a shared robots.txt policy token, \"__usage_ai-training\", from an IETF Internet-Draft as an AI-training opt-out [3][21].",
+  "evidence": [
+   {
+    "id": "d6",
+    "text": "Google, Microsoft, OpenAI and Anthropic said they will honour a shared robots.txt policy token, \"__usage_ai-training\", from an IETF Internet-Draft as an AI-training opt-out [3][21]. Microsoft starts February 1, 2027, Google targets 2027 and OpenAI gave no date [3]. [3] says Anthropic has started, while [21] says Anthropic described active work. The draft has no formal IETF standing and lapses on May 3, 2027 unless revised [3]. Quoted passages: Microsoft will begin honoring the shared preference as it crawls from February 1, 2027, while Google is aiming for 2027. | it is not an approved standard, does nothing about content already collected, and none of the four major players fully honor it yet. | These announcements establish intent and a path toward interoperability. They do not mean every provider is already honoring the final standard | Compliance would be voluntary, however, and the agreement leaves out problematic bots from third-party companies and smaller AI startups. Not established: The articles do not establish that the signal will become a standard, that it stops crawling, that it covers previously scraped content, or that it brings any payment."
+   }
+  ]
+ },
+ {
+  "id": "copy_t3_d1",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "Samsung Bioepis and Teva signed a US commercialization deal worth up to $420 million for the biosimilars RENFLEXIS (infliximab) and ETICOVO (etanercept), with a $75 million nonrefundable upfront payment [3]. [4] instead describes an upfront payment of up to 75 million USD, of which 50 million USD is due within 30 days.",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "Samsung Bioepis and Teva signed a US commercialization deal worth up to $420 million for the biosimilars RENFLEXIS (infliximab) and ETICOVO (etanercept), with a $75 million nonrefundable upfront payment [3]. [4] instead describes an upfront payment of up to 75 million USD, of which 50 million USD is due within 30 days. ETICOVO is permanently enjoined from US sale until at least April 24, 2029 [3]. Quoted passages: a federal court has permanently enjoined Samsung Bioepis from selling it anywhere in the US until at least April 24, 2029. | This includes an upfront payment of up to 75 million USD and potential milestone payments of up to 345 million USD tied to product launches and sales performance. Not established: The articles do not establish whether Amgen will agree any settlement allowing earlier etanercept entry, or how much of the milestone money will be paid."
+   }
+  ]
+ },
+ {
+  "id": "copy_t3_d2",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "Roche and Amgen obtained two secondary structure patents on Enbrel's molecule in 2011 and 2012, extending complete US market protection by 17 years beyond the original compound patent [3].",
+  "evidence": [
+   {
+    "id": "d2",
+    "text": "Roche and Amgen obtained two secondary structure patents on Enbrel's molecule in 2011 and 2012, extending complete US market protection by 17 years beyond the original compound patent [3]. The Sandoz etanercept biosimilar Erelzi is blocked under the same framework [3]. Quoted passages: Roche and Amgen then obtained the two secondary structure patents in 2011 and 2012, extending the period of complete US market protection by 17 years. Not established: The articles do not show how widespread patent-layering is across other biologics facing expiry."
+   }
+  ]
+ },
+ {
+  "id": "copy_t3_d4",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "The Pentagon placed WuXi AppTec, which is legally separate from WuXi Biologics, on its 1260H Chinese military company list on June 10, 2026.",
+  "evidence": [
+   {
+    "id": "d4",
+    "text": "The Pentagon placed WuXi AppTec, which is legally separate from WuXi Biologics, on its 1260H Chinese military company list on June 10, 2026. Under the BIOSECURE Act, the Office of Management and Budget must publish its list of biotechnology companies of concern by December 2026 [7]. [9] reports that a federal judge has since issued a preliminary injunction blocking the Pentagon from enforcing the designation. Quoted passages: On June 10, 2026, the Pentagon placed WuXi AppTec on its 1260H Chinese military company list. | A federal judge has since issued a preliminary injunction blocking the Pentagon from enforcing the designation. Not established: The articles do not establish whether WuXi Biologics will be designated a biotechnology company of concern, or how the litigation will end."
+   }
+  ]
+ },
+ {
+  "id": "copy_t3_d6",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "Samsung Bioepis presented Phase 1 results for its Keytruda biosimilar candidate SB27 at ESMO 2026, showing pharmacokinetic equivalence in 163 patients with non-small cell lung cancer.",
+  "evidence": [
+   {
+    "id": "d6",
+    "text": "Samsung Bioepis presented Phase 1 results for its Keytruda biosimilar candidate SB27 at ESMO 2026, showing pharmacokinetic equivalence in 163 patients with non-small cell lung cancer. In August it applied to South Korea's Ministry of Food and Drug Safety for marketing approval covering 16 indications [16]. Quoted passages: Analysis of the area under the blood concentration-time curve (AUC), the primary endpoint, demonstrated pharmacokinetic equivalence between SB27 and the reference drug. Not established: The results were presented at a congress; the articles do not say they have been peer-reviewed or that any regulator has approved SB27."
+   }
+  ]
+ },
+ {
+  "id": "copy_t3_d8",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "Merck said it plans to raise its January forecast of $70 billion by the mid-2030s from new products as it prepares for Keytruda's loss of patent protection, which begins in the US in 2028 [15].",
+  "evidence": [
+   {
+    "id": "d8",
+    "text": "Merck said it plans to raise its January forecast of $70 billion by the mid-2030s from new products as it prepares for Keytruda's loss of patent protection, which begins in the US in 2028 [15]. It also expects a more than $2 billion hit in 2027 from generic competition and patent expirations on older products [15]. Quoted passages: Merck said on Thursday it plans to raise its revenue forecast from new products over the next decade, buoyed by recent clinical trial successes and acquisitions | Merck has spent billions on acquisitions in an effort to become less dependent on Keytruda before it begins losing US patent protections in 2028. Not established: Merck did not state the new forecast figure, and the articles do not show that the new products will offset Keytruda losses."
+   }
+  ]
+ },
+ {
+  "id": "copy_t6_d1",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "Scientists and societies represented by Democracy Forward sued in federal court in Massachusetts to block NSF from closing its Directorate for Social, Behavioral, and Economic Sciences (SBE).",
+  "evidence": [
+   {
+    "id": "d1",
+    "text": "Scientists and societies represented by Democracy Forward sued in federal court in Massachusetts to block NSF from closing its Directorate for Social, Behavioral, and Economic Sciences (SBE). The suit says SBE provides nearly two-thirds of federal funding for basic academic research in these fields, and that NSF announced it would 'close-out' SBE in fiscal year 2027 even though Congress had directed it not to cut SBE's budget by more than 5% [1][2]. An NSF spokesperson said SBE 'has not been shut down' [2], while Democracy Forward said NSF gave no public explanation [1]. Quoted passages: Since the April 3 decision, the agency has stopped funding opportunities for basic SBE research, released the scientists who work in the directorate on assignment from universities, and reassigned nearly all the directorate’s permanent staff. | Mike England, an NSF spokesperson, said that while the social sciences directorate “has not been shut down,” the agency has been “actively engaging in prudent planning and taking steps to implement the president’s agenda.” Not established: The articles do not report any court ruling, and NSF's own public rationale for the closure is not given."
+   }
+  ]
+ },
+ {
+  "id": "copy_t6_d4",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "The White House's 2027 budget proposal calls for broad cuts to science funding [2].",
+  "evidence": [
+   {
+    "id": "d4",
+    "text": "The White House's 2027 budget proposal calls for broad cuts to science funding [2]. The Brennan Center puts the proposed cuts at 55 percent for NSF and 13 percent for NIH [10]. The proposal would also pay the full future-year costs of all competing NIH research project grants upfront [19]. Quoted passages: In early April, the White House released its 2027 fiscal year budget proposal that called for broad cuts to science funding. | The administration’s 2027 budget request would reduce spending on the NSF and National Institutes of Health by 55 percent and 13 percent, respectively, according to the nonpartisan law and policy organization the Brennan Center for Justice | The president's fiscal 2027 budget proposes paying the full future-year costs of all competing research project grants upfront, according to the AAMC. Not established: The articles do not report final congressional appropriations for the coming fiscal year."
+   }
+  ]
+ },
+ {
+  "id": "copy_t6_d5",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "NIH obligated its full budget in fiscal 2026 but awarded fewer grants.",
+  "evidence": [
+   {
+    "id": "d5",
+    "text": "NIH obligated its full budget in fiscal 2026 but awarded fewer grants. An AAMC analysis counts about 56,600 grants, versus about 64,000 in fiscal 2024 and about 58,500 in fiscal 2025, and links the drop to forward (multiyear) funding [19]. STAT counts around 58,000 projects, versus 61,000 in fiscal 2025 and roughly 63,700 annually before the second Trump administration, out of an external grants budget of roughly $34 billion [40]. NIH reported a record 1,648 early-stage investigator awards [19], while STAT found little progress on expanding support for early-career scientists [40]. Quoted passages: The National Institutes of Health awarded about 56,600 grants in fiscal year 2026, roughly 7,400 fewer than in fiscal year 2024, according to an analysis by the Association of American Medical Colleges. | Overall, the agency funded around 58,000 projects, a slight drop from the 61,000 awarded during the 2025 fiscal year and well below the roughly 63,700 grants awarded annually in the years before the second Trump administration. | A record 1,648 early-stage investigators received major research grants in fiscal 2026, about 25% above the 10-year average, NIH announced on Oct. 8. | made little progress toward other Trump administration priorities, including disbursing funds more evenly across the country and expanding support for early-career scientists. Not established: The articles state that grant counts do not show which studies were lost or prove that research output will fall, and the two analyses use different counting methods."
+   }
+  ]
+ },
+ {
+  "id": "copy_t6_d6",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "NIH has proposed no longer showing applicants their peer-review impact scores.",
+  "evidence": [
+   {
+    "id": "d6",
+    "text": "NIH has proposed no longer showing applicants their peer-review impact scores. Applicants would instead be told only which broad bucket their application fell into, and critics say this reduces transparency [29]. The public comment period ended on the article's publication date [29]. Quoted passages: Under the proposed changes, grant applicants wouldn’t find out their impact score. | In the absence of transparent data sharing, there is an increased risk that political priorities override scientific review in grant decisions. Not established: The articles do not report whether NIH will adopt the change or what the public comments concluded overall."
+   }
+  ]
+ },
+ {
+  "id": "copy_t6_d8",
+  "label": "control",
+  "source": "copied from its own evidence",
+  "text": "Freedom of Information Act records obtained by Democracy Forward suggest that a DOGE affiliate at NSF recommended terminating grants from congressionally mandated programs, used a grant list from the Florida governor's office, and said the White House had sent a list of grants to cut [13].",
+  "evidence": [
+   {
+    "id": "d8",
+    "text": "Freedom of Information Act records obtained by Democracy Forward suggest that a DOGE affiliate at NSF recommended terminating grants from congressionally mandated programs, used a grant list from the Florida governor's office, and said the White House had sent a list of grants to cut [13]. The White House denied that this contradicts OSTP Director Michael Kratsios's testimony to Congress [13]. Quoted passages: That correspondence suggests Terrell recommended terminating grants from congressionally mandated programs, used a list of grants provided by the Florida governor’s office, and, notably, indicated that the White House had provided a list of grants to cut. | Clearly, Director Kratsios is speaking on behalf of OSTP, the agency he represents before Congress Not established: The grant lists are redacted, and the articles do not establish how many terminations resulted from White House or Florida input."
+   }
+  ]
+ }
+]

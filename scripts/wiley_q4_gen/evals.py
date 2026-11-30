@@ -17,11 +17,9 @@ Paid calls go through steps.call, so both spend limits apply. Results: out/t<n>/
 """
 import argparse, json, os, pickle, re, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import steps as S, chapter as C  # noqa: E402
-sys.argv = _argv
 
 # What the model may point at. HARD types hold an item back; SOFT types are recorded only.
 TYPES = {
@@ -101,7 +99,7 @@ def decide(items, objections):
 
 
 def chapter_items(n):
-    out_dir = os.path.join(HERE, "out", f"t{n}")
+    out_dir = paths.topic_dir(n)
     ch = json.load(open(os.path.join(out_dir, "chapter.json"), encoding="utf8"))
     dev = {d["id"]: d for d in ch["developments"]}
     ev = lambda ids: [{"id": i, "text": dev[i]["what"] + " Not established: " + dev[i]["not_shown"]} for i in ids if i in dev]
@@ -119,12 +117,12 @@ def chapter_items(n):
 def topic_text(n, delivered):
     """One topic as plain text, the same sections in the same order for the delivered and the rewritten version."""
     if delivered:
-        d = pickle.load(open(os.path.join(C.ROOT, "work/q4_report/pins", f"t{n}.pkl"), "rb"))
+        d = pickle.load(open(os.path.join(paths.FRAMES, f"t{n}.pkl"), "rb"))
         a, r, _ = d["item"]
         ch = r["raw_output"] if isinstance(r["raw_output"], dict) else json.loads(r["raw_output"])
         cards, outl, look = a.get("_exec_summary_cards") or [], a.get("_eos_scenarios") or [], None
     else:
-        o = os.path.join(HERE, "out", f"t{n}")
+        o = paths.topic_dir(n)
         load = lambda f, default: json.load(open(os.path.join(o, f), encoding="utf8")) if os.path.exists(os.path.join(o, f)) else default
         ch, cards, outl, look = load("chapter.json", {}), load("cards.json", []), load("outliers_render.json", []), load("lookback.json", None)
     b = ch.get("topic_briefing") or {}
@@ -189,6 +187,7 @@ Return ONLY the JSON object."""
 
 
 def main():
+    paths.enter_site()
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=["reasoning", "replay"])
     ap.add_argument("n", nargs="?", type=int)
@@ -198,7 +197,7 @@ def main():
     ap.add_argument("--recheck", action="store_true", help="decide again from the saved reply, no model call")
     ap.add_argument("--model", default="claude-opus-5-5")
     a = ap.parse_args()
-    out_dir = os.path.join(HERE, "evals") if a.cases else os.path.join(HERE, "out", f"t{a.n}")
+    out_dir = os.path.join(HERE, "evals") if a.cases else paths.topic_dir(a.n)
     n = 0 if a.cases else a.n
 
     if a.what == "reasoning":

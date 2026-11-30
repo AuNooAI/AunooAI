@@ -7,19 +7,18 @@ it is never printed and nothing is checked against it. No model call, database r
 """
 import json, os, re, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import chapter as C, topics as T  # noqa: E402
-sys.argv = _argv
 
 NAME = re.compile(r"\b(?:[A-Z][A-Za-z&.-]+(?:\s+(?:of|for|and|the|de|&)\s+)?(?:\s*[A-Z][A-Za-z&.-]+){1,4}|[A-Z]{3,6})\b")
 GENERIC = {"United States", "The", "US", "USA", "AI", "CEO", "LLM", "LLMs", "STEM", "STM", "APC", "APCs", "PDF"}
 
 
 def main():
+    paths.enter_site()
     n = int(sys.argv[1])
-    out_dir = os.path.join(HERE, "out", f"t{n}")
+    out_dir = paths.topic_dir(n)
     path = os.path.join(out_dir, "developments.json")
     devs = json.load(open(path, encoding="utf8"))
     from sqlalchemy import text

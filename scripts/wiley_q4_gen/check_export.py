@@ -16,11 +16,9 @@ reviewer needs to check the brief against its sources.
 """
 import json, os, re, subprocess, sys, tempfile
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import brief as B  # noqa: E402
-sys.argv = _argv
 C = B.C
 FINAL = "--final" in sys.argv
 NAME = "brief" if FINAL else "brief_DRAFT"
@@ -80,7 +78,27 @@ def layout(pptx):
     return problems, pdf
 
 
+def quotation_problems(refs, devs, back, source_text, norm, cmap=None):
+    """Every quoted passage behind a printed development must be in the stored text of its source, word for word.
+    A passage from a source with no printed number is checked too (until 30 Nov 2026 it was skipped). `back` maps
+    (topic, article) to the printed number; `cmap`, when given, collects the passages per printed number."""
+    bad = []
+    for ref in refs:
+        d, t = devs[ref]["dev"], devs[ref]["topic"]
+        for e in d.get("evidence") or []:
+            k, q = back.get((t, e.get("n"))), str(e.get("quote") or "")
+            if not q:
+                continue
+            ok = norm(q) in norm(source_text(t, e["n"]))
+            if k is not None and cmap is not None:
+                cmap[k]["passages"].append({"development": ref, "passage": q, "in_stored_text": ok})
+            if not ok:
+                bad.append(f"[{k if k is not None else 'no printed number'}] {ref}: the quoted passage is not in the stored text: “{q[:80]}”")
+    return bad
+
+
 def main():
+    paths.enter_site()
     b = B.load("brief.json")
     res, norm = {}, C.norm
     refs = {r["n"]: r for r in b["references"]}
@@ -111,17 +129,7 @@ def main():
     # quotations, and the map a reviewer needs
     bad, cmap = [], {k: {"n": k, "link": r["uri"], "title": r["title"], "date": r["date"], "stored_text_chars": len(source_text(r["topic"], r["article"])),
                       "relayed": bool(r["topic"] == 0 and next(x["src"] for x in B.background() if x["n"] == r["article"]).get("relayed")), "passages": []} for k, r in refs.items()}
-    for ref in b["developments"]:
-        d, t = devs[ref]["dev"], devs[ref]["topic"]
-        for e in d.get("evidence") or []:
-            k, q = back.get((t, e.get("n"))), str(e.get("quote") or "")
-            if not q:
-                continue
-            ok = norm(q) in norm(source_text(t, e["n"]))
-            if k is not None:
-                cmap[k]["passages"].append({"development": ref, "passage": q, "in_stored_text": ok})
-            if not ok:       # a passage from a source with no printed number is checked too (30 Nov 2026: three were skipped)
-                bad.append(f"[{k if k is not None else 'no printed number'}] {ref}: the quoted passage is not in the stored text: “{q[:80]}”")
+    bad = quotation_problems(b["developments"], devs, back, source_text, norm, cmap)
     res["quotations"] = bad
     B.save("citation_map.json", list(cmap.values()))
 

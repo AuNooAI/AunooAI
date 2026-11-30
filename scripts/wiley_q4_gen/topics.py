@@ -1,77 +1,41 @@
-"""What differs between the six report topics. Everything else in work/q4_gen is the same for all of them.
+"""What differs between the report topics and between quarters. Everything else in the generator is the same for all.
 
-Topic numbers are the pin numbers in work/q4_report/pins (t1 to t6), which is the order of the delivered deck.
+The values are in quarter_default.json beside this file (Wiley Q4 2026), or in <data folder>/quarter.json when that
+exists. Topic numbers are the frame numbers (t1 to t6), which is the order of the delivered deck.
 
 For each topic:
-  october      the source list the October work admitted for 4 Aug to 17 Oct, with stored article text
-  context      the October context file whose prior_manifest lists the delivered Q3 items (None for Open Science,
-               which was built by a different route; its Q3 items are read from the Q3 run in the database)
-  q3_run       the Q3 run in future_horizons_runs, used only when there is no context file
-  collections  the site collections to look in for newer articles (18 Oct to 9 Nov), most relevant first
+  name         the topic's name as the report prints it and as the prompts state it
+  october      the source list admitted before the newer window, with stored article text
+  context      the context file whose prior_manifest lists last quarter's delivered items (null for Open Science,
+               which was built by a different route; its items are read from last quarter's run in the database)
+  q3_run       last quarter's run in future_horizons_runs, used only when there is no context file
+  collections  the site collections to look in for newer articles, most relevant first
   scope        one sentence for the sorting model: what counts as a development on this topic
 """
 import json, os
 
-ROOT = "/home/orochford/tenants/wileytest.aunoo.ai"
-Q4T = os.path.join(ROOT, "work/q4_topics")
-NEW_WINDOW = ("2026-10-18", "2026-11-09")
-QUARTER = ("2026-08-04", "2026-11-09")        # the day after the Q3 report to the Q4 cut-off
-EARLIER = ("2025-11-10", "2026-08-03")        # the nine months before, used only as background counts
+import paths
 
-TOPICS = {
-    1: {"slug": "attacks_on_expertise",
-        "october": f"{Q4T}/attacks_on_expertise/inputs/input_review.json",
-        "context": f"{Q4T}/attacks_on_expertise/inputs/context.json",
-        "collections": ["Attacks on Expertise & Peer Review"],
-        "scope": "political, legal or public attacks on scientists, expert bodies, peer review or scientific advice; "
-                 "government interference in journals, agencies or advisory panels; court cases, laws and funding "
-                 "conditions aimed at research or researchers; and how publishers, societies and universities respond"},
-    2: {"slug": "open_science",
-        "october": f"{ROOT}/work/open_science_q4_section_20261027/inputs/sources.json",
-        "context": None, "q3_run": "68fd69b3-1b7d-4912-b5ea-b1dcda2ea715",
-        "collections": ["Open Science Transition Uncertainty"],
-        "scope": "open access mandates and agreements, funder and government open science policy, preprints, open "
-                 "data and open peer review, article charges and who pays them, open or closed AI models and data in "
-                 "research, and publishers' or libraries' moves in response"},
-    3: {"slug": "patent_cliffs",
-        "october": f"{Q4T}/patent_cliffs/inputs/input_review.json",
-        "context": f"{Q4T}/patent_cliffs/inputs/context.json",
-        "collections": ["Patent Cliffs"],
-        "scope": "loss of exclusivity on major drugs, generic and biosimilar entry, patent litigation and extensions, "
-                 "pharma deals, licensing and R&D or pricing decisions made because of expiring patents, and what "
-                 "these mean for research spending and for publishers serving pharma and life sciences"},
-    4: {"slug": "quantum",
-        "october": f"{Q4T}/quantum/inputs/input_review.json",
-        "context": f"{Q4T}/quantum/inputs/context.json",
-        "collections": ["Quantum Computing"],
-        "scope": "quantum computing hardware and error-correction results, claims of quantum advantage and their "
-                 "replication or rebuttal, funding, national programmes, company deals and roadmaps, post-quantum "
-                 "cryptography, and quantum uses in chemistry, materials or drug research"},
-    5: {"slug": "scientific_publishing",
-        "october": f"{Q4T}/scientific_publishing/inputs/input_review.json",
-        "context": f"{Q4T}/scientific_publishing/inputs/context.json",
-        "collections": ["Scientific Publishers - General Monitoring", "Publishing & Integrity Organizations Watch List",
-                        "Brand Monitoring Wiley", "Brand Monitoring Elsevier", "Brand Monitoring SAGE Publishing"],
-        "scope": "a publisher's deal, product, licence, acquisition, results or policy; AI tools and AI companies "
-                 "using, licensing or replacing scholarly content; retractions, paper mills, indexing or delisting "
-                 "decisions, peer review and research integrity cases; open access agreements and library contracts; "
-                 "funder or government rules that bear on publishing"},
-    6: {"slug": "us_federal_rd",
-        "october": f"{Q4T}/us_federal_rd/inputs/input_review.json",
-        "context": f"{Q4T}/us_federal_rd/inputs/context.json",
-        "collections": ["U.S. Federal R&D Pullback", "University Grants & Science Infrastructure Impact"],
-        "scope": "US federal research budgets, grant cancellations, freezes and terminations, agency staffing and "
-                 "reorganisation, indirect-cost rules, court rulings on research funding, effects on universities, "
-                 "labs and researchers, and moves by states, philanthropies or other countries to fill the gap"},
-}
-
-Q3_REPORT_DATE = "2026-08-03"
+_file = os.path.join(paths.DATA, "quarter.json")
+QUARTER_FILE = _file if os.path.exists(_file) else os.path.join(paths.HERE, "quarter_default.json")
+_q = json.load(open(QUARTER_FILE, encoding="utf8"))
+_abs = lambda p: p if not p or os.path.isabs(p) else os.path.join(paths.ROOT, p)
+PERIOD = _q["period"]
+NEW_WINDOW = tuple(_q["new_window"])
+QUARTER = tuple(_q["quarter"])          # the day after last quarter's report to this quarter's cut-off
+EARLIER = tuple(_q["earlier"])          # the months before, used only as background counts
+Q3_REPORT_DATE = _q["previous_report_date"]
+TOPICS = {int(n): {**t, "october": _abs(t.get("october")), "context": _abs(t.get("context"))} for n, t in _q["topics"].items()}
 
 
 def cfg(n):
     if n not in TOPICS:
-        raise SystemExit(f"no topic {n}; topics are 1 to 6")
+        raise SystemExit(f"no topic {n}; topics are {sorted(TOPICS)} in {QUARTER_FILE}")
     return TOPICS[n]
+
+
+def name(n):
+    return cfg(n)["name"]
 
 
 def _domain(uri):

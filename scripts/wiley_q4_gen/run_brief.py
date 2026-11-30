@@ -26,20 +26,20 @@ Every paid call goes through steps.call, so the two spend limits apply (Q4GEN_TO
 """
 import json, os, subprocess, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = "/home/orochford/tenants/wileytest.aunoo.ai"
-PY = os.path.join(ROOT, ".venv/bin/python")
+import paths  # noqa: E402
+HERE = paths.HERE
+ROOT, PY = paths.ROOT, paths.PY
 
 
 def arg(name):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
 
 
-ENV = dict(os.environ)
+ENV = paths.child_env()
 if arg("--out"): ENV["Q4GEN_BRIEF_OUT"] = os.path.abspath(arg("--out"))
 if arg("--inputs"): ENV["Q4GEN_INPUTS"] = os.path.abspath(arg("--inputs"))
-OUT = ENV.get("Q4GEN_BRIEF_OUT") or os.path.join(HERE, "out", "brief")
-_in = ENV.get("Q4GEN_INPUTS") or os.path.join(HERE, "out")          # the same settings file brief.py reads
+OUT = ENV.get("Q4GEN_BRIEF_OUT") or os.path.join(paths.DATA, "brief")
+_in = ENV.get("Q4GEN_INPUTS") or paths.DATA          # the same settings file brief.py reads
 _cfg = os.path.join(_in, "client.json") if os.path.exists(os.path.join(_in, "client.json")) else os.path.join(HERE, "client_default.json")
 TOPICS = tuple(json.load(open(_cfg, encoding="utf8"))["topics"])
 have = lambda f: os.path.exists(os.path.join(OUT, f))
@@ -51,13 +51,15 @@ def run(*args, ok_codes=(0,)):
     p = subprocess.run([PY, os.path.join(HERE, args[0]), *args[1:]], cwd=ROOT, capture_output=True, text=True, env=ENV)
     out = "\n".join(l for l in (p.stdout + p.stderr).splitlines() if " - INFO - " not in l and "Warning" not in l and "Exception ignored" not in l
                     and "Traceback" not in l and "database.py" not in l and "AttributeError: 'NoneType'" not in l)
-    print(out[-3000:], flush=True)
-    if p.returncode not in ok_codes:
+    if p.returncode not in ok_codes:       # a failed step shows everything it printed, the traceback included
+        print("\n".join(l for l in (p.stdout + p.stderr).splitlines() if " - INFO - " not in l)[-6000:], flush=True)
         raise SystemExit(f"step failed: {' '.join(args)}")
+    print(out[-3000:], flush=True)
     return p.returncode, out
 
 
 def main():
+    paths.enter_site()
     if arg("--freeze"):
         run("brief.py", "freeze", os.path.abspath(arg("--freeze"))); return
     if "--estimate" in sys.argv:

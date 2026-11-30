@@ -13,11 +13,9 @@ Rule (spec section 5, criterion B): the highest of the new chapter's runs is bel
 """
 import argparse, hashlib, json, os, pickle, re, statistics, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import steps as S, chapter as C, evals as E, topics as T  # noqa: E402
-sys.argv = _argv
 
 ORDER = ["BRIEFING", "SCENARIOS", "SUMMARY CARDS", "RECOMMENDATIONS AND NEXT STEPS", "KEY INSIGHTS", "PRINCIPLES", "OUTLIER SCENARIOS"]
 VERSIONS = ("new", "delivered", "q3")
@@ -49,11 +47,11 @@ def from_chapter(ch, cards, outl):
 
 def sections(n, version):
     if version == "new":
-        o = os.path.join(HERE, "out", f"t{n}")
+        o = paths.topic_dir(n)
         load = lambda f, d: json.load(open(os.path.join(o, f), encoding="utf8")) if os.path.exists(os.path.join(o, f)) else d
         return from_chapter(load("chapter.json", {}), load("cards.json", []), load("outliers_render.json", []))
     if version == "delivered":
-        d = pickle.load(open(os.path.join(C.ROOT, "work/q4_report/pins", f"t{n}.pkl"), "rb"))
+        d = pickle.load(open(os.path.join(paths.FRAMES, f"t{n}.pkl"), "rb"))
         a, r, _ = d["item"]
         ch = r["raw_output"] if isinstance(r["raw_output"], dict) else json.loads(r["raw_output"])
         return from_chapter(ch, a.get("_exec_summary_cards") or [], a.get("_eos_scenarios") or [])
@@ -98,7 +96,7 @@ def text_of(sec, keep):
     return "\n".join(line for k in keep for line in (["# " + k] + sec[k]))
 
 
-BRIEF_OUT = os.environ.get("Q4GEN_BRIEF_OUT") or os.path.join(HERE, "out", "brief")
+BRIEF_OUT = os.environ.get("Q4GEN_BRIEF_OUT") or os.path.join(paths.DATA, "brief")
 
 
 def brief_text():
@@ -107,6 +105,7 @@ def brief_text():
 
 
 def main():
+    paths.enter_site()
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=["text", "run", "summary"])
     ap.add_argument("n")
@@ -117,7 +116,7 @@ def main():
     a = ap.parse_args()
     brief = a.n == "brief"
     n = 0 if brief else int(a.n)
-    out_dir = BRIEF_OUT if brief else os.path.join(HERE, "out", f"t{n}")
+    out_dir = BRIEF_OUT if brief else paths.topic_dir(n)
     if brief:
         secs, keep = None, None
     else:

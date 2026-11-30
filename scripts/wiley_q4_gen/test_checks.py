@@ -6,12 +6,13 @@ Each case is a wrong item that an earlier version of the checks passed (independ
 text from another topic that an earlier version rejected. MUST_FAIL cases have to be rejected; MUST_PASS accepted.
 """
 import copy, json, os, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
+import paths  # noqa: E402
+HERE = paths.HERE
 sys.path.insert(0, HERE); sys.argv = [sys.argv[0]]
 import steps as S, chapter as C
 
 topic, _, arts = C.load_inputs(5)
-base = json.load(open(os.path.join(HERE, "out/t5/chapter.json"), encoding="utf8"))
+base = json.load(open(os.path.join(paths.DATA, "t5/chapter.json"), encoding="utf8"))
 results = []
 
 
@@ -58,7 +59,7 @@ for tok, src, found in (("18", "see [18] and 118 papers", False), ("18", "retrac
     results.append((f"token {tok} in '{src}'", not found, not C.has_token(tok, C.CITE.sub(" ", src)), ""))
 
 # cards, speculative scenarios, look back
-cards = json.load(open(os.path.join(HERE, "out/t5/cards_all.json"), encoding="utf8")) if os.path.exists(os.path.join(HERE, "out/t5/cards_all.json")) else json.load(open(os.path.join(HERE, "out/t5/cards.json"), encoding="utf8"))
+cards = json.load(open(os.path.join(paths.DATA, "t5/cards_all.json"), encoding="utf8")) if os.path.exists(os.path.join(paths.DATA, "t5/cards_all.json")) else json.load(open(os.path.join(paths.DATA, "t5/cards.json"), encoding="utf8"))
 ok_card = next(i for i, v in enumerate(S.check_cards(copy.deepcopy(cards), base)["cards"]) if v["ok"])
 def card_case(name, edit, must_fail=True):
     cs = copy.deepcopy(cards); edit(cs[ok_card]); v = S.check_cards(cs, base)["cards"][ok_card]
@@ -66,7 +67,7 @@ def card_case(name, edit, must_fail=True):
 card_case("card: invented count", lambda c: c.__setitem__("primary_signal", "Wiley closed 18 journals this quarter."))
 c = card_case("card: model-written label and timeframe are replaced", lambda c: (c.__setitem__("horizon_label", "Catastrophic collapse 87%"), c["action_window"]["assessment"].__setitem__("timeframe", "By 3 January 2027")), must_fail=False)
 results.append(("card: label set by code", False, c["horizon_label"] not in S.HORIZON_LABEL.values() or c["action_window"]["assessment"]["timeframe"] != "First", ""))
-outl = json.load(open(os.path.join(HERE, "out/t5/outliers.json"), encoding="utf8"))
+outl = json.load(open(os.path.join(paths.DATA, "t5/outliers.json"), encoding="utf8"))
 ok_o = next(i for i, v in enumerate(S.check_outliers(outl, base, arts)["scenarios"]) if v["ok"])
 def out_case(name, edit):
     o = copy.deepcopy(outl); edit(o[ok_o]); v = S.check_outliers(o, base, arts)["scenarios"][ok_o]
@@ -75,7 +76,7 @@ out_case("speculative: probability in the category", lambda s: s.__setitem__("ca
 out_case("speculative: time horizon in the past", lambda s: s.__setitem__("time_horizon", "2019-2021"))
 out_case("speculative: invented dates", lambda s: s.__setitem__("endpoint", "Wiley would close its journals division by 2027 and be sold in 2028."))
 out_case("speculative: cites an article outside its developments", lambda s: s.__setitem__("trajectory", s["trajectory"] + " [999]"))
-rows = S.salvage_list(open(os.path.join(HERE, "out/t5/lookback_reply.txt"), encoding="utf8").read(), "rows")
+rows = S.salvage_list(open(os.path.join(paths.DATA, "t5/lookback_reply.txt"), encoding="utf8").read(), "rows")
 ok_r = next(i for i, v in enumerate(S.check_lookback(rows, base, 5)["rows"]) if v["ok"] and rows[i]["relation"] == "supports")
 def lb_case(name, edit, must_fail=True):
     rs = copy.deepcopy(rows); edit(rs[ok_r])

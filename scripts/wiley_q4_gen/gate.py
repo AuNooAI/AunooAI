@@ -20,11 +20,9 @@ so no reply runs out of room, and a finished group is never paid for twice.
 """
 import argparse, hashlib, json, os, re, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import steps as S, chapter as C, evals as E  # noqa: E402
-sys.argv = _argv
 from textutil import sentences  # noqa: E402
 
 GROUP = 10            # items per call
@@ -69,7 +67,7 @@ def card_fields(c):
 def chapter_items(n, chapter=None, cards=None):
     """Every model-written item of topic n's chapter and cards, with numbered sentences and the developments it may
     be judged against. Returns (items, {development id: text})."""
-    out_dir = os.path.join(HERE, "out", f"t{n}")
+    out_dir = paths.topic_dir(n)
     if chapter is None:
         chapter = json.load(open(os.path.join(out_dir, "chapter.json"), encoding="utf8"))
     if cards is None:
@@ -109,7 +107,7 @@ def chapter_items(n, chapter=None, cards=None):
     return items, {k: dev_text(v) for k, v in dev.items()}
 
 
-BRIEF_OUT = os.environ.get("Q4GEN_BRIEF_OUT") or os.path.join(HERE, "out", "brief")
+BRIEF_OUT = os.environ.get("Q4GEN_BRIEF_OUT") or os.path.join(paths.DATA, "brief")
 # One more objection type, for the brief only (the chapters' prompts stay as they were, so their saved replies still match).
 BRIEF_TYPES = {"already_happened": "the item presents as still to come an event that the evidence reports has already happened"}
 
@@ -276,7 +274,7 @@ def build_cases():
     for c in json.load(open(os.path.join(HERE, "evals", "pascal_cases.json"), encoding="utf8")):
         cases.append({"id": c["id"], "label": c["label"], "source": "wiley review" if c["label"] == "positive" else "sound line",
                       "text": c["item"], "evidence": c["evidence"]})
-    rp = os.path.join(HERE, "out", "t5", "replay.json")
+    rp = os.path.join(paths.DATA, "t5", "replay.json")
     if os.path.exists(rp):
         items, texts = chapter_items(5)
         skip = {"forecast_as_fact", "self_grading", "arbitrary_number_or_deadline"}      # format points, not reasoning
@@ -290,7 +288,7 @@ def build_cases():
                               "text": " ".join(s["text"] for s in hit["sentences"]), "criticism": f.get("why"),
                               "evidence": [{"id": i, "text": texts[i]} for i in hit["evidence"]]})
     for n in (1, 2, 3, 6):
-        ch = json.load(open(os.path.join(HERE, "out", f"t{n}", "chapter.json"), encoding="utf8"))
+        ch = json.load(open(os.path.join(paths.DATA, f"t{n}", "chapter.json"), encoding="utf8"))
         took = 0
         for d in ch["developments"]:
             ss = sentences(d["what"])
@@ -339,6 +337,7 @@ def score_cases():
 
 
 def main():
+    paths.enter_site()
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=["items", "run", "build-cases", "cases"])
     ap.add_argument("target", nargs="?")
@@ -357,7 +356,7 @@ def main():
         run_pass(items, texts, os.path.join(HERE, "evals"), f"gate_cases_pass{a.k or 1}", 0, a.model, a.dry_run); return
     brief = a.target == "brief"
     n = 0 if brief else int(a.target)
-    out_dir = BRIEF_OUT if brief else os.path.join(HERE, "out", f"t{n}")
+    out_dir = BRIEF_OUT if brief else paths.topic_dir(n)
     items, texts = brief_items() if brief else chapter_items(n)
     if a.what == "items":
         print(json.dumps({"items": len(items), "sentences": sum(len(it["sentences"]) for it in items),

@@ -31,15 +31,13 @@ topic, so the brief has its own numbering and its own reference list.
 """
 import argparse, collections, datetime, functools, hashlib, json, os, re, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import steps as S, chapter as C  # noqa: E402
-sys.argv = _argv
-from textutil import sentences  # noqa: E402
+from textutil import sentences, replace_sentence  # noqa: E402
 
-IN = os.environ.get("Q4GEN_INPUTS") or os.path.join(HERE, "out")            # the topics' files; a frozen copy for a clean run
-OUT = os.environ.get("Q4GEN_BRIEF_OUT") or os.path.join(HERE, "out", "brief")
+IN = os.environ.get("Q4GEN_INPUTS") or paths.DATA            # the topics' files; a frozen copy for a clean run
+OUT = os.environ.get("Q4GEN_BRIEF_OUT") or os.path.join(paths.DATA, "brief")
 # What differs between clients and quarters is in one file: <inputs>/client.json, or client_default.json beside this code
 # (the Wiley Q4 2026 values; Quantum, topic 4, is out of that report by Oliver's decision of 27 Nov 2026).
 CLIENT_FILE = os.path.join(IN, "client.json") if os.path.exists(os.path.join(IN, "client.json")) else os.path.join(HERE, "client_default.json")
@@ -146,6 +144,14 @@ DEVELOPMENTS
 {json.dumps(rows, indent=1, ensure_ascii=False)}
 
 Return ONLY the JSON object."""
+
+
+def _reword(text, d, where):
+    """An editor's rewording of one sentence. Stops when the sentence is there twice or only inside a longer one."""
+    new = replace_sentence(text, d["sentence"], d["text"].strip())
+    if new is None:
+        raise SystemExit(f"{where}: the sentence an editor reworded is not there exactly once as a whole sentence, so nothing was replaced: {d['sentence'][:100]}")
+    return new
 
 
 def clean_stories(n, raw, devs):
@@ -334,7 +340,7 @@ def freeze(dest):
     for n in TOPICS:
         os.makedirs(os.path.join(dest, f"t{n}"), exist_ok=True)
         for f in files:
-            src = os.path.join(HERE, "out", f"t{n}", f)
+            src = os.path.join(paths.DATA, f"t{n}", f)
             if os.path.exists(src):
                 shutil.copy(src, os.path.join(dest, f"t{n}", f))
         items, date = S.q3_items(n)
@@ -908,7 +914,7 @@ def stories_raw(devs, picked, revise, deals):
               "basis": {k: str((w.get("basis") or {}).get(k) or "").strip() for k in ("development", "phrase")} if isinstance(w.get("basis"), dict) else {"development": "", "phrase": ""}}
         for d in revise.get(st["id"], []) + revise.get(st["id"] + ".headline", []):
             if d["field"] in STORY_FIELDS and d["sentence"] in st[d["field"]]:
-                st[d["field"]] = st[d["field"]].replace(d["sentence"], d["text"].strip())
+                st[d["field"]] = _reword(st[d["field"]], d, st["id"])
         problems = check_story(st, C.CITE.sub(" ", C.norm(" ".join(texts[r] for r in st["developments"] + rel))), texts)
         if problems:
             failed[s["id"]] = problems
@@ -1070,7 +1076,7 @@ def page1_raw(devs, stories, deals, revise):
         for d in revise.get(ident, []):
             for obj, key, field in places:
                 if d["field"] == field and d["sentence"] in obj[key]:
-                    obj[key] = obj[key].replace(d["sentence"], d["text"].strip())
+                    obj[key] = _reword(obj[key], d, ident)
     used = [r for pt in p["points"] for r in pt["developments"]] + p["wiley"]["developments"]
     p["developments"] = sorted(set(used + p["decision"]["developments"]), key=(used + p["decision"]["developments"]).index)
     problems = []
@@ -1605,6 +1611,7 @@ def recheck(model, dry_run):
 
 
 def main():
+    paths.enter_site()
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=["freeze", "recover", "stories", "missed", "pick", "deals", "dealstatus", "write", "page1", "lookback", "q3match", "build", "flags", "decide", "recheck", "status"])
     ap.add_argument("n", nargs="?")

@@ -13,23 +13,24 @@ Writes nothing to the database and changes no site code.
 """
 import argparse, datetime, json, os, re, sys, time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import chapter as C  # noqa: E402  (sets cwd, loads .env)
-sys.argv = _argv
 
 import topics as T  # noqa: E402
 
 # Two limits, both checked before every call against the worst case for that call. Nothing is sent if either would
 # be passed. TOTAL_CAP is the money approved so far for all topics together: raise it only when Oliver approves more
 # (26 Nov: $5.37 spent on topic 5, then $0.50 more allowed for the look-back rerun Oliver asked for). TOPIC_CAP stops one topic running away.
-TOTAL_CAP = float(os.environ.get("Q4GEN_TOTAL_CAP", "5.90"))
+# There is no default total: a paid call stops unless Q4GEN_TOTAL_CAP is set to the amount approved. The per-topic limit
+# applies to every topic alike (topic 5 was exempt until 30 Nov 2026; it has spent more than $10, so a further call
+# on it needs Q4GEN_TOPIC_CAP raised on purpose).
+TOTAL_CAP = float(os.environ["Q4GEN_TOTAL_CAP"]) if os.environ.get("Q4GEN_TOTAL_CAP") else None
 TOPIC_CAP = float(os.environ.get("Q4GEN_TOPIC_CAP", "10.00"))
 
 
 def spent(n=None):
-    p = os.path.join(HERE, "out", "spend.jsonl")
+    p = os.path.join(paths.DATA, "spend.jsonl")
     if not os.path.exists(p):
         return 0.0
     rows = [json.loads(l) for l in open(p) if l.strip()]
@@ -42,13 +43,27 @@ def worst_case(prompt, model, max_output):
 
 
 def _ledger(row):
-    open(os.path.join(HERE, "out", "spend.jsonl"), "a").write(json.dumps(row) + "\n")
+    open(os.path.join(paths.DATA, "spend.jsonl"), "a").write(json.dumps(row) + "\n")
+
+
+def limit_problem(n, worst):
+    """Why a call with this worst-case cost may not be sent, or None. The same two limits for every topic."""
+    if TOTAL_CAP is None:
+        return (f"Q4GEN_TOTAL_CAP is not set, so nothing was sent. Set it to the total approved for all topics together; "
+                f"${spent():.2f} is spent so far and this call could add ${worst:.2f}.")
+    if spent() + worst > TOTAL_CAP:
+        return f"this call could take the total to ${spent() + worst:.2f}, over the approved ${TOTAL_CAP:.2f}; nothing was sent"
+    if spent(n) + worst > TOPIC_CAP:
+        return f"this call could take topic {n} to ${spent(n) + worst:.2f}, over the per-topic ${TOPIC_CAP:.2f}; nothing was sent"
+    return None
 
 
 def call(prompt, *, model, step, n, max_output):
     """One model call under the two spend limits. The worst case is written to the ledger BEFORE the call and
     replaced by the real cost after it, so a call that crashes or times out still counts, and two runs at once
     cannot both pass the limit (the check and the reservation happen under a file lock)."""
+    if TOTAL_CAP is None:          # before anything is loaded or reserved
+        raise SystemExit(limit_problem(n, worst_case(prompt, model, max_output)))
     import fcntl, litellm
     from app.ai_models import resolve_litellm_call_params
     params = resolve_litellm_call_params(model)
@@ -56,16 +71,15 @@ def call(prompt, *, model, step, n, max_output):
         raise SystemExit(f"'{model}' resolves to '{params.get('model')}' on this site; nothing was sent")
     p_in, p_out = C.PRICE[model]
     worst = worst_case(prompt, model, max_output)
-    os.makedirs(os.path.join(HERE, "out"), exist_ok=True)
-    with open(os.path.join(HERE, "out", "spend.lock"), "w") as lock:
+    os.makedirs(paths.DATA, exist_ok=True)
+    with open(os.path.join(paths.DATA, "spend.lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         print(json.dumps({"step": step, "prompt_chars": len(prompt), "worst_case_usd": round(worst, 2),
                           "spent_all_topics": round(spent(), 2), "total_cap": TOTAL_CAP,
                           "spent_this_topic": round(spent(n), 2), "topic_cap": TOPIC_CAP}))
-        if spent() + worst > TOTAL_CAP:
-            raise SystemExit(f"this call could take the total to ${spent() + worst:.2f}, over the approved ${TOTAL_CAP:.2f}; nothing was sent")
-        if n != 5 and spent(n) + worst > TOPIC_CAP:   # topic 5 was the development topic and is already over
-            raise SystemExit(f"this call could take topic {n} to ${spent(n) + worst:.2f}, over the per-topic ${TOPIC_CAP:.2f}; nothing was sent")
+        stop = limit_problem(n, worst)
+        if stop:
+            raise SystemExit(stop)
         stamp = datetime.datetime.now().isoformat(timespec="seconds")
         _ledger({"at": stamp, "topic": n, "step": step, "reserved": True, "cost_usd": round(worst, 4)})
     t0 = time.time()
@@ -725,6 +739,7 @@ def _stop_if_cut(row, what):
 
 
 def main():
+    paths.enter_site()
     ap = argparse.ArgumentParser()
     ap.add_argument("n", type=int)
     ap.add_argument("step", choices=["extract", "write", "repair", "check", "cards", "outliers", "lookback"])
@@ -737,7 +752,7 @@ def main():
     ap.add_argument("--extract-model", default="claude-opus-5-5",
                     help="extract: the model that reads the articles. On 26 Nov Sonnet 5.5 lost 11 of 42 items to wrong passages, Opus 5.5 lost 2 of 27")
     a = ap.parse_args()
-    out_dir = os.path.join(HERE, "out", f"t{a.n}")
+    out_dir = paths.topic_dir(a.n)
     os.makedirs(out_dir, exist_ok=True)
     path = lambda f: os.path.join(out_dir, f)
     save = lambda f, obj: json.dump(obj, open(path(f), "w", encoding="utf8"), indent=1, ensure_ascii=False)

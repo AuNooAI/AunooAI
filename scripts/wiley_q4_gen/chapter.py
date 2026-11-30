@@ -16,15 +16,9 @@ What differs from the 9 November writer (app/services/topic_report_service.py:94
 """
 import argparse, datetime, json, os, pickle, re, sys, time
 
-ROOT = "/home/orochford/tenants/wileytest.aunoo.ai"
-HERE = os.path.join(ROOT, "work/q4_gen")
-if os.path.dirname(os.path.abspath(__file__)) != HERE:      # 30 Nov 2026
-    raise SystemExit(f"this copy of the generator is for reading and review. Run the one in {HERE}: other scripts here "
-                     "write beside themselves while this one reads that folder, so a run from a copy would mix the two.")
-os.chdir(ROOT)
-sys.path.insert(0, ROOT)
-from dotenv import load_dotenv
-load_dotenv(os.path.join(ROOT, ".env"))
+import paths
+import topics as T
+ROOT, HERE = paths.ROOT, paths.HERE
 
 PRICE = {  # USD per million tokens on the us. Bedrock profile (litellm.model_cost, checked 26 Nov 2026)
     "claude-opus-5-5": (4.40, 22.00), "claude-sonnet-5-5": (2.20, 11.00), "claude-sonnet-4-5": (3.30, 16.50)}
@@ -33,20 +27,18 @@ MAX_OUTPUT = 32000      # thinking is billed as output, so this is the ceiling f
 
 
 def topic_name(n):
-    d = pickle.load(open(os.path.join(ROOT, "work/q4_report/pins", f"t{n}.orig.pkl"), "rb"))
-    return d["item"][0]["topic"]
+    return T.name(n)
 
 
 def load_inputs(n):
-    better = os.path.join(HERE, "out", f"t{n}", "corpus.json")
-    if os.path.exists(better):   # a source list built by corpus.py replaces the 9 November list
-        d = pickle.load(open(os.path.join(ROOT, "work/q4_report/pins", f"t{n}.orig.pkl"), "rb"))
-        a, r, _ = d["item"]
-        raw = r["raw_output"] if isinstance(r["raw_output"], dict) else json.loads(r["raw_output"])
+    """(topic name, the 9 November output or None, the topic's sources with their stored text). Nothing reads the
+    middle value any more; with a source list from corpus.py no frame file is opened."""
+    better = os.path.join(paths.topic_dir(n), "corpus.json")
+    if os.path.exists(better):   # the source list built by corpus.py
         arts = [{"n": x["n"], "title": x["title"], "uri": x["uri"], "source": x.get("source") or "", "date": x.get("date") or "",
                  "summary": "", "text": x.get("text") or ""} for x in json.load(open(better, encoding="utf8"))]
-        return a["topic"], raw, arts
-    d = pickle.load(open(os.path.join(ROOT, "work/q4_report/pins", f"t{n}.orig.pkl"), "rb"))
+        return T.name(n), None, arts
+    d = pickle.load(open(os.path.join(paths.FRAMES, f"t{n}.orig.pkl"), "rb"))
     a, r, _ = d["item"]
     raw = r["raw_output"] if isinstance(r["raw_output"], dict) else json.loads(r["raw_output"])
     from sqlalchemy import text
@@ -469,7 +461,8 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="build the prompt and price it; no model call")
     ap.add_argument("--check-only", action="store_true", help="re-run the checks on the saved chapter; no model call")
     a = ap.parse_args()
-    out_dir = os.path.join(HERE, "out", f"t{a.n}")
+    paths.enter_site()
+    out_dir = paths.topic_dir(a.n)
     os.makedirs(out_dir, exist_ok=True)
     topic, old_raw, arts = load_inputs(a.n)
 
@@ -506,7 +499,7 @@ def main():
                "answered": getattr(resp, "model", None), "in": u.prompt_tokens, "out": u.completion_tokens,
                "cost_usd": round(cost, 4), "seconds": round(time.time() - t0, 1),
                "finish_reason": resp.choices[0].finish_reason}
-        open(os.path.join(HERE, "out", "spend.jsonl"), "a").write(json.dumps(row) + "\n")
+        open(os.path.join(paths.DATA, "spend.jsonl"), "a").write(json.dumps(row) + "\n")
         print(json.dumps(row))
         from app.services.topic_report_service import _parse_horizons_reply
         chapter = _parse_horizons_reply(reply)

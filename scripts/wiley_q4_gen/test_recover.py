@@ -10,14 +10,12 @@
 """
 import json, os, re, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-os.environ.setdefault("Q4GEN_INPUTS", os.path.join(HERE, "out", "brief_inputs_frozen_20261127"))
+import paths  # noqa: E402
+HERE = paths.HERE
+os.environ.setdefault("Q4GEN_INPUTS", os.path.join(paths.DATA, "brief_inputs_frozen_20261127"))
 if len(sys.argv) > 1:
     os.environ["Q4GEN_BRIEF_OUT"] = os.path.abspath(sys.argv[1])
-sys.path.insert(0, HERE)
-_argv, sys.argv = sys.argv, [sys.argv[0]]
 import brief as B  # noqa: E402
-sys.argv = _argv
 
 CASES = [("Wiley's AI licensing revenue for the quarter", r"Wiley Reports First Quarter|Earnings call transcript: Wiley", r"\$14 million|\$14M"),
          ("the value of Wiley's OpenEvidence agreement", r"Earnings call transcript: Wiley", r"OpenEvidence.{0,80}\$15 million|\$15 million.{0,80}OpenEvidence"),
@@ -29,7 +27,7 @@ for name, title, fact in CASES:
     hit = [n for n, (x, text) in cands.items() if re.search(title, x["title"]) and re.search(fact, text)]
     print(("ok   " if hit else "FAIL ") + "passages found for " + name + (f" in article {hit}" if hit else ""))
     bad += not hit
-if len(_argv) > 1:
+if len(sys.argv) > 1:
     rec = B.load("recovered_t5.json", [])
     corpus = B.topic_data(5)[1]
     for name, title, fact in CASES:

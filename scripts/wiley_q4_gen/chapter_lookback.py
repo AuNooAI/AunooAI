@@ -15,18 +15,21 @@ is kept as lookback_before_relabel.json.
 """
 import json, os, shutil, subprocess, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-n, DRY = int(sys.argv[1]), "--dry-run" in sys.argv
-_argv, sys.argv = sys.argv, [sys.argv[0]]
+import paths  # noqa: E402
+HERE = paths.HERE
 import brief as B  # noqa: E402
-sys.argv = _argv
 S = B.S
-OUT = os.path.join(HERE, "out", f"t{n}")
+n = OUT = None                      # set by main()
+DRY = False
 P = lambda f: os.path.join(OUT, f)
 
 
-def main():
+def main(argv=None):
+    global n, OUT, DRY
+    argv = sys.argv if argv is None else argv
+    n, DRY = int(argv[1]), "--dry-run" in argv
+    OUT = paths.topic_dir(n)
+    paths.enter_site()
     src = P("lookback_before_relabel.json") if os.path.exists(P("lookback_before_relabel.json")) else P("lookback.json")
     lb = json.load(open(src, encoding="utf8"))
     items, q3_date = S.q3_items(n)
@@ -58,7 +61,7 @@ def main():
     lb["counts"]["not_stated"] = (json.load(open(src, encoding="utf8"))["counts"]).get("not_stated", 0)
     json.dump(lb, open(P("lookback.json"), "w", encoding="utf8"), indent=1, ensure_ascii=False)
     print(json.dumps({"topic": n, "judged": len(pairs), "before": json.load(open(src, encoding="utf8"))["counts"], "after": lb["counts"]}))
-    p = subprocess.run([sys.executable, os.path.join(HERE, "render_one.py"), str(n)], capture_output=True, text=True, cwd="/home/orochford/tenants/wileytest.aunoo.ai")
+    p = subprocess.run([sys.executable, os.path.join(HERE, "render_one.py"), str(n)], capture_output=True, text=True, cwd=paths.ROOT, env=paths.child_env())
     print("rendered" if p.returncode == 0 else "RENDER FAILED: " + (p.stdout + p.stderr)[-500:])
 
 
