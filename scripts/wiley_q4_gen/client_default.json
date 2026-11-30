@@ -1,0 +1,65 @@
+{
+ "_about": "What differs between clients and quarters for the executive brief. brief.py, render_brief.py and run_brief.py read this file: <inputs>/client.json when the inputs folder has one, otherwise this default. Changing a value that a model is shown (question, client_kind, gaps, other, watch_by) starts the affected steps again.",
+ "client": "Wiley",
+ "client_kind": "scientific publisher",
+ "question": "Who controls how research reaches its readers once AI tools sit between publishers and readers?",
+ "watch_by": "2027-03-31",
+ "topics": [
+  1,
+  2,
+  3,
+  5,
+  6
+ ],
+ "gaps": {
+  "bypass": "an AI provider or AI tool reaching researchers or readers without going through the publisher",
+  "commercial": "a new commercial role, product, service or revenue line for a publisher",
+  "strategy": "a publisher's own AI strategy, AI product or AI licensing"
+ },
+ "other": {
+  "integrity": "research integrity, retractions, peer review or trust",
+  "rules": "funder, government or court rules",
+  "access": "access, pricing, subscriptions or open access terms",
+  "funding": "research funding and who pays"
+ },
+ "peers": [
+  "Elsevier",
+  "RELX",
+  "Springer Nature",
+  "Taylor & Francis",
+  "Informa",
+  "Sage",
+  "SAGE",
+  "Wolters Kluwer",
+  "Frontiers",
+  "MDPI",
+  "IEEE",
+  "Oxford University Press",
+  "Cambridge University Press",
+  "American Chemical Society"
+ ],
+ "ai_companies": [
+  "OpenAI",
+  "Anthropic",
+  "Google",
+  "Microsoft",
+  "Perplexity",
+  "OpenEvidence",
+  "AWS",
+  "Amazon",
+  "Meta",
+  "ChatGPT",
+  "Gemini",
+  "Claude",
+  "Copilot",
+  "LeapSpace",
+  "Clarivate",
+  "Digital Science",
+  "Dimensions"
+ ],
+ "other_named": [
+  "JAMA Network",
+  "BMJ",
+  "ClinicalKey"
+ ]
+}

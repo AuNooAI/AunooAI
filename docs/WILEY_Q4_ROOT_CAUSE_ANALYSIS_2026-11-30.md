@@ -275,8 +275,9 @@ and it was taken on one topic of five.
 
 - **The live site still has the 9 November writer.** Pressing the report button in the app today reproduces
   cause 1. [measured 30 Nov]
-- **The generator is not in version control.** It is 23 scripts and 6,407 lines, untracked, in a production
-  folder. [measured 30 Nov]
+- **The generator had no version control until today.** It is 23 scripts and 6,407 lines, untracked, in a
+  production folder. [measured 30 Nov] A copy is now committed at `scripts/wiley_q4_gen/`. Its frozen inputs and
+  saved model replies, which the brief is rebuilt from, are still only in the production folder.
 - **There is still no release step** (cause 3). The allow-list for a client folder was planned and not built.
 - **The reasoning check has no test set that can measure it.** Its two passes agreed on 12 of 21 holds on the
   brief and 8 of 14 on a chapter. Nobody has labelled a set of sound and unsound analysis sentences.
@@ -294,7 +295,7 @@ and it was taken on one topic of five.
 | Reasoning check flags; an editor decides; no model rewrites analysis in a loop | 2 | Done |
 | Client copy strips internal notes | 3 | Done for the brief |
 | Spend limits per run and per topic, with a ledger | 7 | Done in `work/q4_gen/` |
-| Put the generator in version control, in the canonical repository | all | **Not done** |
+| Put the generator in version control, in the canonical repository | all | Done 30 Nov for the code (`scripts/wiley_q4_gen/`). The frozen inputs are **not** backed up there |
 | Point the app's report button at the new generator, or switch it off for Wiley | 1 | **Not done** |
 | A release script: builds the client folder from a list of allowed files and refuses unless the review verdict is "ready" | 3 | **Not done** |
 | Write the acceptance test for a report before the cycle starts: who reads it, how long it takes, what they must find | 4 | Thresholds agreed 27 Nov (90% coverage, 45 minutes, at most three rewrites of a judgment). Not yet run on a pilot |
@@ -304,9 +305,8 @@ and it was taken on one topic of five.
 | A labelled set of about 40 analysis sentences to measure the reasoning check | open problem | **Not done** |
 | For my own claims: mark read, agent-reported or assumed; read the rendered pages before saying done | 8 | Practice, not enforced |
 
-In order, I would do the version-control step first, because the only generator that works exists as one
-untracked copy. The release script comes second, since cause 3 can repeat on the next send. The app's report
-button comes third. The Q1 2027 cycle should start from the acceptance test, not from a build.
+The code is now under version control. Of what is left, the release script comes first, since cause 3 can repeat
+on the next send. The app's report button comes second. The Q1 2027 cycle should start from the acceptance test, not from a build.
 
 ## 9. What I could not establish
 

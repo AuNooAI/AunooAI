@@ -35,8 +35,16 @@ Measured today, read-only:
 
 Rows marked `[notes]` in the document come from saved session notes and were not re-verified.
 
+### Generator copied into the repository
+**`scripts/wiley_q4_gen/`** is a copy of the generator that produced the package: 23 scripts and the client settings
+from `work/q4_gen/` on wileytest, plus the four package and mail scripts under `package/`. Until today the only copy
+was untracked in that production folder. `brief.py` is byte-identical to the working copy and every script
+compiles. A `conftest.py` keeps the site's test run from collecting the generator's own test scripts. The frozen
+inputs and saved model replies are not copied, so this code alone does not reproduce the brief.
+
 ### Propagation
-Documentation only. No code, configuration or database changed on any site.
+No code, configuration or database changed on any site. The working generator still runs from the wileytest
+folder; the repository copy is for history.
 
 ## 2026-11-28 — Humanizer: a patch mode that code reviews, used for the Wiley executive letter
 
