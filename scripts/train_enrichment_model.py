@@ -123,6 +123,9 @@ def parse_args():
     parser.add_argument('--device', type=str, default='auto',
                         choices=['auto', 'cpu', 'cuda'],
                         help='Device to train on (default: auto)')
+    parser.add_argument('--output-dir', type=str, default=str(OUTPUT_DIR / "final"),
+                        help='Where to save the trained model, tokenizer and model_config.json '
+                             '(default: models/enrichment_model/final, the live model)')
     return parser.parse_args()
 
 
@@ -134,13 +137,15 @@ class MultiTaskModel(PreTrainedModel):
     for each enrichment task.
     """
 
-    def __init__(self, config, task_configs: Dict[str, Dict]):
+    def __init__(self, config, task_configs: Dict[str, Dict],
+                 class_weights: Optional[Dict[str, torch.Tensor]] = None):
         """
         Initialize multi-task model.
 
         Args:
             config: Base model config
             task_configs: Dict mapping task names to their configs
+            class_weights: Optional per-task loss weights (--use-class-weights)
         """
         super().__init__(config)
 
@@ -154,6 +159,15 @@ class MultiTaskModel(PreTrainedModel):
         for task_name, task_config in task_configs.items():
             num_labels = task_config['num_labels']
             self.classifiers[task_name] = nn.Linear(config.hidden_size, num_labels)
+
+        # Per-task class weights for the loss. Non-persistent buffers: they
+        # follow the model to its device but stay out of the saved weights, so
+        # the enrichment service loads the file exactly as before.
+        self._weighted_tasks = []
+        for task_name, weights in (class_weights or {}).items():
+            if task_name in task_configs:
+                self.register_buffer(f"class_weight_{task_name}", weights.float(), persistent=False)
+                self._weighted_tasks.append(task_name)
 
         # Initialize weights
         self.post_init()
@@ -199,7 +213,12 @@ class MultiTaskModel(PreTrainedModel):
                     # Filter out -100 (ignore index)
                     mask = task_labels != -100
                     if mask.any():
-                        task_loss = loss_fct(task_logits[mask], task_labels[mask])
+                        if task in self._weighted_tasks:
+                            task_loss = nn.functional.cross_entropy(
+                                task_logits[mask], task_labels[mask],
+                                weight=getattr(self, f"class_weight_{task}"))
+                        else:
+                            task_loss = loss_fct(task_logits[mask], task_labels[mask])
                         task_losses.append(task_loss)
 
             # Average loss across tasks
@@ -264,6 +283,29 @@ def prepare_task_configs(label_mappings: Dict, tasks: List[str]) -> Dict[str, Di
             logger.info(f"Task '{task}': {task_configs[task]['num_labels']} labels")
 
     return task_configs
+
+
+def compute_class_weights(train_df: pd.DataFrame, task_configs: Dict[str, Dict]) -> Dict[str, torch.Tensor]:
+    """Balanced loss weights per task: n_samples / (n_classes * class_count).
+
+    A class with no training rows keeps weight 1.0 (it never appears in the
+    loss, and a division by zero would poison the tensor).
+    """
+    weights = {}
+    for task, config in task_configs.items():
+        if task not in train_df.columns:
+            continue
+        label2id = config['label2id']
+        ids = [label2id[str(x)] for x in train_df[task] if pd.notna(x) and str(x) in label2id]
+        if not ids:
+            continue
+        counts = np.bincount(ids, minlength=config['num_labels']).astype(float)
+        w = np.ones(config['num_labels'], dtype=float)
+        seen = counts > 0
+        w[seen] = len(ids) / (seen.sum() * counts[seen])
+        weights[task] = torch.tensor(w, dtype=torch.float)
+        logger.info(f"Class weights for '{task}': {dict(zip(config['labels'], np.round(w, 3)))}")
+    return weights
 
 
 def prepare_text(row) -> str:
@@ -425,6 +467,14 @@ def compute_metrics_factory(task_configs: Dict[str, Dict]):
         """Compute metrics for all tasks."""
         predictions, labels = eval_pred
 
+        # With one task the arrays can arrive bare instead of in a 1-tuple.
+        # Indexing them by task position would then cut along the batch axis.
+        if len(task_configs) == 1:
+            if isinstance(predictions, np.ndarray):
+                predictions = (predictions,)
+            if isinstance(labels, np.ndarray):
+                labels = (labels,)
+
         # Handle the case where predictions is a dict
         if isinstance(predictions, dict):
             logits = predictions
@@ -540,7 +590,9 @@ def train(args):
     # Load base config and create model
     logger.info(f"Creating multi-task model with {len(task_configs)} heads")
     config = AutoConfig.from_pretrained(model_name)
-    model = MultiTaskModel(config, task_configs)
+    class_weights = compute_class_weights(train_df, task_configs) if args.use_class_weights else None
+    logger.info(f"Class weights: {'on' if class_weights else 'off'}")
+    model = MultiTaskModel(config, task_configs, class_weights=class_weights)
 
     # Load pretrained weights into encoder
     pretrained = AutoModel.from_pretrained(model_name)
@@ -613,7 +665,7 @@ def train(args):
             logger.info(f"  {key}: {value}")
 
     # Save model
-    final_dir = OUTPUT_DIR / "final"
+    final_dir = Path(args.output_dir)
     final_dir.mkdir(parents=True, exist_ok=True)
     logger.info(f"\nSaving model to {final_dir}")
 
@@ -640,6 +692,7 @@ def train(args):
             "epochs": args.epochs,
             "batch_size": args.batch_size,
             "learning_rate": args.lr,
+            "use_class_weights": bool(args.use_class_weights),
         },
         "metrics": {k: v for k, v in test_results.items() if isinstance(v, (int, float))},
     }

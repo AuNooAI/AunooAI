@@ -268,25 +268,12 @@ class SLMIntegration:
     ) -> Dict[str, Any]:
         """Enrich article using LLM (existing pipeline)."""
         try:
-            from app.analyzers.article_analyzer import ArticleAnalyzer
-            from app.database import get_database_instance
-
-            db = get_database_instance()
-            model_name = db.facade.get_setting('llm_model', 'bedrock-kimi-k2-5')
-
-            analyzer = ArticleAnalyzer(model_name=model_name)
-
-            # This would call the full analysis - simplified for now
-            # In production, integrate with the actual ArticleAnalyzer
-            result = {
-                'sentiment': None,
-                'time_to_impact': None,
-                'driver_type': None,
-                'future_signal': None,
-                'category': None,
-                'source': 'llm',
-            }
-            return result
+            # The enrichment service's own LLM path. This used to build an
+            # ArticleAnalyzer, never call it, and return None for every field
+            # labelled as an LLM answer.
+            from app.services.enrichment_service import get_enrichment_service
+            service = self.enrichment_service or get_enrichment_service()
+            return service.enrich(title, summary, force_llm=True)
 
         except Exception as e:
             logger.error(f"LLM enrichment failed: {e}")

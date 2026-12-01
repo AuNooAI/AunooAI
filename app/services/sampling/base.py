@@ -41,7 +41,7 @@ class SamplingContext:
             self.categories_seen[category] = self.categories_seen.get(category, 0) + 1
 
             # Count sources
-            source = article.get('source') or article.get('source_name') or 'Unknown'
+            source = article.get('source') or article.get('source_name') or article.get('news_source') or 'Unknown'
             self.sources_seen[source] = self.sources_seen.get(source, 0) + 1
 
             # Count topics

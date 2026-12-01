@@ -468,6 +468,11 @@ JSON response:"""
         Returns:
             List of enrichment results
         """
+        if force_slm and not force_llm and not self.is_available():
+            # Say so, instead of failing inside _get_predictions on a
+            # tokenizer that was never loaded.
+            raise RuntimeError("SLM enrichment model is not available")
+
         if force_llm or (not force_slm and not self.is_available()):
             # Use LLM for all
             return [

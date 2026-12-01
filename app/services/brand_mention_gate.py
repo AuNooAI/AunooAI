@@ -39,7 +39,6 @@ from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
-_BRAND_TOPIC_RE = re.compile(r"^Brand Monitoring\s+(.+)$", re.I)
 _WINDOW = 200      # characters either side of a mention that count as its context
 # Start of the explanation written when a mention is kept. The Brand Watcher
 # classification selects on it (kept_mentions_sql), so keep the two in step.
@@ -148,10 +147,13 @@ def _load(conn=None) -> Dict[str, Dict[str, Any]]:
 
 
 def brand_for_topic(topic: str, conn=None) -> Optional[Dict[str, Any]]:
-    m = _BRAND_TOPIC_RE.match((topic or "").strip())
-    if not m:
+    # Both live naming conventions ("Brand Monitoring X" and "X - Brand Watch"),
+    # through the one resolver every relevance tier uses.
+    from app.services.hybrid_relevance_service import brand_name_from_topic
+    name = brand_name_from_topic(topic)
+    if not name:
         return None
-    return _load(conn).get(m.group(1).strip().lower())
+    return _load(conn).get(name.lower())
 
 
 def host_of(url: str) -> str:

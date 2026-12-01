@@ -23,6 +23,7 @@ Usage:
 """
 
 import logging
+import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -252,8 +253,15 @@ class FinetuningService:
             logger.info(f"[{run_id}] Step 1/3: Exporting training data...")
             self._update_run_status(run_id, 'exporting')
 
-            # Use venv python
-            python_path = str(BASE_DIR / ".venv" / "bin" / "python")
+            # The interpreter this app runs under; the project venv when the
+            # app was started some other way and a venv is present.
+            python_path = sys.executable
+            if not python_path:
+                for candidate in (BASE_DIR / ".venv" / "bin" / "python",
+                                  BASE_DIR / ".venv" / "Scripts" / "python.exe"):
+                    if candidate.exists():
+                        python_path = str(candidate)
+                        break
 
             export_cmd = [
                 python_path, "scripts/export_training_data_for_deberta.py",
@@ -280,12 +288,20 @@ class FinetuningService:
             logger.info(f"[{run_id}] Step 2/3: Training DeBERTa model...")
             self._update_run_status(run_id, 'training')
 
+            # Train into the run's own directory. The script used to write
+            # to models/enrichment_model/final, the live model, so a training
+            # run replaced production before anyone called hot_swap_model().
+            run_model_path = output_dir / "model"
             train_cmd = [
                 python_path, "scripts/train_enrichment_model.py",
                 "--epochs", "3",
                 "--batch-size", "16",
                 "--device", "cpu",  # GPU occupied by vLLM
+                "--output-dir", str(run_model_path),
             ]
+            tasks = [f for f in (fields or []) if f in ENRICHMENT_FIELDS]
+            if tasks:
+                train_cmd.extend(["--tasks"] + tasks)
 
             result = subprocess.run(
                 train_cmd,
@@ -303,16 +319,10 @@ class FinetuningService:
             # Step 3: Copy model to run directory and mark complete
             logger.info(f"[{run_id}] Step 3/3: Finalizing...")
 
-            model_path = MODELS_DIR / "final"
-            if model_path.exists():
-                import shutil
-                run_model_path = output_dir / "model"
-                if run_model_path.exists():
-                    shutil.rmtree(run_model_path)
-                shutil.copytree(model_path, run_model_path)
-
-                # Parse metrics from training output
-                metrics = self._parse_training_metrics(result.stdout)
+            if (run_model_path / "pytorch_model.bin").exists():
+                # The script logs its metrics through `logging`, which writes
+                # to stderr; stdout alone never held them.
+                metrics = self._parse_training_metrics((result.stdout or "") + "\n" + (result.stderr or ""))
 
                 self._update_run_status(
                     run_id, 'completed',
@@ -549,14 +559,16 @@ class FinetuningService:
             logger.info(f"Deployed new model from {model_path}")
 
             # Update run status
-            from sqlalchemy import text as sa_text
+            # A plain string: the cursor wrapper tests `'?' in query` and
+            # wraps it in text() itself, so a TextClause raised TypeError here
+            # after the model files had already been swapped.
             with db.get_connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute(sa_text("""
+                cursor.execute("""
                     UPDATE training_runs
                     SET status = 'deployed'
                     WHERE run_id = :run_id
-                """), {'run_id': run_id})
+                """, {'run_id': run_id})
                 conn.commit()
 
             # Reload enrichment service

@@ -87,7 +87,7 @@ def backfill_training_samples(limit: int = None, topic: str = None, batch_size: 
                             INSERT INTO enrichment_training_samples
                             (article_uri, topic, field_name, field_value, source, confidence)
                             VALUES (:uri, :topic, :field, :value, :source, :confidence)
-                            ON CONFLICT (article_uri, field_name) DO NOTHING
+                            ON CONFLICT DO NOTHING
                         """, {
                             'uri': uri,
                             'topic': art_topic,

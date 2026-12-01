@@ -381,8 +381,14 @@ _scorer_instance: Optional[RelevanceScorer] = None
 
 
 def get_relevance_scorer(config: Optional[RelevanceScoringConfig] = None) -> RelevanceScorer:
-    """Get the global relevance scorer instance."""
+    """The shared default scorer, or a separate one for a custom config.
+
+    A custom config used to replace the shared instance, so one caller's
+    thresholds leaked into every later default caller.
+    """
     global _scorer_instance
-    if _scorer_instance is None or config is not None:
-        _scorer_instance = RelevanceScorer(config)
+    if config is not None:
+        return RelevanceScorer(config)
+    if _scorer_instance is None:
+        _scorer_instance = RelevanceScorer()
     return _scorer_instance

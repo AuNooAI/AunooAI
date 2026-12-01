@@ -2716,6 +2716,7 @@ async def analyze_relevance(
         
         # Fetch articles from database
         articles = []
+        stored_rows = {}  # uri -> the row as stored, to protect another topic's verdict
 
         for uri in request.article_uris:
             article_row = db.facade.get_articles_by_url(uri)
@@ -2725,6 +2726,7 @@ async def analyze_relevance(
                 continue
 
             article = dict(article_row)
+            stored_rows[article['uri']] = article
 
             # Try to get raw content if available
             raw_row = db.facade.get_raw_articles_markdown_by_url(uri)
@@ -2774,15 +2776,34 @@ async def analyze_relevance(
                 extracted_topics = json.dumps(analyzed_article.get('extracted_article_topics', []))
                 extracted_keywords = json.dumps(analyzed_article.get('extracted_article_keywords', []))
 
-                updated_article_count = db.facade.update_article_by_url((
-                    analyzed_article.get('topic_alignment_score', 0.0),
-                    analyzed_article.get('keyword_relevance_score', 0.0),
-                    analyzed_article.get('confidence_score', 0.0),
-                    analyzed_article.get('overall_match_explanation', ''),
-                    extracted_topics,
-                    extracted_keywords,
-                    analyzed_article['uri']
-                ))
+                # The article row is shared by every topic that matched it.
+                # When it was approved under another topic with a higher
+                # score, a rescore under this topic must not lower what that
+                # topic's readers see; this topic's verdict still goes on its
+                # own match row below.
+                stored = stored_rows.get(analyzed_article['uri']) or {}
+                stored_topic = (stored.get('topic') or '').strip()
+                stored_score = stored.get('topic_alignment_score')
+                new_score = analyzed_article.get('topic_alignment_score', 0.0) or 0.0
+                keep_shared_row = bool(
+                    request.topic and stored_topic and stored_topic != request.topic
+                    and stored.get('ingest_status') == 'approved'
+                    and isinstance(stored_score, (int, float)) and stored_score > new_score)
+                if keep_shared_row:
+                    logger.info(f"Kept the shared row for {analyzed_article['uri']}: approved under "
+                                f"'{stored_topic}' at {stored_score:.2f}, rescored under "
+                                f"'{request.topic}' at {new_score:.2f}")
+                    updated_article_count = 1
+                else:
+                    updated_article_count = db.facade.update_article_by_url((
+                        analyzed_article.get('topic_alignment_score', 0.0),
+                        analyzed_article.get('keyword_relevance_score', 0.0),
+                        analyzed_article.get('confidence_score', 0.0),
+                        analyzed_article.get('overall_match_explanation', ''),
+                        extracted_topics,
+                        extracted_keywords,
+                        analyzed_article['uri']
+                    ))
 
                 if updated_article_count > 0:
                     updated_count += 1
@@ -2796,7 +2817,12 @@ async def analyze_relevance(
                             if group_thr is None:
                                 group_thr = db.facade.get_min_relevance_threshold()
                             score = analyzed_article.get('topic_alignment_score', 0.0)
-                            await AutomatedIngestService(db).async_db.record_group_relevance(
+                            # The async database directly. This line used to
+                            # name AutomatedIngestService, which this function
+                            # never imported, so the NameError was swallowed
+                            # below and no group verdict was ever written.
+                            from app.services.async_db import get_async_database_instance
+                            await get_async_database_instance().record_group_relevance(
                                 analyzed_article['uri'], request.topic, score,
                                 'approved' if score >= (group_thr or 0.0) else 'filtered_relevance')
                         except Exception as group_err:
@@ -3168,10 +3194,11 @@ async def bulk_process_topic(
 
             # Initialize async database
             await initialize_async_db()
-            service = AutomatedIngestService(db)
 
-            # Get article counts
-            all_articles, unprocessed_articles = await service.async_db.get_topic_articles(request.topic_id)
+            # Get article counts. Straight from the async database: building
+            # an AutomatedIngestService here left its thread pool open.
+            from app.services.async_db import get_async_database_instance
+            all_articles, unprocessed_articles = await get_async_database_instance().get_topic_articles(request.topic_id)
 
             total_count = len(all_articles)
             unprocessed_count = len(unprocessed_articles)
@@ -3208,6 +3235,9 @@ async def bulk_process_topic(
             "check_status_url": f"/keyword-monitor/bulk-process-status/{job_id}"
         }
 
+    except HTTPException:
+        # The 400s above are the caller's mistake, not a server error.
+        raise
     except Exception as e:
         logger.error(f"Error starting bulk topic processing: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))

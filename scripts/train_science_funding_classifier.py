@@ -292,17 +292,27 @@ def train(
 
     # Find optimal threshold
     print("\nThreshold optimization:")
+    # Chosen on the validation set. Choosing it on the test set made the
+    # reported test score the best of seven tries, not a held-out result.
+    val_predictions = trainer.predict(val_ds)
+    val_probs = torch.sigmoid(torch.tensor(val_predictions.predictions)).numpy()
+    val_labels = val_predictions.label_ids.astype(int)
     best_threshold = 0.5
     best_f1 = 0
     for threshold in [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6]:
-        t_preds = (torch.sigmoid(torch.tensor(predictions.predictions)).numpy() > threshold).astype(int)
-        f1 = f1_score(labels, t_preds, average="micro", zero_division=0)
-        print(f"  threshold={threshold:.2f}: F1={f1:.4f}")
+        t_preds = (val_probs > threshold).astype(int)
+        f1 = f1_score(val_labels, t_preds, average="micro", zero_division=0)
+        print(f"  threshold={threshold:.2f}: validation F1={f1:.4f}")
         if f1 > best_f1:
             best_f1 = f1
             best_threshold = threshold
 
-    print(f"  Best threshold: {best_threshold} (F1={best_f1:.4f})")
+    print(f"  Best threshold: {best_threshold} (validation F1={best_f1:.4f})")
+    # The test set is read once, at the threshold the validation set chose.
+    test_probs = torch.sigmoid(torch.tensor(predictions.predictions)).numpy()
+    test_f1_at_best = f1_score(labels, (test_probs > best_threshold).astype(int),
+                               average="micro", zero_division=0)
+    print(f"  Test F1 at that threshold: {test_f1_at_best:.4f}")
 
     # Save model
     print(f"\nSaving model to {final_path}")
@@ -318,6 +328,8 @@ def train(
         "label2id": {cat: i for i, cat in enumerate(categories)},
         "num_labels": num_labels,
         "recommended_threshold": best_threshold,
+        "recommended_threshold_chosen_on": "validation",
+        "test_f1_micro_at_recommended_threshold": float(test_f1_at_best),
         "test_metrics": {k: float(v) for k, v in test_results.items()},
         "training_config": {
             "epochs": epochs,

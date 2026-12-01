@@ -3444,25 +3444,35 @@ async def record_article_preference(
                     "source": article[3],
                 })
 
-                # Upsert into training feedback table
-                conn.execute(text("""
-                    INSERT INTO user_relevance_feedback
-                        (article_uri, topic, user_id, feedback_type, relevance_score, article_metadata)
-                    VALUES (:uri, :topic, :user_id, :feedback_type, :relevance_score, CAST(:metadata AS jsonb))
-                    ON CONFLICT (article_uri, user_id)
-                    DO UPDATE SET
-                        feedback_type = EXCLUDED.feedback_type,
-                        relevance_score = EXCLUDED.relevance_score,
-                        article_metadata = EXCLUDED.article_metadata,
-                        created_at = NOW()
-                """), {
+                # One row per (article, topic, user): update, else insert.
+                # user_id used to be NULL, which a unique key never matches,
+                # so each click added a row. Works before and after act_004.
+                fb_params = {
                     "uri": request.uri,
                     "topic": topic,
-                    "user_id": None,
+                    "user_id": "anonymous",
                     "feedback_type": feedback_type,
                     "relevance_score": article[4],
                     "metadata": metadata,
-                })
+                }
+                updated = conn.execute(text("""
+                    UPDATE user_relevance_feedback
+                       SET user_id = :user_id,
+                           feedback_type = :feedback_type,
+                           relevance_score = :relevance_score,
+                           article_metadata = CAST(:metadata AS jsonb),
+                           created_at = NOW()
+                     WHERE id = (SELECT id FROM user_relevance_feedback
+                                  WHERE article_uri = :uri AND topic = :topic
+                                    AND COALESCE(user_id, 'anonymous') = :user_id
+                                  ORDER BY created_at DESC, id DESC LIMIT 1)
+                """), fb_params)
+                if not updated.rowcount:
+                    conn.execute(text("""
+                        INSERT INTO user_relevance_feedback
+                            (article_uri, topic, user_id, feedback_type, relevance_score, article_metadata)
+                        VALUES (:uri, :topic, :user_id, :feedback_type, :relevance_score, CAST(:metadata AS jsonb))
+                    """), fb_params)
                 conn.commit()
 
         return {"success": True, "message": f"Article preference '{request.preference}' recorded"}

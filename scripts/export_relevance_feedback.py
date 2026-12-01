@@ -19,7 +19,7 @@ from datetime import datetime
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.database import get_db
+from app.database import get_database_instance
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -36,10 +36,14 @@ def export_relevance_feedback(output_dir: str = "data/training", min_samples: in
     Returns:
         dict with export statistics
     """
-    db = get_db()
-    cursor = db.cursor()
+    # app.database has no get_db(); the script could not be imported at all.
+    with get_database_instance().get_connection() as conn:
+        rows = _fetch_feedback_rows(conn.cursor())
+    return _write_feedback_export(rows, output_dir, min_samples)
 
-    # Get all feedback with article content
+
+def _fetch_feedback_rows(cursor) -> list:
+    """All feedback with its article content."""
     cursor.execute("""
         SELECT
             f.article_uri,
@@ -50,17 +54,21 @@ def export_relevance_feedback(output_dir: str = "data/training", min_samples: in
             f.embedding_score,
             f.created_at,
             a.title,
-            a.content,
+            r.raw_markdown AS content,
             a.summary,
             a.category,
             a.news_source,
             a.tags
         FROM user_relevance_feedback f
         JOIN articles a ON f.article_uri = a.uri
+        LEFT JOIN raw_articles r ON r.uri = a.uri
         ORDER BY f.topic, f.created_at
     """)
 
-    rows = cursor.fetchall()
+    return cursor.fetchall()
+
+
+def _write_feedback_export(rows: list, output_dir: str, min_samples: int) -> dict:
     logger.info(f"Found {len(rows)} feedback records")
 
     # Organize by topic

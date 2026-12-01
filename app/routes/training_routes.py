@@ -5,8 +5,10 @@ API endpoints for the Adaptive Classification Training System.
 Provides sample counts, training status, finetuning triggers, and run management.
 """
 
+import json
 import logging
 import os
+import sys
 import threading
 from collections import defaultdict, deque
 from datetime import datetime, timedelta
@@ -778,7 +780,9 @@ async def initialize_topic_samples(
                 result = conn.execute(
                     "SELECT COUNT(*) FROM articles WHERE topic = :topic",
                     {"topic": topic})
-                total = result.scalar()
+                # The cursor wrapper has no .scalar().
+                row = result.fetchone()
+                total = row[0] if row else 0
 
             if total == 0:
                 raise HTTPException(status_code=404, detail=f"No articles found for topic '{topic}'")
@@ -869,6 +873,7 @@ async def initialize_relevance_feedback(
                 FROM articles a
                 LEFT JOIN user_relevance_feedback urf
                     ON a.uri = urf.article_uri AND urf.user_id = 'auto_bootstrap'
+                   AND urf.topic = :topic
                 WHERE a.topic = :topic
                   AND a.analyzed = true
                   AND a.uri IS NOT NULL
@@ -876,6 +881,7 @@ async def initialize_relevance_feedback(
                   AND urf.article_uri IS NULL
                 ORDER BY a.keyword_relevance_score DESC
                 LIMIT :lim
+                ON CONFLICT DO NOTHING
             """, {"topic": topic, "high_thresh": high_threshold, "lim": limit})
             more_count = cursor.rowcount
 
@@ -893,6 +899,7 @@ async def initialize_relevance_feedback(
                 FROM articles a
                 LEFT JOIN user_relevance_feedback urf
                     ON a.uri = urf.article_uri AND urf.user_id = 'auto_bootstrap'
+                   AND urf.topic = :topic
                 WHERE a.topic = :topic
                   AND a.analyzed = true
                   AND a.uri IS NOT NULL
@@ -901,6 +908,7 @@ async def initialize_relevance_feedback(
                   AND urf.article_uri IS NULL
                 ORDER BY a.keyword_relevance_score ASC
                 LIMIT :lim
+                ON CONFLICT DO NOTHING
             """, {"topic": topic, "low_thresh": low_threshold, "lim": limit})
             less_count = cursor.rowcount
 
@@ -1042,13 +1050,22 @@ async def trigger_relevance_training():
         if not os.path.exists(script_path):
             raise HTTPException(status_code=500, detail="Training script not found")
 
-        # Start training in background
-        process = subprocess.Popen(
-            ["python", script_path],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-        )
+        # Start training in background, under the interpreter this app runs
+        # on (a bare "python" is not on the PATH of every server). Output goes
+        # to a log file: nobody read the two pipes, so a long run would have
+        # blocked once they filled.
+        project_root = os.path.dirname(os.path.dirname(script_path))
+        log_dir = os.path.join(project_root, "models", "relevance_classifier")
+        os.makedirs(log_dir, exist_ok=True)
+        log_path = os.path.join(log_dir, "training.log")
+        with open(log_path, "ab") as log_file:
+            process = subprocess.Popen(
+                [sys.executable, script_path],
+                cwd=project_root,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
 
         logger.info(f"Started relevance training with PID {process.pid}, feedback_count={feedback_count}")
 
@@ -1493,34 +1510,45 @@ async def record_relevance_feedback(request: RelevanceFeedbackRequest):
         db = get_database_instance()
         conn = db._temp_get_connection()
 
-        # Upsert feedback (replace if user already gave feedback on this article)
-        result = conn.execute(text("""
-            INSERT INTO user_relevance_feedback
-                (article_uri, topic, user_id, feedback_type, relevance_score,
-                 classifier_score, embedding_score, article_metadata)
-            VALUES (:uri, :topic, :user_id, :feedback_type, :relevance_score,
-                 :classifier_score, :embedding_score, :metadata)
-            ON CONFLICT (article_uri, user_id)
-            DO UPDATE SET
-                feedback_type = EXCLUDED.feedback_type,
-                relevance_score = EXCLUDED.relevance_score,
-                classifier_score = EXCLUDED.classifier_score,
-                embedding_score = EXCLUDED.embedding_score,
-                article_metadata = EXCLUDED.article_metadata,
-                created_at = NOW()
-            RETURNING id, created_at
-        """), {
+        # One row per (article, topic, user). Update first, insert if there
+        # was nothing to update: this runs both before and after migration
+        # act_004 changes the unique key. Until then user_id was stored as
+        # NULL, which a unique key never matches, so every click added a row.
+        params = {
             "uri": request.article_uri,
             "topic": request.topic,
-            "user_id": None,
+            "user_id": "anonymous",
             "feedback_type": request.feedback_type,
             "relevance_score": request.relevance_score,
             "classifier_score": request.classifier_score,
             "embedding_score": request.embedding_score,
-            "metadata": str(request.article_metadata) if request.article_metadata else None,
-        })
-
-        row = result.fetchone()
+            # JSON, not str(dict): Python's repr is not valid JSONB.
+            "metadata": json.dumps(request.article_metadata) if request.article_metadata else None,
+        }
+        row = conn.execute(text("""
+            UPDATE user_relevance_feedback
+               SET user_id = :user_id,
+                   feedback_type = :feedback_type,
+                   relevance_score = :relevance_score,
+                   classifier_score = :classifier_score,
+                   embedding_score = :embedding_score,
+                   article_metadata = CAST(:metadata AS jsonb),
+                   created_at = NOW()
+             WHERE id = (SELECT id FROM user_relevance_feedback
+                          WHERE article_uri = :uri AND topic = :topic
+                            AND COALESCE(user_id, 'anonymous') = :user_id
+                          ORDER BY created_at DESC, id DESC LIMIT 1)
+            RETURNING id, created_at
+        """), params).fetchone()
+        if row is None:
+            row = conn.execute(text("""
+                INSERT INTO user_relevance_feedback
+                    (article_uri, topic, user_id, feedback_type, relevance_score,
+                     classifier_score, embedding_score, article_metadata)
+                VALUES (:uri, :topic, :user_id, :feedback_type, :relevance_score,
+                     :classifier_score, :embedding_score, CAST(:metadata AS jsonb))
+                RETURNING id, created_at
+            """), params).fetchone()
         conn.commit()
 
         logger.info(f"Recorded relevance feedback: {request.feedback_type} for {request.article_uri[:50]}...")
@@ -1811,9 +1839,18 @@ async def get_model_config():
     except:
         pass
 
+    # Phi-3 and Qwen were both read from the same port, so whichever model
+    # was loaded showed as both. Each is "available" only when the server on
+    # its port actually serves it. VLLM_QWEN_PORT is for a server where Qwen
+    # has its own port; here the two systemd units share 8765.
     vllm_port = int(os.getenv("VLLM_PORT", "8765"))
-    phi3_available, phi3_model = check_vllm(vllm_port)
-    qwen_available, qwen_model = check_vllm(vllm_port)
+    qwen_port = int(os.getenv("VLLM_QWEN_PORT", str(vllm_port)))
+    phi3_up, phi3_served = check_vllm(vllm_port)
+    qwen_up, qwen_served = (phi3_up, phi3_served) if qwen_port == vllm_port else check_vllm(qwen_port)
+    phi3_available = bool(phi3_up and "phi" in (phi3_served or "").lower())
+    qwen_available = bool(qwen_up and "qwen" in (qwen_served or "").lower())
+    phi3_model = phi3_served if phi3_available else None
+    qwen_model = qwen_served if qwen_available else None
 
     # Local models with detailed tooltips and live latencies
     local_models = [
@@ -1846,7 +1883,7 @@ async def get_model_config():
             description="Explanations, Category",
             tooltip=f"Qwen2.5-3B-Instruct running on vLLM (GPU). Zero-shot category classification and generates human-readable explanations for classification decisions. Model: {qwen_model or 'Not loaded'}",
             usage="Category classification, Explanation generation",
-            port=vllm_port,
+            port=qwen_port,
             cost="FREE",
         ),
         ModelInfo(

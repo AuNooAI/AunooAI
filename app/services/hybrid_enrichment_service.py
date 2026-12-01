@@ -39,6 +39,7 @@ Usage:
 """
 
 import logging
+import os
 from typing import Any, Dict, List, Optional
 
 from app.services.training_bootstrap_service import (
@@ -270,7 +271,7 @@ class HybridEnrichmentService:
             from litellm import completion
             import json
 
-            VLLM_BASE_URL = os.getenv("VLLM_BASE_URL", "http://localhost:8765/v1")
+            VLLM_BASE_URL = os.getenv("VLLM_QWEN_URL") or os.getenv("VLLM_BASE_URL", "http://localhost:8765/v1")
             VLLM_MODEL = "Qwen/Qwen2.5-3B-Instruct"
 
             # Build classification prompt

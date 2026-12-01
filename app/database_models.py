@@ -1989,7 +1989,7 @@ t_enrichment_training_samples = Table(
     Column('model_used', Text),  # 'gpt-5.4-mini'
     Column('confidence', Float),
     Column('created_at', DateTime(timezone=True), server_default=text('NOW()'), nullable=False),
-    UniqueConstraint('article_uri', 'field_name', name='uq_training_sample_article_field'),
+    UniqueConstraint('article_uri', 'topic', 'field_name', name='uq_training_sample_article_topic_field'),
     Index('idx_training_samples_topic', 'topic'),
     Index('idx_training_samples_field', 'field_name'),
     Index('idx_training_samples_source', 'source'),

@@ -838,7 +838,9 @@ class AutomatedIngestService:
                             
                             results["processed"] += 1
                             results["enriched"] += 1
-                            if result.get("relevance_score", 0) >= self.get_relevance_threshold():
+                            if (result.get("relevance_score") or 0) >= (
+                                    relevance_threshold_override if relevance_threshold_override is not None
+                                    else self.get_relevance_threshold(topic)):
                                 results["relevant"] += 1
                     
                     processed_count += len(batch)
@@ -1490,6 +1492,21 @@ class AutomatedIngestService:
                 except Exception as e:
                     self.logger.warning(f"Failed to save below-threshold article: {e}")
 
+                # Remember the rejection, as the quick gate does. Without this
+                # a URL that passes the quick gate and fails the final one was
+                # scraped and analysed again on every poll of the group.
+                if ledger_ctx is not None:
+                    try:
+                        await loop.run_in_executor(
+                            None,
+                            lambda: ledger_ctx["ledger"].record(
+                                article_uri, ledger_ctx["group_id"], ledger_ctx["version"],
+                                score=relevance_score, threshold=relevance_threshold,
+                            ),
+                        )
+                    except Exception as ledger_err:
+                        self.logger.debug(f"rejected-candidate record skipped for {article_uri}: {ledger_err}")
+
                 return {
                     "status": "filtered",
                     "uri": article_uri,
@@ -1497,7 +1514,7 @@ class AutomatedIngestService:
                     "reason": "relevance_threshold",
                     "threshold": relevance_threshold
                 }
-                
+
         except Exception as e:
             self.logger.error(f"Error processing article {article_uri}: {e}")
             return {

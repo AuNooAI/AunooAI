@@ -208,3 +208,130 @@ def test_harness_normal_run_is_conclusive():
     h = _harness()
     acc, prec, rec, _ = h.metrics([(True, True), (False, True), (True, False), (False, False)])
     assert h.conclusive(acc, prec, rec) and prec == 0.5 and rec == 0.5
+
+
+# --- forced LLM mode: a failed call is not a reject -------------------------------
+
+def test_force_llm_failure_is_unavailable_not_a_reject(monkeypatch):
+    svc = _svc()
+    monkeypatch.setattr(svc, "_compute_llm_score", lambda *a, **k: None)
+    r = svc.score_relevance("Geopolitics", "t", "s", threshold=0.45, force_llm=True)
+    assert r["status"] == "unavailable"
+    assert r["relevant"] is None
+    assert r["score"] == 0.0 and r["llm_score"] is None
+    assert r["confidence"] == "failed"
+
+
+def test_force_llm_answer_decides(monkeypatch):
+    svc = _svc()
+    monkeypatch.setattr(svc, "_compute_llm_score", lambda *a, **k: 0.2)
+    r = svc.score_relevance("Geopolitics", "t", "s", threshold=0.45, force_llm=True)
+    assert r["status"] == "ok" and r["relevant"] is False and r["score"] == 0.2
+    monkeypatch.setattr(svc, "_compute_llm_score", lambda *a, **k: 0.0)
+    r = svc.score_relevance("Geopolitics", "t", "s", threshold=0.45, force_llm=True)
+    assert r["status"] == "ok" and r["relevant"] is False   # a real 0.0 is a verdict
+
+
+def test_llm_prompt_reads_a_bounded_slice_of_the_article(monkeypatch):
+    svc = _svc()
+    seen = {}
+    monkeypatch.setattr(svc, "_compute_external_llm_score", lambda prompt: seen.setdefault("p", prompt) and 0.5)
+    monkeypatch.setattr(svc, "_get_topic_description", lambda topic: None)
+    svc._compute_llm_score("Geopolitics", "title", "x" * 65000)
+    assert "x" * hrs.LLM_SUMMARY_CHARS in seen["p"]
+    assert "x" * (hrs.LLM_SUMMARY_CHARS + 1) not in seen["p"]
+
+
+def test_slm_response_accepts_an_unavailable_result():
+    from app.routes.slm_routes import RelevanceResponse
+    out = RelevanceResponse(topic="t", relevant=None, status="unavailable", score=0.0,
+                            embedding_score=None, classifier_score=None, llm_score=None,
+                            method="llm_only", confidence="failed")
+    assert out.relevant is None and out.status == "unavailable"
+
+
+# --- brand mention gate: both topic naming conventions ---------------------------------
+
+@pytest.mark.parametrize("topic", ["Brand Monitoring Oviva", "Oviva - Brand Watch", "oviva - brand watch"])
+def test_brand_gate_resolves_both_naming_conventions(monkeypatch, topic):
+    from app.services import brand_mention_gate as gate
+    brand = gate.build_brand("Oviva", [], [], {"exclude_context": ["antibiot*"]})
+    monkeypatch.setattr(gate, "_load", lambda conn=None: {"oviva": brand})
+    assert gate.brand_for_topic(topic) is brand
+
+
+@pytest.mark.parametrize("topic", ["Geopolitics", "Market Monitoring SOC Automation", "", None])
+def test_brand_gate_ignores_non_brand_topics(monkeypatch, topic):
+    from app.services import brand_mention_gate as gate
+    monkeypatch.setattr(gate, "_load", lambda conn=None: {"geopolitics": {"display_name": "x"}})
+    assert gate.brand_for_topic(topic) is None
+
+
+# --- research scorer: a custom config does not replace the shared scorer ---------------
+
+def test_custom_config_scorer_does_not_replace_the_shared_one(monkeypatch):
+    monkeypatch.setattr(rsc, "_scorer_instance", None)
+    shared = rsc.get_relevance_scorer()
+    custom = rsc.get_relevance_scorer(rsc.RelevanceScoringConfig(relevance_threshold=0.9))
+    assert custom is not shared
+    assert custom.config.relevance_threshold == 0.9
+    assert rsc.get_relevance_scorer() is shared
+
+
+# --- model hot swap: the status update goes through the cursor wrapper -----------------
+
+def test_hot_swap_marks_the_run_deployed_through_the_cursor_wrapper(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+    from app.database import PostgreSQLConnectionWrapper
+    from app.services import finetuning_service as fts
+    from app.services import enrichment_service
+
+    class FakeSqlalchemyConnection:
+        def __init__(self):
+            self.statements, self.commits = [], 0
+
+        def execute(self, clause, params=None):
+            self.statements.append((str(clause), params))
+
+        def commit(self):
+            self.commits += 1
+
+    raw = FakeSqlalchemyConnection()
+
+    class FakeDb:
+        @contextmanager
+        def get_connection(self):
+            yield PostgreSQLConnectionWrapper(raw)
+
+    new_model = tmp_path / "run" / "model"
+    new_model.mkdir(parents=True)
+    (new_model / "pytorch_model.bin").write_text("new")
+    live = tmp_path / "final"
+    live.mkdir()
+    (live / "pytorch_model.bin").write_text("old")
+    monkeypatch.setattr(fts, "CURRENT_MODEL_PATH", live)
+    monkeypatch.setattr(fts, "BACKUP_MODEL_PATH", tmp_path / "backup")
+
+    reloaded = []
+
+    class FakeEnrichment:
+        def load_models(self, force_reload=False):
+            reloaded.append(force_reload)
+
+    monkeypatch.setattr(enrichment_service, "get_enrichment_service", lambda: FakeEnrichment())
+
+    svc = fts.FinetuningService()
+    monkeypatch.setattr(svc, "_get_db", lambda: FakeDb())
+
+    async def fake_status(run_id):
+        return {"status": "completed", "model_path": str(new_model)}
+
+    monkeypatch.setattr(svc, "get_run_status", fake_status)
+
+    assert asyncio.run(svc.hot_swap_model("run-1")) is True
+    assert (live / "pytorch_model.bin").read_text() == "new"
+    assert (tmp_path / "backup" / "pytorch_model.bin").read_text() == "old"
+    assert reloaded == [True]
+    sql, params = raw.statements[-1]
+    assert "SET status = 'deployed'" in sql and params == {"run_id": "run-1"}
+    assert raw.commits == 1

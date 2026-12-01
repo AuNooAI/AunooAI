@@ -2733,7 +2733,11 @@ async def _run_classification_task_inline(run_id: int, brand_id: Optional[int], 
                             _r = await _bw_asyncio.to_thread(
                                 _brand_rel_svc.score_relevance,
                                 brand_topic, title, (summary or '')[:2000], keywords=search_terms)
-                            brand_rel = float(_r.get("score") or 0.0)
+                            # No engine answered: leave the score empty (the
+                            # upsert keeps any earlier one) instead of storing
+                            # 0.0, which readers take for "judged off-topic".
+                            if _r.get("status") != "unavailable":
+                                brand_rel = float(_r.get("score") or 0.0)
                         except Exception as e:
                             logger.debug(f"brand relevance scoring failed for {uri}: {e}")
                     for cat in categories:

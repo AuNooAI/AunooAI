@@ -34,7 +34,9 @@ class RelevanceRequest(BaseModel):
 
 class RelevanceResponse(BaseModel):
     topic: str
-    relevant: bool
+    # None with status "unavailable": no engine answered, which is not a reject.
+    relevant: Optional[bool] = None
+    status: Optional[str] = None
     score: float
     embedding_score: Optional[float]
     classifier_score: Optional[float]

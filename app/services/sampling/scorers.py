@@ -38,7 +38,7 @@ class SourceQualityScorer(ArticleScorer):
         self.weight = weight
 
     def score(self, article: Dict, context: SamplingContext) -> float:
-        source = (article.get('source') or article.get('source_name') or '').lower()
+        source = (article.get('source') or article.get('source_name') or article.get('news_source') or '').lower()
 
         if any(hs in source for hs in HIGH_QUALITY_SOURCES):
             return 100.0
@@ -197,7 +197,7 @@ class DiversityScorer(ArticleScorer):
 
         # Source diversity score
         if context.sources_seen and self.source_weight > 0:
-            source = article.get('source') or article.get('source_name') or 'Unknown'
+            source = article.get('source') or article.get('source_name') or article.get('news_source') or 'Unknown'
             src_count = context.sources_seen.get(source, 0)
             src_freq = src_count / context.total_articles if context.total_articles > 0 else 1
             src_score = (1 - src_freq) * 100

@@ -89,12 +89,19 @@ def get_database_connection(database_name: Optional[str] = None):
     from app.config.settings import db_settings
     from urllib.parse import quote_plus
 
-    # Special handling for wileytest (different port and credentials)
+    # Special handling for wileytest (different port and credentials). The
+    # credentials come from the environment; a password used to sit here in
+    # the source.
     if database_name == 'wileytest':
-        user = quote_plus('wileytest_user')
-        password = quote_plus('ZtG/Z0GfKeRhH3nfbnMWdXsRvOKtDm9b')
-        host = '127.0.0.1'
-        port = '6432'
+        wiley_password = os.environ.get('WILEYTEST_DB_PASSWORD')
+        if not wiley_password:
+            raise RuntimeError(
+                "Set WILEYTEST_DB_PASSWORD (and optionally WILEYTEST_DB_USER, "
+                "WILEYTEST_DB_PORT) to export from the wileytest database")
+        user = quote_plus(os.environ.get('WILEYTEST_DB_USER', 'wileytest_user'))
+        password = quote_plus(wiley_password)
+        host = os.environ.get('WILEYTEST_DB_HOST', '127.0.0.1')
+        port = os.environ.get('WILEYTEST_DB_PORT', '6432')
         database_url = f"postgresql+psycopg2://{user}:{password}@{host}:{port}/wileytest"
         logger.info(f"Connecting to wileytest database (port 6432)")
     elif database_name:
@@ -228,7 +235,9 @@ def export_relevance_data(engine, output_dir: Path) -> Dict[str, int]:
     # AI topic has ~2000 human-curated entries at the start
     df_sorted = df.sort_values('submission_date')
 
-    # Split with stratification by label and topic
+    # Split with stratification by label. (One row per article here: the
+    # query reads `articles`, where uri is unique, so no article can land in
+    # two splits.)
     train_df, temp_df = train_test_split(
         df_sorted,
         test_size=0.2,

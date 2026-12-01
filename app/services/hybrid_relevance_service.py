@@ -56,6 +56,13 @@ CLASSIFIER_WEIGHT = 0.6  # Weight for classifier when available
 EMBEDDING_WEIGHT = 0.4   # Weight for embedding similarity
 NEW_TOPIC_THRESHOLD = 100  # Minimum training samples to trust classifier
 DEFAULT_THRESHOLD = 0.5
+# The LLM judge reads at most this much of the article text. Ingest passes the
+# full page as `summary` (up to ~65k characters); the Jev tier already cut at
+# 4000 and the local model's whole window is 4k tokens.
+LLM_SUMMARY_CHARS = int(os.environ.get("RELEVANCE_LLM_SUMMARY_CHARS", "4000"))
+# Resolved from this file, not the working directory: scripts and tests run
+# from other directories and silently lost the topic description.
+CONFIG_JSON_PATH = Path(__file__).resolve().parent.parent / "config" / "config.json"
 LLM_FALLBACK_THRESHOLD = 0.3  # Legacy constant, kept for reference
 
 # Cross-encoder as an intermediate tier between classifier+embedding and LLM
@@ -208,6 +215,7 @@ class HybridRelevanceService:
     _instance = None
     _initialized = False
     _load_lock = threading.Lock()
+    _cache_lock = threading.Lock()  # guards the two per-topic caches
     _load_failed_at: Dict[str, float] = {}
 
     def _load_blocked(self, which: str) -> bool:
@@ -238,6 +246,8 @@ class HybridRelevanceService:
         self._embedding_loaded = False
         self._classifier_loaded = False
         self._topic_cache = {}  # Cache topic embeddings
+        self._topic_description_cache = {}
+        self._classifier_max_length = 256
         self._known_topics = set()  # Topics seen in training
 
         HybridRelevanceService._initialized = True
@@ -307,7 +317,10 @@ class HybridRelevanceService:
             if config_path.exists():
                 with open(config_path) as f:
                     config = json.load(f)
-                    # Could store known topics in config
+                # Truncate at the length the model was trained with.
+                max_length = config.get("max_length")
+                if isinstance(max_length, int) and not isinstance(max_length, bool) and max_length > 0:
+                    self._classifier_max_length = max_length
 
             self._classifier_loaded = True
             logger.info("Classifier loaded successfully")
@@ -339,15 +352,16 @@ class HybridRelevanceService:
         embedding tier already used it; the LLM auditor judged against the
         bare label and three keywords and approved every merger on Earth.
         """
-        cache = getattr(self, "_topic_description_cache", None)
-        if cache is None:
-            cache = self._topic_description_cache = {}
-        if topic in cache:
-            return cache[topic]
+        with self._cache_lock:
+            cache = getattr(self, "_topic_description_cache", None)
+            if cache is None:
+                cache = self._topic_description_cache = {}
+            if topic in cache:
+                return cache[topic]
         desc = None
         try:
             import json
-            with open("app/config/config.json", "r") as f:
+            with open(CONFIG_JSON_PATH, "r") as f:
                 config = json.load(f)
             for t in config.get('topics', []):
                 if t.get('name') == topic:
@@ -355,7 +369,8 @@ class HybridRelevanceService:
                     break
         except Exception as e:
             logger.debug(f"Could not read topic description for '{topic}': {e}")
-        cache[topic] = desc
+        with self._cache_lock:
+            cache[topic] = desc
         return desc
 
     def _get_topic_embedding(self, topic: str) -> np.ndarray:
@@ -363,13 +378,14 @@ class HybridRelevanceService:
 
         Enriches topic name with description and keywords for better semantic matching.
         """
-        if topic not in self._topic_cache:
+        with self._cache_lock:
+            cached = self._topic_cache.get(topic)
+        if cached is None:
             # Try to get topic description and keywords from config
             topic_text = topic
             try:
                 import json
-                config_path = "app/config/config.json"
-                with open(config_path, 'r') as f:
+                with open(CONFIG_JSON_PATH, 'r') as f:
                     config = json.load(f)
 
                 for t in config.get('topics', []):
@@ -389,8 +405,12 @@ class HybridRelevanceService:
             except Exception as e:
                 logger.debug(f"Could not enrich topic embedding: {e}")
 
-            self._topic_cache[topic] = self.embedding_model.encode(topic_text, convert_to_numpy=True)
-        return self._topic_cache[topic]
+            # Encode outside the lock (it is slow); two threads racing on a
+            # new topic both encode, and the first result stored is kept.
+            encoded = self.embedding_model.encode(topic_text, convert_to_numpy=True)
+            with self._cache_lock:
+                cached = self._topic_cache.setdefault(topic, encoded)
+        return cached
 
     def _compute_embedding_similarity(
         self,
@@ -452,7 +472,7 @@ class HybridRelevanceService:
             inputs = self.classifier_tokenizer(
                 text,
                 truncation=True,
-                max_length=256,
+                max_length=getattr(self, "_classifier_max_length", 256),
                 return_tensors="pt"
             )
 
@@ -513,6 +533,7 @@ class HybridRelevanceService:
         """
         # Internal monitor labels ("Brand Monitoring <X>") describe an entity watch,
         # not a subject — judge relevance against the entity + its keywords instead.
+        summary = (summary or "")[:LLM_SUMMARY_CHARS]
         entity = brand_name_from_topic(topic)
         market_match = _MARKET_TOPIC_RE.match(topic or '')
         market = market_match.group(1).strip() if market_match else None
@@ -601,11 +622,16 @@ Score:"""
             return self._compute_external_llm_score(prompt)
 
     def _compute_local_llm_score(self, prompt: str) -> Optional[float]:
-        """Use local Qwen model (vLLM on port 8766) for relevance scoring."""
+        """Use the local Qwen model (vLLM) for relevance scoring.
+
+        VLLM_QWEN_URL points at the Qwen server when it does not share
+        VLLM_BASE_URL. On this server vllm-qwen.service and vllm-phi3.service
+        both bind port 8765, so only one of them runs at a time.
+        """
         try:
             from litellm import completion
 
-            VLLM_BASE_URL = os.getenv("VLLM_BASE_URL", "http://localhost:8765/v1")
+            VLLM_BASE_URL = os.getenv("VLLM_QWEN_URL") or os.getenv("VLLM_BASE_URL", "http://localhost:8765/v1")
             VLLM_MODEL = "Qwen/Qwen2.5-3B-Instruct"
 
             response = completion(
@@ -797,16 +823,22 @@ Score:"""
         # Force LLM mode
         if force_llm:
             llm_score = self._compute_llm_score(topic, title, summary, use_local=use_local_llm, keywords=keywords)
+            # A failed call is no verdict. It used to come back as
+            # relevant=False at score 0, which ingest in 'external' mode read
+            # as a confident reject and wrote to the rejected-candidate ledger.
+            answered = llm_score is not None
             return {
                 "topic": topic,
-                "relevant": (llm_score or 0) >= threshold,
-                "score": llm_score or 0,
+                "relevant": (llm_score >= threshold) if answered else None,
+                "score": llm_score if answered else 0.0,
                 "embedding_score": None,
                 "classifier_score": None,
                 "ce_score": None,
                 "llm_score": llm_score,
                 "method": "llm_only",
-                "confidence": "high" if llm_score is not None else "failed",
+                "confidence": "high" if answered else "failed",
+                "status": "ok" if answered else "unavailable",
+                "threshold": threshold,
             }
 
         # Ensure models are loaded

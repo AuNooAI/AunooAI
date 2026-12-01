@@ -304,19 +304,11 @@ Response:"""
             for field in ENRICHMENT_FIELDS:
                 if field in results and results[field]:
                     try:
-                        # Insert or update training sample
-                        cursor.execute("""
-                            INSERT INTO enrichment_training_samples
-                            (article_uri, topic, field_name, field_value, source, model_used, confidence)
-                            VALUES (:uri, :topic, :field, :value, :source, :model, :conf)
-                            ON CONFLICT (article_uri, field_name)
-                            DO UPDATE SET
-                                field_value = EXCLUDED.field_value,
-                                source = EXCLUDED.source,
-                                model_used = EXCLUDED.model_used,
-                                confidence = EXCLUDED.confidence,
-                                created_at = NOW()
-                        """, {
+                        # One sample per (article, topic, field). Written as
+                        # read / update / insert, not ON CONFLICT with a named
+                        # target, so it runs both before and after migration
+                        # act_004 widens the unique key to include the topic.
+                        params = {
                             'uri': article_uri,
                             'topic': topic,
                             'field': field,
@@ -324,23 +316,63 @@ Response:"""
                             'source': 'llm_bootstrap',
                             'model': model_used,
                             'conf': confidence
-                        })
+                        }
+                        cursor.execute("""
+                            SELECT field_value FROM enrichment_training_samples
+                             WHERE article_uri = :uri AND topic = :topic AND field_name = :field
+                        """, {'uri': article_uri, 'topic': topic, 'field': field})
+                        existing = cursor.fetchone()
 
-                        # Update aggregated counts
-                        await self._update_sample_counts(topic, field, results[field])
+                        if existing is None:
+                            cursor.execute("""
+                                INSERT INTO enrichment_training_samples
+                                (article_uri, topic, field_name, field_value, source, model_used, confidence)
+                                VALUES (:uri, :topic, :field, :value, :source, :model, :conf)
+                                ON CONFLICT DO NOTHING
+                            """, params)
+                            inserted = cursor.rowcount == 1
+                            previous_value = None
+                        else:
+                            cursor.execute("""
+                                UPDATE enrichment_training_samples
+                                   SET field_value = :value, source = :source, model_used = :model,
+                                       confidence = :conf, created_at = NOW()
+                                 WHERE article_uri = :uri AND topic = :topic AND field_name = :field
+                            """, params)
+                            inserted = False
+                            previous_value = existing[0]
+
+                        # Counts follow the rows. A second bootstrap of the
+                        # same article used to add one every time, which
+                        # pushed a topic past the 500-sample DeBERTa threshold
+                        # on rows that did not exist.
+                        if inserted:
+                            await self._update_sample_counts(topic, field, results[field])
+                        elif previous_value is not None and previous_value != results[field]:
+                            await self._update_sample_counts(topic, field, previous_value, delta=-1)
+                            await self._update_sample_counts(topic, field, results[field])
 
                     except Exception as e:
                         logger.warning(f"Failed to store training sample for {field}: {e}")
 
             conn.commit()
 
-    async def _update_sample_counts(self, topic: str, field_name: str, field_value: str):
-        """Update aggregated sample counts."""
+    async def _update_sample_counts(self, topic: str, field_name: str, field_value: str, delta: int = 1):
+        """Update aggregated sample counts. ``delta=-1`` takes one away when a
+        stored sample changes value."""
         db = self._get_db()
 
         try:
             with db.get_connection() as conn:
                 cursor = conn.cursor()
+                if delta < 0:
+                    cursor.execute("""
+                        UPDATE training_sample_counts
+                           SET sample_count = GREATEST(sample_count - 1, 0), last_updated = NOW()
+                         WHERE topic = :topic AND field_name = :field AND field_value = :value
+                    """, {'topic': topic, 'field': field_name, 'value': field_value})
+                    conn.commit()
+                    return
                 cursor.execute("""
                     INSERT INTO training_sample_counts (topic, field_name, field_value, sample_count, last_updated)
                     VALUES (:topic, :field, :value, 1, NOW())
