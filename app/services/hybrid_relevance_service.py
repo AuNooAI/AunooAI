@@ -72,8 +72,8 @@ CONFIG_JSON_PATH = Path(__file__).resolve().parent.parent / "config" / "config.j
 # The hybrid score cannot fall below 0.20 on its own: the embedding half sits
 # at 0.48-0.66 for every article, so 0.4 x embedding alone is about 0.21 and a
 # classifier reading of 0.0001 still went to the paid judge. On bugfixing over
-# 14 days (to 1 Dec 2026) the judge was asked 1,574 times about articles the
-# classifier put at 0.01 or lower and accepted 17, all at a judge score of
+# 24 hours (to 1 Dec 2026) the judge was asked 1,574 times about articles the
+# classifier put at 0.01 or lower and accepted 17, at a judge score of
 # 0.4 or below. The rule is per topic because the classifier keeps no list of
 # the topics it was trained on: on "European Election Interference" the judge
 # accepted 2 of the 4 articles the classifier scored that low.

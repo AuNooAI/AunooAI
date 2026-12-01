@@ -1317,7 +1317,7 @@ class AutomatedIngestService:
             # Step 4: Final relevance scoring with full content
             # When the gate would read exactly what the quick check read, the
             # quick result stands. On bugfixing 4,623 of 4,855 final scorings
-            # in 14 days (to 1 Dec 2026) repeated the quick check's input,
+            # in 24 hours (to 1 Dec 2026) repeated the quick check's input,
             # because 95% of articles reach the quick check with their page
             # text already attached; 248 of those paid for the judge twice.
             # Brand topics are scored again: their mention gate reads the
