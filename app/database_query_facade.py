@@ -617,6 +617,11 @@ class DatabaseQueryFacade:
 
             self.connection.commit()
 
+            # The URI of the row this sighting landed on, which differs from
+            # article['url'] for a tracking variant or an alias. Written on
+            # the article itself because last_create_outcome is shared by
+            # every caller of this facade.
+            article['_stored_uri'] = article_url
             self.last_create_outcome = {
                 "outcome": outcome,
                 "uri": article_url,

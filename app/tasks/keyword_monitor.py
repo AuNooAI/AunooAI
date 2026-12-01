@@ -151,6 +151,25 @@ _background_task_status = {
 # This integrates with the job tracking system in keyword_monitor.py routes
 _keyword_monitor_jobs = {}
 
+def stored_uri(article: Dict[str, Any]) -> str:
+    """The URI of the stored row for a collected article: the one
+    ``create_article`` resolved it to, else its own URL."""
+    return (article.get('_stored_uri') or article.get('url') or '').strip()
+
+
+def split_repeat_articles(articles: List[Dict[str, Any]], group_id, approved: set):
+    """Split a keyword's batch into (to process, repeats).
+
+    A repeat is an article this group already approved earlier in the same
+    run. The group is part of the key because each group scores an article
+    against its own topic and stores its own verdict.
+    """
+    fresh, repeats = [], []
+    for article in articles:
+        (repeats if (group_id, stored_uri(article)) in approved else fresh).append(article)
+    return fresh, repeats
+
+
 class KeywordMonitorJob:
     """Job tracking for keyword monitor auto-ingest processing"""
     def __init__(self, job_id: str, topic: str, article_count: int):
@@ -740,6 +759,12 @@ class KeywordMonitor:
                 keywords = self.db.facade.get_monitored_keywords()
                 logger.info(f"Found {len(keywords)} keywords to check")
 
+            # (group, stored URI) pairs this run has already approved. One
+            # article matches several keywords of a group, and each keyword
+            # used to send it through the whole pipeline again.
+            run_started = datetime.now(timezone.utc)
+            approved_this_run: set = set()
+
             for keyword in keywords:
                 # Extract from mapping object
                 keyword_id = keyword['id']
@@ -993,6 +1018,21 @@ class KeywordMonitor:
                             logger.info(f"Auto-ingest: {len(social_rows)} social post(s) left to the social evaluator")
                         if not articles:
                             should_auto_ingest = False
+                    if should_auto_ingest and _kw_group is not None:
+                        # An article this group approved earlier in this run
+                        # is finished. Its match row already lists this
+                        # keyword (create_article); only the search term
+                        # still has to reach the article's tags.
+                        articles, repeats = split_repeat_articles(
+                            articles, _kw_group, approved_this_run)
+                        if repeats:
+                            await loop.run_in_executor(
+                                None, self._tag_repeat_articles, repeats)
+                            logger.info(
+                                f"Auto-ingest: {len(repeats)} article(s) already approved in this run "
+                                f"for group {_kw_group} left out for keyword '{keyword_text}'")
+                        if not articles:
+                            should_auto_ingest = False
                     if should_auto_ingest:
                         try:
                             topic_keywords = await loop.run_in_executor(
@@ -1007,6 +1047,13 @@ class KeywordMonitor:
                                 collection_query=keyword_text,
                             )
                             logger.info(f"Auto-ingest pipeline completed. Results: {auto_ingest_results}")
+                            if _kw_group is not None:
+                                try:
+                                    approved_this_run.update(
+                                        (_kw_group, uri) for uri in await loop.run_in_executor(
+                                            None, self._approved_since, _kw_group, articles, run_started))
+                                except Exception as seen_err:  # noqa: BLE001 - a later keyword then scores it again
+                                    logger.warning(f"Could not read this run's approvals for group {_kw_group}: {seen_err}")
 
                             # Track cumulative stats
                             auto_ingest_ran = True
@@ -1389,6 +1436,72 @@ class KeywordMonitor:
                 logger.warning(f"Could not read group {group_id} auto-ingest setting: {e}")
         settings = self.get_auto_ingest_settings()
         return settings.get("auto_ingest_enabled", False)
+
+    def _approved_since(self, group_id: int, articles: List[Dict[str, Any]],
+                        since: datetime) -> List[str]:
+        """The batch's articles that this group accepted since ``since`` and
+        that are now approved, as stored URIs.
+
+        An article whose relevance check or analysis failed has no accepted
+        verdict or is not approved, so it is not returned and a later keyword
+        tries it again. A rejected article is not returned either: the
+        rejected-candidate ledger already keeps it out of the scorer.
+        """
+        from sqlalchemy import text
+
+        uris = sorted({stored_uri(a) for a in articles} - {''})
+        if not uris:
+            return []
+        conn = self.db._temp_get_connection()
+        try:
+            rows = conn.execute(text("""
+                SELECT m.article_uri FROM keyword_article_matches m
+                  JOIN articles a ON a.uri = m.article_uri
+                 WHERE m.group_id = :gid AND m.article_uri = ANY(:uris)
+                   AND m.relevance_accepted IS TRUE AND m.scored_at >= :since
+                   AND a.ingest_status = 'approved'
+            """), {"gid": group_id, "uris": uris, "since": since}).all()
+        finally:
+            conn.close()
+        return [r[0] for r in rows]
+
+    def _tag_repeat_articles(self, articles: List[Dict[str, Any]]) -> int:
+        """Add each article's search term to its stored tags; returns the
+        number of rows changed.
+
+        The pipeline does this when it saves an article
+        (``_merge_matched_keyword_tags``). An article left out of the pipeline
+        as a repeat still matched a new keyword, and search, Auspex and the
+        brand filter find a brand named only in the body through that tag.
+        """
+        from sqlalchemy import text
+
+        from app.services.automated_ingest_service import _merge_matched_keyword_tags
+
+        changed = 0
+        conn = self.db._temp_get_connection()
+        try:
+            for article in articles:
+                uri = stored_uri(article)
+                if not uri or not article.get('_matched_keywords'):
+                    continue
+                row = conn.execute(text(
+                    "SELECT tags FROM articles WHERE uri = :u AND ingest_status = 'approved'"),
+                    {"u": uri}).first()
+                if row is None:
+                    continue
+                current = [t.strip() for t in (row[0] or '').split(',') if t.strip()]
+                merged = _merge_matched_keyword_tags(article, current)
+                if merged and merged != ','.join(current):
+                    conn.execute(text("UPDATE articles SET tags = :t WHERE uri = :u"),
+                                 {"t": merged, "u": uri})
+                    changed += 1
+            conn.commit()
+        except Exception as e:  # noqa: BLE001 - a missing tag must not stop collection
+            logger.warning(f"Could not add search terms to repeat articles: {e}")
+        finally:
+            conn.close()
+        return changed
 
     def _kept_articles(self, articles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """The batch's articles that were saved and are readable, as stored."""
