@@ -757,6 +757,8 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
             return "incumbent"
         return ctl.get("segment") if ctl.get("segment") in seg_keys else segments[0]["key"]
 
+    # A headcount that is the middle of LinkedIn's size band says so on the dot.
+    size_bands = mb.headcount_bands(conn, int(market["id"]))
     rated = []
     for bid in rated_ids:
         ctl = controls.get(bid) or {}
@@ -777,6 +779,12 @@ def _compute(conn, market: Dict[str, Any], cfg: Dict[str, Any],
             detail[key] = {"value": values[bid][key], "percentile": pct,
                            "weight": round(w, 3), "axis": spec["axis"],
                            **({"multiplier": mult[key]} if key in mult else {})}
+        if "headcount" in detail and bid in size_bands:
+            from app.services.brightdata_linkedin import band_midpoint
+            # Only when the value in use is that band's middle: an analyst's
+            # headcount override replaces it and is not an estimate.
+            if band_midpoint(size_bands[bid]) == detail["headcount"]["value"]:
+                detail["headcount"]["band"] = size_bands[bid]
         # Innovation: a score beside the axes, from the product-work inputs.
         inum = iden = 0.0
         inno_detail: Dict[str, Dict[str, Any]] = {}

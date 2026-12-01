@@ -18,6 +18,20 @@ def exact_profile_count(alias: str) -> str:
            AND COALESCE({alias}.data->>'employee_count_from_band', 'false') = 'false')"""
 
 
+def sized_profile_count(alias: str) -> str:
+    """A positive headcount, exact or the middle of a small LinkedIn size band.
+
+    The collector stores a band's middle only for bands that top out at 50
+    (brightdata_linkedin.band_midpoint) and flags it employee_count_from_band.
+    It is good enough to say how big a ten-person company is, so the map's
+    size reading takes it. It is not a measurement, so anything that compares
+    two readings (headcount change, headcount events) keeps exact_profile_count.
+    """
+    return f"""(CASE WHEN {alias}.data->>'employee_count' ~ '^[0-9]+$'
+                 THEN ({alias}.data->>'employee_count')::numeric > 0
+                 ELSE FALSE END)"""
+
+
 def linked_in_employee_series(alias: str) -> str:
     return f"""CASE WHEN {alias}.source = 'linkedin_company_profile'
                              AND {exact_profile_count(alias)}

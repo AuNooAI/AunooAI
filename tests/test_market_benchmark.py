@@ -361,3 +361,41 @@ def test_headcount_change_reads_two_readings_at_each_end():
     assert mb.headcount_change_pct([96, 97, 99], [99, 97, 96]) == 3.1
     assert mb.headcount_change_pct([96], [96]) is None
     assert mb.headcount_change_pct(None, None) is None
+
+
+def test_a_small_size_band_counts_for_size_but_never_for_change(conn):
+    """LinkedIn gives the smallest companies a band ("2-10 employees") and no
+    count. The map's size reading takes the band's middle, so those vendors
+    are rated; headcount change keeps needing exact counts (28 Nov 2026)."""
+    from sqlalchemy import text
+    from app.services import profile_comparability as pc
+    row = conn.execute(text(f"""
+        SELECT {pc.sized_profile_count('s')} AS sized, {pc.exact_profile_count('s')} AS exact
+          FROM (VALUES ('{{"employee_count": 6, "employee_count_from_band": true}}'::jsonb),
+                       ('{{"employee_count": 97, "employee_count_from_band": false}}'::jsonb),
+                       ('{{"employee_count": 0}}'::jsonb),
+                       ('{{"employee_band": "10,001+ employees"}}'::jsonb)) AS s(data)
+    """)).fetchall()
+    assert [tuple(r) for r in row] == [(True, False), (True, True), (False, False), (False, False)]
+
+
+def test_the_band_lookup_names_only_vendors_whose_newest_reading_is_a_band(conn):
+    from sqlalchemy import text
+    from app.services.brightdata_linkedin import band_midpoint
+    market_id = conn.execute(text("""
+        SELECT market_id FROM bw_vendor_snapshots
+         WHERE snapshot_type = 'profile' AND data->>'employee_count_from_band' = 'true'
+         ORDER BY observed_at DESC LIMIT 1""")).scalar()
+    if market_id is None:
+        pytest.skip("no band-only profile reading stored")
+    bands = mb.headcount_bands(conn, int(market_id))
+    assert bands and all(band_midpoint(b) is not None for b in bands.values())
+    values, _unmeasured, _as_of = mb._headcount_values(conn, int(market_id), 90, pct=True)
+    exact_only, _u, _a = mb._headcount_values(conn, int(market_id), 90, pct=False)
+    # Size may use the band; a band-only vendor never gets a change figure from it.
+    assert not (set(bands) & set(values)) or all(
+        conn.execute(text("""SELECT COUNT(*) FROM bw_vendor_snapshots s
+                              WHERE s.brand_id = :b AND s.snapshot_type = 'profile'
+                                AND COALESCE(s.data->>'employee_count_from_band','false') = 'false'
+                                AND s.data->>'employee_count' ~ '^[0-9]+$'"""), {"b": b}).scalar() >= 2
+        for b in set(bands) & set(values))

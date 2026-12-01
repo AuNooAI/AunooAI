@@ -1,3 +1,224 @@
+## 2026-12-01 — European market map: laid out as panels and tiles like the ambient scribes report; the supplier developments list reads live from the news site
+
+### Goal
+Oliver asked for the market map page to look more like the ambient scribes report and be less text heavy,
+without changing the copy. He then asked why "Supplier developments through 27 October 2026" was not live,
+and decided it should be ("fully live, this is meant to be a living report"). Last, he asked us to hide
+filters that have nothing behind them.
+
+All code is in the Cyberfuturists site repository (`/home/orochford/sites/cyberfuturists`, branch `master`),
+uncommitted. This repository changed only in its database permissions.
+
+### Feature: panels and tiles in place of long cards
+The page is 22,401px tall at 1440px wide, down from 30,017px, about a quarter shorter. No word of the guide
+changed.
+
+**`marketing/src/styles/market-guide.css`** has a new block at the end, "panels and tiles".
+- Market description: the summary is its own panel and the four key findings are tiles, two per row.
+- The seven numbered topics are one tile each, two per row. A topic with diagrams takes a whole row.
+- European characteristics: the opening sentence sits on the page as a lede and the six topics are tiles.
+- Selection help: each headed block is its own panel.
+- References: the list is folded behind one row.
+
+**`marketing/src/scripts/market-guide-layout.ts`** (new, 72 lines) does the three things CSS cannot. It sets
+the first sentence of each finding as the tile's heading line. It groups the selection text under each `h3`
+into a panel. It opens the reference list when a reader follows a reference number or arrives on one. The
+guide is written into the page after it loads, so each helper watches its container, and it runs after the
+page's own observers because those read the same nodes as direct children.
+
+**`marketing/src/pages/research/european-ai-soc-market-guide.astro`** wraps `#reference-notes` in a
+`<details id="reference-details">` and imports the new script. **`marketing/src/content/market-guide.ts`**
+gains the two labels for that row, "Show all 253 references" and "Hide the references". The number comes from
+the guide file at build time. These are the only words added.
+
+We left out the stat strip that opens the scribes page. It needs a short label written for each figure, which
+is new copy. An earlier decision (24 November) says guide text fills its card with no reading-width limit, so
+the tiles keep that.
+
+### Feature: supplier developments come from the news site's published list
+The list was 29 entries written by hand in the guide file, the newest dated 27 October, with the date typed
+into the page text. The 28 November work made staffing and momentum live and did not touch this list.
+
+We did not use the raw event table (`bw_market_events`). Its 38 active rows for these vendors since
+28 October have marketing snippets as titles ("Sekoia: Welcome home."), misfiled rows (one new hire tagged as
+a hiring spike) and duplicates, and none is marked public. The news site already publishes a cleaned list
+built from the same events by `app/services/market_assessment.py`, with plain headlines, one row per
+development and source links. The guide now reads that.
+
+**`api/guide_live.py`** reads `payload->'developments'` from the newest row of `bw_market_publication_current`
+joined to `bw_market_publication_generations` for market 2, in the same connection as the map read and inside
+its own transaction, so a failure there leaves the map figures intact. It keeps the developments whose vendor
+is one of the guide's 19 and stores them with the map copy on disk. `_events` turns each into the guide's event
+shape with the source link as a seventh value. `EVENT_KINDS` maps the news site's kinds to the guide's five
+filter groups. Headcount and job-posting rows are left out, because their wording is the collector's
+("linkedin_company_profile reported 8 people, then 10") and the staffing panel carries those figures. The
+overlay sets `events` and `eventsThrough`, the day the news site last published.
+
+**`marketing/src/scripts/market-guide.ts`** uses the seventh value as the source, writes the heading as
+"Supplier developments through <date>", and shows a plain "Source ↗" link where the page is not in the
+numbered reference list. If the live read fails, the page shows the 29 hand-written entries from the guide
+file as before.
+
+### Feature: empty filters are hidden
+**`marketing/src/scripts/market-guide.ts`** hides a filter button when no development has its kind, and
+**`market-guide.css`** makes the `hidden` attribute win over the chip's display rule. Today "Capital" and
+"Company milestones" are hidden.
+
+### Ops: one database permission, made by hand
+`GRANT SELECT ON bw_market_publication_current, bw_market_publication_generations TO cyberfuturists_reader`
+in database `test`. Like the 28 November grant on `bw_market_horizon`, this is a permission and not a schema
+change, so there is no Alembic revision. A rebuilt database needs both grants again.
+
+### Incident: a root-owned build folder made the first site rebuild fail
+We ran the page tests and a preview server as root. That left
+`marketing/node_modules/.astro/vite-sync/deps`, `dist` and `test-results` owned by root, and the next rebuild,
+which runs as `orochford`, failed with `EACCES: permission denied, unlink …`. The live site was not affected
+because a failed build leaves the `live` link on the previous build. We returned the folders to `orochford` and
+rebuilt. Later test runs used `sudo -u orochford`.
+
+### Verification
+Run on the live page on 1 December, signed in as an admin.
+- Layout: 4 finding heading lines, 2 selection panels, and the source-note paragraph still marked. The
+  reference list starts folded; clicking a reference number in the momentum text opens it and lands on
+  `#fn-159` in view.
+- Developments: heading "Supplier developments through 1 December 2026", "Showing 8 of 27 selected
+  developments", a source link on each row shown, no page errors. The API returns 27 events from 3 September
+  to 30 November: 16 product, 6 partnerships, 5 customer accounts, every one with a source link.
+- Filters shown: All developments, Product, Partnerships, Research & customer accounts.
+- `py_compile api/guide_live.py`: clean. Both grants read back as true.
+- Page tests: 91 pass, 3 fail. The three are the same as on 30 November and fail before reaching anything
+  changed here (the "Where the vendors are based" heading, `landing.spec.ts`, `motion.spec.ts`).
+- Checked by screenshot at 1440px and 390px wide.
+
+### Propagation
+Live on cyberfuturists.com: the API was restarted once for `guide_live.py` and the site rebuilt three times,
+the last build `20261201T094837040999`. Uncommitted. Backups of the files as they were this morning are in
+`/var/tmp/cf_*.bak_20261201`. Another session moved the guide file to revision 41 during this work; we did
+not touch it.
+
+### Lessons
+- ALWAYS run the site's tests, preview server and builds as `orochford`. A root run leaves folders the real
+  build cannot replace.
+- Before wiring a page to a raw table, look for the published form of the same data. The cleaned list existed
+  one step downstream.
+- The live developments cover about 90 days, so a kind can be empty. Anything that lists kinds must cope with
+  none.
+
+## 2026-11-30 — European market map: release switch, live map figures, "Derived from public data", two vendor reviews applied; the maturity map now rates vendors that publish only a small size band
+
+### Goal
+Oliver asked how ready the European AI in European SOCs Market Map is for release next week, then made three
+decisions: profiles no vendor has reviewed carry the label "Derived from public data", staffing and momentum
+come live from our AI SOC market map, and from the release day the page opens without a sign-in. He also asked
+us to accept the two waiting vendor reviews and to find out why VinciLogic had no rating. The work ran from
+28 to 30 November.
+
+Two repositories changed. The page lives in the Cyberfuturists site repository
+(`/home/orochford/sites/cyberfuturists`, branch `master`). The map lives in this one. Nothing is committed in
+either.
+
+### Feature: a release date opens the page without a sign-in (Cyberfuturists site)
+**`api/guides.py`** reads `CF_GUIDE_PUBLIC_FROM` from `api/.env`, in the form `european-ai-soc=YYYY-MM-DD`.
+From that date `GET /api/guides/european-ai-soc` answers a visitor with no session and returns the full guide
+with `access.public` true. With the variable unset, which is the state today, the page still asks for a sign-in.
+**`marketing/src/scripts/market-guide.ts`** fetches with or without a session and removes the preview notice
+(`[data-guide-preview]` in **`marketing/src/pages/research/european-ai-soc-market-guide.astro`**) when the
+answer says public. A vendor's review link without a session still shows the invitation gate.
+
+### Feature: staffing and momentum come from the live market map (Cyberfuturists site)
+**`api/guide_live.py`** (new) reads the newest stored Market Maturity Map for market 2 from the bugfixing
+database, table `bw_market_horizon`, through `CF_SOURCE_AISOCNEWS_DSN` (role `cyberfuturists_reader`, read-only).
+It keeps the answer in memory for 15 minutes and falls back to the last copy on disk
+(`guides-source/build/live-map-european-ai-soc.json`) if the database does not answer. From the map it builds
+the momentum chart and tables, the staffing panel and the appendix sections "Staff and funding", "Activity
+measures" and "Momentum map method". It writes nothing back to the guide file, so the figures on the page change
+when the map is recalculated and the file's revision number does not. A table at the top of the file maps the
+19 guide vendors to their brand ids on the map.
+
+The read needed one grant, made by hand on 28 November: `GRANT SELECT ON bw_market_horizon TO
+cyberfuturists_reader` in database `test`. This is a permission and not a schema change, so there is no Alembic
+revision for it. A rebuilt database will need it again.
+
+### Feature: "Derived from public data" on unreviewed profiles (Cyberfuturists site)
+**`api/guides.py`** (`mark_basis`) sets `vendorReviewed` on each vendor from the applied rows in `guide_reviews`.
+The page shows "Reviewed by the vendor" or "Derived from public data" on each profile. The reminder mail in
+**`api/guide_reviews.py`** now tells a vendor that an unreviewed profile will carry that note.
+
+### Vendor reviews: Imperum and Sekoia applied; the wrong-form check
+We applied the two reviews that were waiting, on 28 November at 14:14 (guide revision 24). Seven of the 19
+vendors have now reviewed their profile: Binalyze, Mindflow, Seculyze, Huntbase, VinciLogic, Imperum and Sekoia.
+
+We also checked whether vendors had answered through the wrong form. HoundBytes sent its details through the
+aisocnews directory form and not the guide review form. Directory submissions from HoundBytes, Seculyze and
+VinciLogic are waiting in Admin > Submissions on aisocnews. We applied none of them to the guide.
+
+### Incident: we edited text that vendors had submitted, then put it back
+On 28 November we ran the humanizer skill over the report with one agent per section (23 agents) and applied 27
+of the findings as revision 25. Some of those edits changed fields a vendor had reviewed: we shortened them and
+added attribution such as "Vendor-reported". Oliver caught it ("did you change what vendors submitted?").
+
+- Revision 26 restored three sentences (Binalyze, Seculyze, Huntbase).
+- Revision 27 set all 36 reviewed fields to the vendors' submitted text, word for word, and appended 34 sources.
+- Revision 28 published VinciLogic's 15 customers as submitted. We had cut the list because we could not verify
+  the names. Oliver's rule: if a vendor says a company is a customer, we have no reason to doubt it.
+- Revisions 29 and 30 changed first and second person to third person in the Binalyze and VinciLogic profiles
+  ("we", "your runbooks"). The claims did not change.
+
+The report-prose edits from revision 25 that touched only our own text stayed.
+
+### Fix: the maturity map now rates a vendor whose LinkedIn page shows only a small size band (this repository)
+VinciLogic had no rating because LinkedIn publishes no exact headcount for it, only the band "2-10 employees",
+and the map's size reading accepted exact counts only. AISOC and NextSOC were unrated for the same reason.
+
+**`app/services/profile_comparability.py`** adds `sized_profile_count`, which accepts any positive count: an
+exact one, or the middle of a small band. The collector stores a band's middle only for bands that top out at 50.
+**`app/services/market_benchmark.py`** uses it for the size reading in `_headcount_values` and adds
+`headcount_bands`. Headcount change still uses exact counts only, because the middle of a band is an estimate
+and two estimates cannot show growth. **`app/services/market_horizon.py`** marks a headcount as coming from a
+band when the value in use equals that band's middle, and **`app/services/market_report_html.py`** shows it in
+the tooltip as "≈6 (2-10 band)". On the guide page VinciLogic's staff reads "Fewer than 10".
+
+### Verification
+Run on 30 November unless a date is given.
+
+- `py_compile` on the four changed map files: clean. `pytest tests/test_market_benchmark.py`: 23 passed,
+  including the two new tests.
+- Newest stored map for market 2 (id 196, 29 November): 105 vendors rated, 1 not rated. The one is SOCAI, which
+  has no LinkedIn headcount or follower count at all. Before the fix VinciLogic, AISOC and NextSOC were unrated
+  too.
+- `guide_reviews`: seven rows with decision `applied`, Imperum and Sekoia dated 28 November 14:14.
+- The sign-in gate is still on: `GET /api/guides/european-ai-soc` with no session returns 401, and
+  `CF_GUIDE_PUBLIC_FROM` is absent from `api/.env`.
+- Revision 30 was checked through the live API when it was saved: revision 30, no "you" or "your" left in any
+  profile except Binalyze's feature name "bring-your-own-AI".
+- Page tests (`npx playwright test` in `marketing/`): all 94 passed after our last code change on 28 November.
+  Today's run gives 91 passed, 3 failed. The released-without-a-session test passes. The three failures are
+  "renders every chapter of the guide" (it looks for the heading "Where the vendors are based"),
+  `landing.spec.ts` section heights and `motion.spec.ts`. Another session saved guide revisions 31 to 38 this
+  morning, including "Sections reordered", and edited `landing.ts` at 11:04. We did not investigate or fix these.
+
+### Propagation
+- Cyberfuturists site: live on cyberfuturists.com (unit `cyberfuturists-site.service`). Uncommitted. The guide
+  file has since moved to revision 38 through another session's edits; history copies of every revision are in
+  `guides-source/history/`.
+- Map fix: bugfixing only, running since the restart on 28 November. Uncommitted, so ctem and aisecurity do
+  not have it. Backups of the files as they were: `/var/tmp/bugfixing_market_*.py.bak_20261128` and
+  `/var/tmp/bugfixing_profile_comparability.py.bak_20261128`.
+- `app/services/market_cf.py` also shows as modified in this tree (`front_cta`, the report link under the front
+  page title). That is another session's change and is not part of this entry.
+
+### Still to do on release day
+Set `CF_GUIDE_PUBLIC_FROM=european-ai-soc=<date>` in `/home/orochford/sites/cyberfuturists/api/.env` and restart
+`cyberfuturists-site.service`. Change the `/research` card text and the words "preview edition" in the vendor
+invite mail. The aisocnews link label no longer says "(preview)"; another session changed it.
+
+### Lessons
+- NEVER edit a field a vendor has reviewed. It goes up in the vendor's words, with no trimming, attribution or
+  style fixes. The one allowed change is first or second person to third person.
+- A style review of a document that mixes our text and vendors' text must be told which fields are the
+  vendors'. The 23 review agents were not, so they reported vendor wording as findings and we applied them.
+- A customer a vendor names is published. We do not ask for proof.
+
 ## 2026-11-30 — Wiley: report generation in the app switched off on the Wiley site
 
 ### Goal

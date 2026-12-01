@@ -968,7 +968,9 @@ def _horizon_tip(r: Dict[str, Any], tiers: Dict[str, Any], *, with_inputs: bool,
                    f'{sh["momentum"]:+g} momentum</div>')
     if with_inputs and r.get("inputs"):
         rows = "".join(
-            f'<tr><td>{esc(k.replace("_", " "))}</td><td class="mm-num">{float(v["value"]):g}</td>'
+            f'<tr><td>{esc(k.replace("_", " "))}</td><td class="mm-num">'
+            + (f'≈{float(v["value"]):g} ({esc(str(v["band"]).replace(" employees", ""))} band)'
+               if v.get("band") else f'{float(v["value"]):g}') + '</td>'
             f'<td class="mm-num mm-src">p{float(v["percentile"]):.0f}</td></tr>'
             for k, v in r["inputs"].items())
         out.append(f'<table>{rows}</table>')

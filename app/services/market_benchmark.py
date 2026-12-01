@@ -36,6 +36,7 @@ from sqlalchemy import text
 from app.services import market_lists as mlists
 from app.services import market_metrics as mmet
 from app.services import market_publish as mpub
+from app.services import profile_comparability
 from app.services.market_corpus import earned_sql, own_voice_sql
 
 logger = logging.getLogger(__name__)
@@ -219,7 +220,11 @@ def _headcount_values(conn, market_id: int, days: int, pct: bool
                    AND mb.market_id = :m AND mb.role <> 'excluded'
              WHERE s.snapshot_type = 'profile'
                AND s.source <> 'analyst'
-               AND {mpub.EXACT_HEADCOUNT}
+               -- Size takes the middle of a small band where LinkedIn gives no
+               -- count (Vinci Logic, AISOC, NextSOC: "2-10 employees"). Until
+               -- 28 Nov 2026 the exact-count rule applied here too and kept
+               -- those vendors off the map. Change still needs exact counts.
+               AND {mpub.EXACT_HEADCOUNT if pct else profile_comparability.sized_profile_count("s")}
                {"AND s.observed_at >= NOW() - (:d || ' days')::interval"
                 if pct else ""}
         )
@@ -294,6 +299,25 @@ def _headcount_values(conn, market_id: int, days: int, pct: bool
                 unmeasured.pop(int(bid), None)
 
     return values, unmeasured, as_of
+
+
+def headcount_bands(conn, market_id: int) -> Dict[int, str]:
+    """Vendors whose newest LinkedIn reading is a size band, not a count:
+    brand id -> the band as LinkedIn prints it ("2-10 employees"). The map
+    marks their headcount as an estimate with this."""
+    return {int(r[0]): str(r[1]) for r in conn.execute(text("""
+        SELECT brand_id, band FROM (
+            SELECT DISTINCT ON (s.brand_id) s.brand_id,
+                   s.data->>'employee_band' AS band,
+                   COALESCE(s.data->>'employee_count_from_band', 'false') AS from_band
+              FROM bw_vendor_snapshots s
+              JOIN bw_market_brands mb ON mb.brand_id = s.brand_id
+                   AND mb.market_id = :m AND mb.role <> 'excluded'
+             WHERE s.snapshot_type = 'profile' AND s.source <> 'analyst'
+               AND s.data->>'employee_count' ~ '^[0-9]+$'
+             ORDER BY s.brand_id, COALESCE(s.last_seen_at, s.observed_at) DESC
+        ) latest WHERE from_band = 'true' AND band IS NOT NULL
+    """), {"m": market_id}).fetchall()}
 
 
 def _post_values(conn, market_id: int, days: int, *, kind: str
