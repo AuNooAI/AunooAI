@@ -1019,6 +1019,16 @@ async def trigger_relevance_training():
     import subprocess
     import os
 
+    # Off unless the site opts in. The training script reads the shared
+    # data/training/relevance_*.json files and writes straight into
+    # models/relevance_classifier/final, the model that scores every article,
+    # with no backup and no comparison against the model it replaces.
+    if os.getenv("RELEVANCE_TRAINING_TRIGGER_ENABLED", "").lower() not in {"1", "true", "yes"}:
+        raise HTTPException(
+            status_code=409,
+            detail=("Relevance training from this button is switched off: a run replaces the live "
+                    "relevance classifier in place. Set RELEVANCE_TRAINING_TRIGGER_ENABLED=1 to allow it."))
+
     conn = None
     try:
         from app.database import get_database_instance

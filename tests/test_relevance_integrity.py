@@ -335,3 +335,23 @@ def test_hot_swap_marks_the_run_deployed_through_the_cursor_wrapper(monkeypatch,
     sql, params = raw.statements[-1]
     assert "SET status = 'deployed'" in sql and params == {"run_id": "run-1"}
     assert raw.commits == 1
+
+
+def test_local_llm_prompt_keeps_the_smaller_slice(monkeypatch):
+    svc = _svc()
+    seen = {}
+    monkeypatch.setattr(svc, "_compute_local_llm_score", lambda prompt: seen.setdefault("p", prompt) and 0.5)
+    monkeypatch.setattr(svc, "_get_topic_description", lambda topic: None)
+    svc._compute_llm_score("Geopolitics", "title", "x" * 65000, use_local=True)
+    assert "x" * hrs.LOCAL_LLM_SUMMARY_CHARS in seen["p"]
+    assert "x" * (hrs.LOCAL_LLM_SUMMARY_CHARS + 1) not in seen["p"]
+    assert hrs.LOCAL_LLM_SUMMARY_CHARS < hrs.LLM_SUMMARY_CHARS
+
+
+def test_relevance_training_trigger_is_off_by_default(monkeypatch):
+    from fastapi import HTTPException
+    from app.routes import training_routes
+    monkeypatch.delenv("RELEVANCE_TRAINING_TRIGGER_ENABLED", raising=False)
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(training_routes.trigger_relevance_training())
+    assert err.value.status_code == 409

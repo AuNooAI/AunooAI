@@ -57,9 +57,13 @@ EMBEDDING_WEIGHT = 0.4   # Weight for embedding similarity
 NEW_TOPIC_THRESHOLD = 100  # Minimum training samples to trust classifier
 DEFAULT_THRESHOLD = 0.5
 # The LLM judge reads at most this much of the article text. Ingest passes the
-# full page as `summary` (up to ~65k characters); the Jev tier already cut at
-# 4000 and the local model's whole window is 4k tokens.
-LLM_SUMMARY_CHARS = int(os.environ.get("RELEVANCE_LLM_SUMMARY_CHARS", "4000"))
+# scraped page as `summary` when it has one (up to ~80k characters). Measured
+# on bugfixing's last 5,000 scraped pages (1 Dec 2026): median 3,406
+# characters, 42% over 4,000, 6.5% over 12,000. A scraped page often opens
+# with menus and banners, so the external judge gets 12,000. The local model's
+# whole window is 4k tokens, so it keeps 4,000.
+LLM_SUMMARY_CHARS = int(os.environ.get("RELEVANCE_LLM_SUMMARY_CHARS", "12000"))
+LOCAL_LLM_SUMMARY_CHARS = int(os.environ.get("RELEVANCE_LOCAL_LLM_SUMMARY_CHARS", "4000"))
 # Resolved from this file, not the working directory: scripts and tests run
 # from other directories and silently lost the topic description.
 CONFIG_JSON_PATH = Path(__file__).resolve().parent.parent / "config" / "config.json"
@@ -533,7 +537,7 @@ class HybridRelevanceService:
         """
         # Internal monitor labels ("Brand Monitoring <X>") describe an entity watch,
         # not a subject — judge relevance against the entity + its keywords instead.
-        summary = (summary or "")[:LLM_SUMMARY_CHARS]
+        summary = (summary or "")[:LOCAL_LLM_SUMMARY_CHARS if use_local else LLM_SUMMARY_CHARS]
         entity = brand_name_from_topic(topic)
         market_match = _MARKET_TOPIC_RE.match(topic or '')
         market = market_match.group(1).strip() if market_match else None
