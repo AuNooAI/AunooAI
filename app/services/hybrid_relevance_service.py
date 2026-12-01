@@ -67,6 +67,21 @@ LOCAL_LLM_SUMMARY_CHARS = int(os.environ.get("RELEVANCE_LOCAL_LLM_SUMMARY_CHARS"
 # Resolved from this file, not the working directory: scripts and tests run
 # from other directories and silently lost the topic description.
 CONFIG_JSON_PATH = Path(__file__).resolve().parent.parent / "config" / "config.json"
+
+# Local reject for topics where the classifier's "no" has been measured.
+# The hybrid score cannot fall below 0.20 on its own: the embedding half sits
+# at 0.48-0.66 for every article, so 0.4 x embedding alone is about 0.21 and a
+# classifier reading of 0.0001 still went to the paid judge. On bugfixing over
+# 14 days (to 1 Dec 2026) the judge was asked 1,574 times about articles the
+# classifier put at 0.01 or lower and accepted 17, all at a judge score of
+# 0.4 or below. The rule is per topic because the classifier keeps no list of
+# the topics it was trained on: on "European Election Interference" the judge
+# accepted 2 of the 4 articles the classifier scored that low.
+# Topic names separated by "|"; empty (the default) switches the rule off.
+CLASSIFIER_REJECT_MAX = float(os.environ.get("RELEVANCE_CLASSIFIER_REJECT_MAX", "0.01"))
+CLASSIFIER_REJECT_TOPICS = frozenset(
+    t.strip() for t in os.environ.get("RELEVANCE_CLASSIFIER_REJECT_TOPICS", "").split("|") if t.strip()
+)
 LLM_FALLBACK_THRESHOLD = 0.3  # Legacy constant, kept for reference
 
 # Cross-encoder as an intermediate tier between classifier+embedding and LLM
@@ -348,6 +363,22 @@ class HybridRelevanceService:
             self._load_embedding_model()
         return self._embedding_loaded
 
+    def _drop_topic_caches_if_config_changed(self) -> None:
+        """Forget cached topic text when config.json has been edited.
+
+        Both caches were filled once and kept until restart, so a changed
+        description or keyword list had no effect on scoring until then.
+        """
+        try:
+            mtime = CONFIG_JSON_PATH.stat().st_mtime
+        except OSError:
+            return
+        with self._cache_lock:
+            if getattr(self, "_topic_config_mtime", None) != mtime:
+                self._topic_config_mtime = mtime
+                self._topic_cache = {}
+                self._topic_description_cache = {}
+
     def _get_topic_description(self, topic: str) -> Optional[str]:
         """The topic's description from config.json (cached per topic).
 
@@ -356,6 +387,7 @@ class HybridRelevanceService:
         embedding tier already used it; the LLM auditor judged against the
         bare label and three keywords and approved every merger on Earth.
         """
+        self._drop_topic_caches_if_config_changed()
         with self._cache_lock:
             cache = getattr(self, "_topic_description_cache", None)
             if cache is None:
@@ -382,6 +414,7 @@ class HybridRelevanceService:
 
         Enriches topic name with description and keywords for better semantic matching.
         """
+        self._drop_topic_caches_if_config_changed()
         with self._cache_lock:
             cached = self._topic_cache.get(topic)
         if cached is None:
@@ -932,6 +965,17 @@ Score:"""
                 and classifier_score is not None and classifier_score >= 0.90):
             result["confidence"] = "high"
 
+        # The mirror of the rule above, for the topics listed in
+        # CLASSIFIER_REJECT_TOPICS (see the note at the top of this module).
+        # Only when the measured score is already under the threshold, so the
+        # stored score and the decision agree and no number is invented.
+        if (topic in CLASSIFIER_REJECT_TOPICS
+                and not topic_is_brand and not is_market_topic
+                and classifier_score is not None and classifier_score <= CLASSIFIER_REJECT_MAX
+                and result["method"] == "hybrid" and result["score"] < threshold):
+            result["confidence"] = "high"
+            result["method"] = "hybrid+classifier_reject"
+
         # No engine produced a score: the 0.0 above is an absence, not a
         # verdict. The score-position rule just called it "high" confidence,
         # which skipped every fallback and rejected the article at any positive
@@ -953,11 +997,9 @@ Score:"""
         # named-entity problem, and a semantic reranker rates all of those as
         # similar, so on brand topics it performs at chance. Same underlying
         # reason the classifier-confidence guard above exempts brand topics.
-        # NOTE: is_brand_topic above only recognises the "Brand Monitoring X"
-        # naming. Tenants also carry "X - Brand Watch" topics (live, low
-        # volume), which that predicate misses — so the CE gate uses its own,
-        # covering both. Left the narrower one alone rather than silently
-        # changing which topics the classifier-confidence guard applies to.
+        # is_brand_topic covers both namings ("Brand Monitoring X" and
+        # "X - Brand Watch"), so one predicate serves this gate and the
+        # classifier-confidence guard above.
         is_brand_like = topic_is_brand or is_market_topic
         result["ce_score"] = None
         if USE_CE_TIER and result["confidence"] == "medium" and not is_brand_like:

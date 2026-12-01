@@ -196,7 +196,8 @@ def test_theme_topics_are_untouched(env):
     a = _art("u10", "Colgate uses AI", "Body")
     a["topic"] = theme
     out = _run(svc.process_articles_batch([a], theme, ["AI"], route="manual"))
-    assert out["saved"] == 1 and svc.score_calls == ["u10", "u10"] and calls == []
+    # One scoring: the analysis left the gate text as it was, so the quick result stands.
+    assert out["saved"] == 1 and svc.score_calls == ["u10"] and calls == []
 
 
 def test_judge_budget_leaves_the_rest_retryable(env, monkeypatch):

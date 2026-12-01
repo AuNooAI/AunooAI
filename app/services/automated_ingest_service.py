@@ -26,6 +26,7 @@ from app.models.media_bias import MediaBias
 from app.relevance import RelevanceCalculator
 from app.services.hybrid_relevance_service import (
     get_hybrid_relevance_service, RelevanceUnavailableError, relevance_route_signature,
+    is_brand_topic,
 )
 
 
@@ -113,6 +114,13 @@ def relevance_accepted(result: Dict[str, Any], threshold: float) -> bool:
         return float(result.get("relevance_score") or 0.0) >= float(threshold)
     except (TypeError, ValueError):
         return False
+
+
+def relevance_gate_input(article: Dict[str, Any]) -> tuple:
+    """The text score_article_relevance reads for an article: its title and
+    the collector's content, or the summary when there is no content."""
+    return (article.get('title') or '',
+            (article.get('content') or '') or (article.get('summary') or ''))
 
 
 def relevance_evidence(result: Dict[str, Any], threshold: float,
@@ -1144,6 +1152,7 @@ class AutomatedIngestService:
                     if relevance_threshold_override is not None
                     else self.get_relevance_threshold(topic)
                 )
+                quick_gate_input = relevance_gate_input(article)
                 quick_relevance_result = await self._score_article_relevance_async(
                     article, topic, keywords, threshold=relevance_threshold
                 )
@@ -1306,10 +1315,22 @@ class AutomatedIngestService:
                 enriched_article["analysis_error"] = str(e)
 
             # Step 4: Final relevance scoring with full content
+            # When the gate would read exactly what the quick check read, the
+            # quick result stands. On bugfixing 4,623 of 4,855 final scorings
+            # in 14 days (to 1 Dec 2026) repeated the quick check's input,
+            # because 95% of articles reach the quick check with their page
+            # text already attached; 248 of those paid for the judge twice.
+            # Brand topics are scored again: their mention gate reads the
+            # stored page, which step 2 may only just have saved.
             try:
-                relevance_result = await self._score_article_relevance_async(
-                    enriched_article, topic, keywords, threshold=relevance_threshold
-                )
+                if (not is_brand_topic(topic)
+                        and relevance_gate_input(enriched_article) == quick_gate_input):
+                    relevance_result = quick_relevance_result
+                    self.logger.debug(f"🎯 Final relevance: gate text unchanged, quick result kept for {article_uri}")
+                else:
+                    relevance_result = await self._score_article_relevance_async(
+                        enriched_article, topic, keywords, threshold=relevance_threshold
+                    )
                 enriched_article.update(relevance_result)
                 self.logger.debug(f"🎯 Final relevance scoring completed for {article_uri}")
             except Exception as e:

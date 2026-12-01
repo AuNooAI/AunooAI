@@ -88,6 +88,13 @@ def test_quick_and_final_gates_get_the_same_group_threshold(monkeypatch):
         seen.append(threshold)
         return await inner(a, topic, keywords, threshold=threshold)
     svc._score_article_relevance_async = spy
+
+    # The final gate scores again only when the analysis changed the gate text.
+    async def analyze(a, topic):
+        a.update({"analyzed": True, "category": "C", "sentiment": "Neutral",
+                  "future_signal": "F", "summary": "A summary written by the analysis step."})
+        return a
+    svc._analyze_article_content_async = analyze
     out = asyncio.new_event_loop().run_until_complete(svc.process_articles_batch(
         [article("https://e.com/g16")], "T", ["k"], route="manual",
         relevance_threshold_override=0.25, group_id=16))

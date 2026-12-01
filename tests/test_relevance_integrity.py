@@ -408,3 +408,109 @@ def test_no_database_password_is_written_in_a_tracked_script():
         if url.search(text_) or literal.search(text_):
             hits.append(f)
     assert hits == []
+
+
+# --- classifier reject: a certain "no" on a measured topic skips the judge ----------
+
+def _scored(monkeypatch, classifier, embedding=0.55, topics=("Geopolitics",)):
+    svc = _svc()
+    svc._embedding_loaded = True
+    svc._classifier_loaded = True
+    monkeypatch.setattr(svc, "_compute_embedding_similarity", lambda *a, **k: embedding)
+    monkeypatch.setattr(svc, "_compute_classifier_score", lambda *a, **k: classifier)
+    monkeypatch.setattr(hrs, "JEV_ACCEPT", False)
+    monkeypatch.setattr(hrs, "JEV_SHADOW", False)
+    monkeypatch.setattr(hrs, "USE_CE_TIER", False)
+    monkeypatch.setattr(hrs, "CLASSIFIER_REJECT_TOPICS", frozenset(topics))
+    calls = []
+    monkeypatch.setattr(svc, "_compute_llm_score", lambda *a, **k: calls.append(1) or 0.9)
+    return svc, calls
+
+
+def test_classifier_reject_skips_the_judge_on_a_listed_topic(monkeypatch):
+    svc, calls = _scored(monkeypatch, classifier=0.001)
+    r = svc.score_relevance("Geopolitics", "t", "s", threshold=0.45)
+    assert calls == []
+    assert r["relevant"] is False and r["status"] == "ok"
+    assert r["method"] == "hybrid+classifier_reject"
+    assert abs(r["score"] - (0.6 * 0.001 + 0.4 * 0.55)) < 1e-9   # the measured score, unchanged
+
+
+@pytest.mark.parametrize("topic,classifier,threshold,listed", [
+    ("Geopolitics", 0.001, 0.45, ()),                    # rule off: no topic listed
+    ("Elections", 0.001, 0.45, ("Geopolitics",)),         # topic not listed
+    ("Geopolitics", 0.04, 0.45, ("Geopolitics",)),        # classifier not certain enough
+    ("Geopolitics", 0.001, 0.10, ("Geopolitics",)),       # score is above a low threshold
+    ("Brand Monitoring Acme", 0.001, 0.45, ("Brand Monitoring Acme",)),
+    ("Acme - Brand Watch", 0.001, 0.45, ("Acme - Brand Watch",)),
+    ("Market Monitoring SOC", 0.001, 0.45, ("Market Monitoring SOC",)),
+])
+def test_classifier_reject_leaves_other_cases_to_the_judge(monkeypatch, topic, classifier, threshold, listed):
+    svc, calls = _scored(monkeypatch, classifier=classifier, topics=listed)
+    r = svc.score_relevance(topic, "t", "s", threshold=threshold)
+    assert calls == [1]
+    assert r["method"] == "hybrid+llm_fallback" and r["relevant"] is True
+
+
+# --- topic text follows config.json edits ---------------------------------------------
+
+def test_topic_description_is_reread_after_config_json_changes(monkeypatch, tmp_path):
+    import json
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"topics": [{"name": "T", "description": "first"}]}))
+    monkeypatch.setattr(hrs, "CONFIG_JSON_PATH", cfg)
+    svc = _svc()
+    monkeypatch.setattr(svc, "_topic_cache", {})
+    monkeypatch.setattr(svc, "_topic_description_cache", {})
+    monkeypatch.setattr(svc, "_topic_config_mtime", None, raising=False)
+    assert svc._get_topic_description("T") == "first"
+    cfg.write_text(json.dumps({"topics": [{"name": "T", "description": "second"}]}))
+    os.utime(cfg, (cfg.stat().st_atime, cfg.stat().st_mtime + 5))
+    assert svc._get_topic_description("T") == "second"
+
+
+# --- final gate: the quick result stands when the gate text did not change -------------
+
+def _ingest(score=0.9, analyze=None):
+    from tests._cdq_ingest_fakes import make_service, full_topic
+    svc = make_service({"T": full_topic()}, score=score)
+    if analyze is not None:
+        svc._analyze_article_content_async = analyze
+    return svc
+
+
+def _ingest_article(uri, **extra):
+    from tests._cdq_ingest_fakes import article
+    a = article(uri)
+    a.update(extra)
+    return a
+
+
+def test_final_gate_reuses_the_quick_result_when_the_text_is_the_same():
+    svc = _ingest()
+    url = "https://example.com/same"
+    art = _ingest_article(url, content="The page text the collector delivered. " * 20)
+    asyncio.get_event_loop().run_until_complete(svc.process_articles_batch([art], "T", ["alpha"]))
+    assert svc.score_calls == [url]
+
+
+def test_final_gate_scores_again_when_the_analysis_wrote_a_new_summary():
+    async def _analyze(article, topic):
+        article.update({"analyzed": True, "category": "C", "sentiment": "Neutral",
+                        "future_signal": "F", "summary": "A new summary written by the analysis step."})
+        return article
+    svc = _ingest(analyze=_analyze)
+    url = "https://example.com/changed"
+    asyncio.get_event_loop().run_until_complete(
+        svc.process_articles_batch([_ingest_article(url)], "T", ["alpha"]))
+    assert svc.score_calls == [url, url]
+
+
+def test_final_gate_always_scores_brand_topics_again():
+    from tests._cdq_ingest_fakes import make_service, full_topic
+    topic = "Brand Monitoring Acme"
+    svc = make_service({topic: full_topic(topic)}, score=0.9)
+    url = "https://example.com/brand"
+    art = _ingest_article(url, topic=topic, content="Acme page text. " * 30)
+    asyncio.get_event_loop().run_until_complete(svc.process_articles_batch([art], topic, ["acme"]))
+    assert svc.score_calls.count(url) == 2
