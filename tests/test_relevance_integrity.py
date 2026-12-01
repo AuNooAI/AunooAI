@@ -355,3 +355,56 @@ def test_relevance_training_trigger_is_off_by_default(monkeypatch):
     with pytest.raises(HTTPException) as err:
         asyncio.run(training_routes.trigger_relevance_training())
     assert err.value.status_code == 409
+
+
+# --- finetuning: one run at a time --------------------------------------------------------
+
+def test_a_second_finetuning_run_is_refused_while_one_is_in_progress(monkeypatch):
+    from contextlib import contextmanager
+    from app.services import finetuning_service as fts
+
+    class Cursor:
+        def execute(self, query, params=None):
+            assert "status IN ('pending', 'exporting', 'training')" in query
+
+        def fetchone(self):
+            return ("run_abc",)
+
+    class Conn:
+        def cursor(self):
+            return Cursor()
+
+    class FakeDb:
+        @contextmanager
+        def get_connection(self):
+            yield Conn()
+
+    svc = fts.FinetuningService()
+    monkeypatch.setattr(svc, "_get_db", lambda: FakeDb())
+
+    async def never(*a, **k):
+        raise AssertionError("readiness must not be checked when a run is in progress")
+
+    monkeypatch.setattr(svc, "check_readiness", never)
+    with pytest.raises(ValueError, match="run_abc"):
+        asyncio.run(svc.trigger_finetune())
+
+
+def test_no_database_password_is_written_in_a_tracked_script():
+    import re
+    import subprocess
+    root = os.path.join(os.path.dirname(__file__), "..")
+    files = subprocess.run(["git", "ls-files", "scripts", "app"], cwd=root, capture_output=True, text=True).stdout.split()
+    url = re.compile(r"postgres(?:ql)?(?:\+\w+)?://\w+:[^@{$<\"' ]{8,}@")
+    literal = re.compile(r"""(?:password|PGPASSWORD)["']?\s*[:=]\s*["'][A-Za-z0-9/+]{24,}["']""")
+    hits = []
+    for f in files:
+        if not f.endswith((".py", ".sh")):
+            continue
+        try:
+            text_ = open(os.path.join(root, f), encoding="utf-8", errors="ignore").read()
+        except OSError:
+            continue
+        if url.search(text_) or literal.search(text_):
+            hits.append(f)
+    assert hits == []

@@ -16,12 +16,18 @@ from psycopg2.extras import execute_batch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def get_db_connection():
-    """Get PostgreSQL database connection"""
+    """Get PostgreSQL database connection. The password comes from the
+    environment (DB_PASSWORD, as in the site's .env); it used to be written
+    here, in a file that is committed."""
+    password = os.environ.get('DB_PASSWORD')
+    if not password:
+        raise RuntimeError("Set DB_PASSWORD (and DB_HOST, DB_NAME, DB_USER if they differ) before running this script")
     return psycopg2.connect(
-        host='localhost',
-        database='test',
-        user='test_user',
-        password='ccPUs8wn/LvubZD4jLW7iK0S4kfYrdUc'
+        host=os.environ.get('DB_HOST', 'localhost'),
+        port=os.environ.get('DB_PORT', '5432'),
+        database=os.environ.get('DB_NAME', 'test'),
+        user=os.environ.get('DB_USER', 'test_user'),
+        password=password
     )
 
 def parse_date_safe(date_str):

@@ -139,6 +139,23 @@ class FinetuningService:
         db = self._get_db()
         run_id = f"run_{uuid.uuid4().hex[:12]}"
 
+        # One run at a time. The export step writes the shared
+        # data/training/enrichment_*.json files, so a second run started
+        # meanwhile would train on a half-written export. A run older than
+        # three hours (the export and training timeouts together are under
+        # that) is taken for dead and does not block.
+        with db.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT run_id FROM training_runs
+                 WHERE status IN ('pending', 'exporting', 'training')
+                   AND created_at > NOW() - INTERVAL '3 hours'
+                 ORDER BY created_at DESC LIMIT 1
+            """)
+            active = cursor.fetchone()
+        if active:
+            raise ValueError(f"Training run {active[0]} is still in progress; wait for it to finish")
+
         # Check readiness first
         readiness = await self.check_readiness(topics)
 

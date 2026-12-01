@@ -10,38 +10,38 @@ Usage:
 import argparse
 import psycopg2
 from psycopg2.extras import execute_values, RealDictCursor
+import os
 import sys
 
 # Database configurations
+# Passwords come from the environment. Both used to be written here, in a
+# file that is committed.
 DB_CONFIGS = {
-    "skunkworkx": {
-        "host": "localhost",
-        "port": 6432,
-        "dbname": "skunkworkx",
-        "user": "skunkworkx_user",
-        "password": "d2HhLW8JLFUGDDg/4GhznpKKGQd4lXb2reioB+Bhreo="
-    },
     "test": {
         "host": "localhost",
         "port": 5432,
         "dbname": "test",
         "user": "test_user",
-        "password": "ccPUs8wn/LvubZD4jLW7iK0S4kfYrdUc"
+        "password_env": "TEST_DB_PASSWORD",
     },
     "wileytest": {
         "host": "localhost",
         "port": 5432,
         "dbname": "wileytest",
         "user": "wileytest_user",
-        "password": "ZtG/Z0GfKeRhH3nfbnMWdXsRvOKtDm9b"
+        "password_env": "WILEYTEST_DB_PASSWORD",
     }
 }
 
 
 def get_connection(db_name):
     """Get a database connection."""
-    config = DB_CONFIGS[db_name]
-    return psycopg2.connect(**config)
+    config = dict(DB_CONFIGS[db_name])
+    env_name = config.pop("password_env")
+    password = os.environ.get(env_name)
+    if not password:
+        raise RuntimeError(f"Set {env_name} to connect to the {db_name} database")
+    return psycopg2.connect(password=password, **config)
 
 
 def get_next_keyword_group_id(target_conn):

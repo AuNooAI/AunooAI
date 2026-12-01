@@ -17,7 +17,10 @@ def migrate_media_bias():
     """Migrate media bias sources from SQLite to PostgreSQL"""
 
     # Get database URL from environment
-    sync_db_url = os.getenv('SYNC_DATABASE_URL', 'postgresql+psycopg2://skunkworkx_user:84Bd5WgemIKV3Bv3NRHF2uF8oTr2P1kA@localhost:5432/skunkworkx')
+    # No default: a full connection string with its password used to sit here.
+    sync_db_url = os.getenv('SYNC_DATABASE_URL')
+    if not sync_db_url:
+        raise RuntimeError("Set SYNC_DATABASE_URL before running this script")
 
     # Connect to SQLite
     sqlite_db_path = "/home/orochford/tenants/skunkworkx.aunoo.ai/app/data/fnaapp.db"
